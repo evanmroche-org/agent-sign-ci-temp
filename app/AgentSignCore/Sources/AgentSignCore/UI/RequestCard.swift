@@ -28,7 +28,7 @@ public struct RequestCard: View {
 
     public var body: some View {
         WantedHeight {
-            ApprovalCardView(controller.card, space: space, note: note, hidesNote: controller.phase.isEnd, actions: actions)
+            ApprovalCardView(controller.card, space: space, note: note, actions: actions)
             Color.clear.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { onHeight($0) }
         }
         // Another request is another card, so its controls and its wait start new.

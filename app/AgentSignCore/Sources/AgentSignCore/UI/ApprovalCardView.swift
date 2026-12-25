@@ -95,6 +95,8 @@ public struct ApprovalCardView<Extra: View>: View {
     @State private var sawEnd = false
     /// The rows go on under the footer.
     @State private var hasMoreBelow = false
+    /// The rows go on over their upper edge.
+    @State private var hasMoreAbove = false
     /// The result that the footer has come to rest with.
     @State private var restsWith: String?
 
@@ -106,7 +108,6 @@ public struct ApprovalCardView<Extra: View>: View {
     private let space: CGFloat
     private let focused: CardControl?
     private let note: String?
-    private let hidesNote: Bool
     private let actions: CardActions
     private let extra: Extra
     private var demo: DemoLook?
@@ -114,17 +115,15 @@ public struct ApprovalCardView<Extra: View>: View {
     /// `isSmall`: the small panel of the Mac (`RequestPhase.usesSmallPanel`).
     /// `space`: the most height that the card may have. It is only as high as it needs to be.
     /// `focused`: the control that has the keyboard, when a panel moves the focus itself.
-    /// `note`: a gray line under the buttons, on the iPhone. `hidesNote`: its room stays, so that the card does not
-    /// get smaller when the request ends.
+    /// `note`: a gray line under the buttons, on the iPhone, until the request ends.
     /// `extra`: stands over the buttons, for example the field of a PIN.
-    public init(_ model: CardModel, isSmall: Bool = false, space: CGFloat = .infinity, focused: CardControl? = nil, note: String? = nil, hidesNote: Bool = false,
+    public init(_ model: CardModel, isSmall: Bool = false, space: CGFloat = .infinity, focused: CardControl? = nil, note: String? = nil,
                 actions: CardActions, @ViewBuilder extra: () -> Extra) {
         self.model = model
         self.isSmall = isSmall
         self.space = space
         self.focused = focused
         self.note = note
-        self.hidesNote = hidesNote
         self.actions = actions
         self.extra = extra()
     }
@@ -154,7 +153,7 @@ public struct ApprovalCardView<Extra: View>: View {
                 if isCompact || hasMiddle { scrollingPart.layoutValue(key: CardStack.Scrolls.self, value: true) }
                 if !hasMiddle, !isCompact, hasTop { Color.clear.frame(height: Theme.Space.l) }
             }
-            CardFooter(model.footer, focused: focused, note: note, hidesNote: hidesNote, press: actions.press, openLink: actions.unexpected) { extra }
+            CardFooter(model.footer, focused: focused, note: note, press: actions.press, openLink: actions.unexpected) { extra }
                 .with(demo?.buttons ?? [])
                 .padding(.horizontal, Theme.Size.cardPadding)
                 .padding(.bottom, Theme.Size.cardPadding)
@@ -170,6 +169,8 @@ public struct ApprovalCardView<Extra: View>: View {
             if !Task.isCancelled { restsWith = model.footer.result?.words.fact }
         }
         .animation(lessMotion ? nil : .snappy(duration: 0.2), value: model.showsDetails)
+        // The panel of the Mac moves the card itself.
+        .animation(lessMotion || fills ? nil : .easeInOut(duration: 0.2), value: model.footer.isEnd)
         .onChange(of: heights) { fit = fit.after(heights, middle: Theme.Size.cardMiddle, space: space) }
         // Only these two can make the card full again.
         .onChange(of: space) { fit = CardFit(heights, middle: Theme.Size.cardMiddle, space: space) }
@@ -343,16 +344,13 @@ public struct ApprovalCardView<Extra: View>: View {
                     guard let seen = g.bounds(of: .named(Self.scroll)) else { return false }
                     return g.size.height - Theme.Space.l > seen.maxY + 1
                 } action: { hasMoreBelow = $0 }
+                .onGeometryChange(for: Bool.self) { ($0.bounds(of: .named(Self.scroll))?.minY ?? 0) > 1 } action: { hasMoreAbove = $0 }
             }
             .coordinateSpace(.named(Self.scroll))
             // A line that is cut in half looks like the end of the text.
-            .overlay(alignment: .bottom) {
-                LinearGradient(colors: [Theme.cardPage.opacity(0), Theme.cardPage], startPoint: .top, endPoint: .bottom)
-                    .frame(height: Theme.Size.scrollFade)
-                    .opacity(hasMoreBelow ? 1 : 0)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-            }
+            .overlay(alignment: .bottom) { fade(.top, .bottom, isOn: hasMoreBelow) }
+            // The compact card has a line there.
+            .overlay(alignment: .top) { fade(.bottom, .top, isOn: hasMoreAbove && !isCompact) }
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { viewport = $0 }
             .scrollBounceBehavior(.basedOnSize)
             .scrollIndicators(isCompact ? .visible : .automatic)
@@ -361,6 +359,15 @@ public struct ApprovalCardView<Extra: View>: View {
                 if startsAtNoticeEnd, isCompact { DispatchQueue.main.async { reader.scrollTo(Self.scroll, anchor: .bottom) } }
             }
         }
+    }
+
+    /// From clear to the color of the page.
+    private func fade(_ from: UnitPoint, _ to: UnitPoint, isOn: Bool) -> some View {
+        LinearGradient(colors: [Theme.cardPage.opacity(0), Theme.cardPage], startPoint: from, endPoint: to)
+            .frame(height: Theme.Size.scrollFade)
+            .opacity(isOn ? 1 : 0)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 
     private var checked: some View {
@@ -383,9 +390,9 @@ public struct ApprovalCardView<Extra: View>: View {
 }
 
 extension ApprovalCardView where Extra == EmptyView {
-    public init(_ model: CardModel, isSmall: Bool = false, space: CGFloat = .infinity, focused: CardControl? = nil, note: String? = nil, hidesNote: Bool = false,
+    public init(_ model: CardModel, isSmall: Bool = false, space: CGFloat = .infinity, focused: CardControl? = nil, note: String? = nil,
                 actions: CardActions) {
-        self.init(model, isSmall: isSmall, space: space, focused: focused, note: note, hidesNote: hidesNote, actions: actions) { EmptyView() }
+        self.init(model, isSmall: isSmall, space: space, focused: focused, note: note, actions: actions) { EmptyView() }
     }
 
     /// The card of the demo, with its band.

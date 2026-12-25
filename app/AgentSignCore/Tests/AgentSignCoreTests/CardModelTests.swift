@@ -57,6 +57,8 @@ final class CardModelTests: XCTestCase {
                     if m.approve == nil { XCTAssertNotEqual(m.footer.returnKey, .approve) }
                     // Nobody is left on a card with no way out.
                     if p.isEnd { XCTAssertTrue(!m.footer.buttons.isEmpty || m.footer.closesAfter != nil, "\(p)") }
+                    // The footer gives the room of its buttons to the rows only then.
+                    XCTAssertEqual(m.footer.isEnd, p.isEnd, "\(p)")
                 }
             }
         }

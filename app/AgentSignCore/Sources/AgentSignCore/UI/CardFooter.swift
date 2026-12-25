@@ -108,19 +108,17 @@ public struct CardFooter<Extra: View>: View {
     private let focused: CardControl?
     /// A gray line under the buttons of the iPhone.
     private let note: String?
-    private let hidesNote: Bool
     private let extra: Extra
     private let press: (CardModel.Button.Action) -> Void
     private let openLink: () -> Void
     /// Buttons that stand after those of the model. Only the demo has some.
     private var others: [AnyView] = []
 
-    public init(_ footer: CardModel.Footer, focused: CardControl? = nil, note: String? = nil, hidesNote: Bool = false,
+    public init(_ footer: CardModel.Footer, focused: CardControl? = nil, note: String? = nil,
                 press: @escaping (CardModel.Button.Action) -> Void, openLink: @escaping () -> Void, @ViewBuilder extra: () -> Extra) {
         self.footer = footer
         self.focused = focused
         self.note = note
-        self.hidesNote = hidesNote
         self.press = press
         self.openLink = openLink
         self.extra = extra()
@@ -136,16 +134,26 @@ public struct CardFooter<Extra: View>: View {
         VStack(spacing: 0) {
             Hairline()
             ZStack(alignment: .top) {
-                if footer.time == nil { smallest.hidden() }
+                if footer.time == nil, keepsRoom { smallest.hidden() }
                 content
                     .id(footer.result?.words.fact ?? "")
                     .transition(Self.change)
             }
-            .frame(minHeight: Theme.Size.footerMin, alignment: .top)
-            if let note { lastLine(note).opacity(hidesNote ? 0 : 1).accessibilityHidden(hidesNote) }
+            .frame(minHeight: keepsRoom ? Theme.Size.footerMin : 0, alignment: .top)
+            if let note, !footer.isEnd { lastLine(note).transition(Self.change) }
         }
         // The panel of the Mac moves the card itself.
         .animation(lessMotion || fills ? nil : .easeInOut(duration: 0.2), value: footer.result?.words.fact)
+    }
+
+    /// The room of the buttons stays while they can come back, for example after a canceled Face ID. So the rows do
+    /// not move under a finger. After the end on the iPhone it would only be a gap, and the rows get it.
+    private var keepsRoom: Bool {
+        #if os(macOS)
+        true
+        #else
+        !footer.isEnd
+        #endif
     }
 
     /// 0.2 s together. The old text goes first, because nobody can read two texts in one place.

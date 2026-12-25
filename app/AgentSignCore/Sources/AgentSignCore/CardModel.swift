@@ -350,6 +350,8 @@ public struct CardModel: Equatable {
         public var returnKey: Button.Action?
         /// Seconds until the card closes by itself. Nil: it stays.
         public var closesAfter: TimeInterval?
+        /// The request ended, so no button of it comes back (`RequestPhase.isEnd`).
+        public var isEnd = false
     }
 
     public private(set) var header: Header
@@ -644,6 +646,7 @@ public struct CardModel: Equatable {
             f.right = right(v, relay, s, phase)
         }
         f.buttons = buttons(v, s, phase, w)
+        f.isEnd = phase.isEnd
         if s.holds {
             for i in f.buttons.indices where ![.close, .cancel, .checkAgain].contains(f.buttons[i].action) { f.buttons[i].isReady = false }
         }
