@@ -14,7 +14,7 @@ public struct RequestCard: View {
     private let onHeight: (CGFloat) -> Void
 
     /// `space`: the most height that the host can give.
-    /// `note`: a gray line under the buttons, while the owner can still answer.
+    /// `note`: a gray line under the buttons. It shows only with them.
     /// `open`: a link that leaves the card: `trust` or `unexpected`.
     /// `onHeight`: the height that the card wants now.
     public init(_ controller: RequestController, space: CGFloat, note: String? = nil, open: @escaping (Store.Page) -> Void,

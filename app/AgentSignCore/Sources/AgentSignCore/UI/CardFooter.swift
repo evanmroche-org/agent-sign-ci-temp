@@ -120,7 +120,7 @@ private struct ResultScroll<Content: View>: View {
 
 /// The part of the card that is always on the screen: the time or the result, then the buttons. Only a result that is
 /// too high for the room of the card scrolls. It keeps its height when its content changes, so no button moves. On the
-/// iPhone it gets smaller after the end, when no button is left. `extra` stands over the buttons.
+/// iPhone it is lower while it shows no button. `extra` stands over the buttons.
 public struct CardFooter<Extra: View>: View {
     @Environment(\.dynamicTypeSize) private var size
     @Environment(\.lessMotion) private var lessMotion
@@ -132,6 +132,12 @@ public struct CardFooter<Extra: View>: View {
     private let extra: Extra
     private let press: (CardModel.Button.Action) -> Void
     private let openLink: () -> Void
+    #if os(iOS)
+    /// Buttons that come back can land under a finger that was on its way to a row. They take no tap at first.
+    /// Approve waits longer, by the rule of the `RequestController`.
+    @State private var takesTaps = true
+    private static var tapWait: TimeInterval { 0.5 }
+    #endif
     /// Buttons that stand after those of the model. Only the demo has some.
     private var others: [AnyView] = []
 
@@ -161,19 +167,29 @@ public struct CardFooter<Extra: View>: View {
                     .transition(Self.change)
             }
             .frame(minHeight: keepsRoom ? Theme.Size.footerMin : 0, alignment: .top)
-            if let note, !footer.isEnd { lastLine(note).transition(Self.change) }
+            if let note, hasButtons { lastLine(note).transition(Self.change) }
         }
         // The panel of the Mac moves the card itself.
         .animation(lessMotion || fills ? nil : .easeInOut(duration: 0.2), value: footer.result?.words.fact)
+        #if os(iOS)
+        .onChange(of: hasButtons, initial: true) { if !hasButtons { takesTaps = false } }
+        .task(id: hasButtons) {
+            guard hasButtons, !takesTaps else { return }
+            try? await Task.sleep(for: .seconds(Self.tapWait))
+            if !Task.isCancelled { takesTaps = true }
+        }
+        #endif
     }
 
-    /// The room of the buttons stays while they can come back, for example after a canceled Face ID. So the rows do
-    /// not move under a finger. After the end on the iPhone it would only be a gap, and the rows get it.
+    private var hasButtons: Bool { !footer.buttons.isEmpty || !others.isEmpty }
+
+    /// On the iPhone the room of buttons that are away would only be a gap, for example while Face ID looks. The rows
+    /// get it. The panel of the Mac keeps it.
     private var keepsRoom: Bool {
         #if os(macOS)
         true
         #else
-        !footer.isEnd
+        hasButtons
         #endif
     }
 
@@ -217,7 +233,7 @@ public struct CardFooter<Extra: View>: View {
                 }
             }
             extra
-            if !footer.buttons.isEmpty || !others.isEmpty {
+            if hasButtons {
                 buttons.padding(.top, footer.result == nil ? Theme.Size.buttonGap : Theme.Space.m)
             }
         }
@@ -290,6 +306,9 @@ public struct CardFooter<Extra: View>: View {
             }
         }
         .dynamicTypeSize(Theme.TextLimit.button)
+        #if os(iOS)
+        .allowsHitTesting(takesTaps)
+        #endif
     }
 
     private func row(symbols: Bool) -> some View {

@@ -116,7 +116,7 @@ public struct ApprovalCardView<Extra: View>: View {
     /// `isSmall`: the small panel of the Mac (`RequestPhase.usesSmallPanel`).
     /// `space`: the most height that the card may have. It is only as high as it needs to be.
     /// `focused`: the control that has the keyboard, when a panel moves the focus itself.
-    /// `note`: a gray line under the buttons, on the iPhone, until the request ends.
+    /// `note`: a gray line under the buttons, on the iPhone. It shows only with them.
     /// `extra`: stands over the buttons, for example the field of a PIN.
     public init(_ model: CardModel, isSmall: Bool = false, space: CGFloat = .infinity, focused: CardControl? = nil, note: String? = nil,
                 actions: CardActions, @ViewBuilder extra: () -> Extra) {
@@ -172,7 +172,7 @@ public struct ApprovalCardView<Extra: View>: View {
         }
         .animation(lessMotion ? nil : .snappy(duration: 0.2), value: model.showsDetails)
         // The panel of the Mac moves the card itself.
-        .animation(lessMotion || fills ? nil : .easeInOut(duration: 0.2), value: model.footer.isEnd)
+        .animation(lessMotion || fills ? nil : .easeInOut(duration: 0.2), value: model.footer.buttons.isEmpty)
         .onChange(of: heights) { fit = fit.after(heights, middle: Theme.Size.cardMiddle, space: space) }
         // Only these two can make the card full again.
         .onChange(of: space) { fit = CardFit(heights, middle: Theme.Size.cardMiddle, space: space) }
