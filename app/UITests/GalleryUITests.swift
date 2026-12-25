@@ -246,6 +246,27 @@ final class GalleryUITests: XCTestCase {
         XCTAssert(problems.isEmpty, "\(problems.count) problems:\n\(problems.joined(separator: "\n"))")
     }
 
+    /// With no buttons, the card ends under its last text. It keeps no empty room for them.
+    func testNoGapUnderTheResultWithoutButtons() throws {
+        // The symbol goes lower than one line of text, and not lower than two.
+        let oneLine = ["phase.approved.login", "phase.sending", "phase.sending.deny", "phase.elsewhere.approved"]
+        let twoLines = ["phase.approved.git", "phase.waiting.faceid", "phase.timeup"]
+        // This one has a link under its text.
+        let states = oneLine + twoLines + ["phase.denied"]
+        var gaps: [String: CGFloat] = [:]
+        let app = try walk(states.joined(separator: ","), looks: "light", size: "large", room: Self.room) { app, state, _ in
+            guard states.contains(state.id) else { return }
+            let last = ["card.result", "card.unexpected"].map { app.descendants(matching: .any)[$0] }.filter(\.exists).map(\.frame.maxY).max()
+            gaps[state.id] = app.descendants(matching: .any)["sample.card"].frame.maxY - (try XCTUnwrap(last, state.id))
+        }
+        app.terminate()
+        print("the space under the result: \(gaps.sorted { $0.key < $1.key })")
+        for id in states { XCTAssertLessThanOrEqual(try XCTUnwrap(gaps[id], id), 20, "\(id) has a gap under its result") }
+        for same in [oneLine, twoLines] {
+            for id in same { XCTAssertEqual(try XCTUnwrap(gaps[id]), try XCTUnwrap(gaps[same[0]]), accuracy: 1, "\(id) ends as \(same[0])") }
+        }
+    }
+
     /// `NotificationSpace.height`, for this screen.
     private static var room: CGFloat { (XCUIScreen.main.screenshot().image.size.height * 0.6).rounded(.down) }
 
