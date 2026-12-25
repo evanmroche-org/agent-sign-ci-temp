@@ -98,9 +98,29 @@ public struct CardButton: View {
     }
 }
 
-/// The part of the card that never scrolls: the time or the result, then the buttons. It keeps its
-/// height when its content changes, so no button moves. On the iPhone it gets smaller after the end, when no
-/// button is left. `extra` stands over the buttons.
+/// A result that is too high for the card. It scrolls, so the buttons under it stay in the room and no word is lost.
+private struct ResultScroll<Content: View>: View {
+    @State private var hasMoreBelow = false
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        ScrollView {
+            content()
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .onGeometryChange(for: Bool.self) { g in
+                    g.bounds(of: .scrollView).map { g.size.height > $0.maxY + 1 } ?? false
+                } action: { hasMoreBelow = $0 }
+        }
+        .overlay(alignment: .bottom) { CardFade(from: .top, to: .bottom, opacity: hasMoreBelow ? 1 : 0) }
+        .scrollBounceBehavior(.basedOnSize)
+        .scrollIndicators(.visible)
+        .scrollIndicatorsFlash(onAppear: true)
+    }
+}
+
+/// The part of the card that is always on the screen: the time or the result, then the buttons. Only a result that is
+/// too high for the room of the card scrolls. It keeps its height when its content changes, so no button moves. On the
+/// iPhone it gets smaller after the end, when no button is left. `extra` stands over the buttons.
 public struct CardFooter<Extra: View>: View {
     @Environment(\.dynamicTypeSize) private var size
     @Environment(\.lessMotion) private var lessMotion
@@ -189,17 +209,11 @@ public struct CardFooter<Extra: View>: View {
         VStack(alignment: .leading, spacing: 0) {
             if let time = footer.time { timeLine(time).padding(.top, Theme.Space.m) }
             if let r = footer.result {
-                // It stops growing with the buttons, or it would push the request off the screen.
                 let line = ResultLine(r, link: footer.link, isFocused: focused == .unexpected, openLink: openLink)
-                    .dynamicTypeSize(Theme.TextLimit.button)
-                if footer.time == nil, !size.isAccessibilitySize {
-                    // Every result has its first baseline at one height under the hairline.
-                    ZStack(alignment: .topLeading) {
-                        Color.clear.frame(width: 0, height: 0)
-                        line.alignmentGuide(.top) { $0[.firstTextBaseline] - Theme.Size.resultBaseline }
-                    }
-                } else {
-                    line.padding(.top, Theme.Space.m)
+                // `CardStack` gives less height only when the card would be higher than its room.
+                ViewThatFits(in: .vertical) {
+                    result(line)
+                    ResultScroll { result(size.isAccessibilitySize ? line.withoutSymbol() : line) }
                 }
             }
             extra
@@ -208,6 +222,20 @@ public struct CardFooter<Extra: View>: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder private func result(_ line: ResultLine) -> some View {
+        // It stops growing with the buttons, or it would push the request off the screen.
+        let line = line.dynamicTypeSize(Theme.TextLimit.button)
+        if footer.time == nil, !size.isAccessibilitySize {
+            // Every result has its first baseline at one height under the hairline.
+            ZStack(alignment: .topLeading) {
+                Color.clear.frame(width: 0, height: 0)
+                line.alignmentGuide(.top) { $0[.firstTextBaseline] - Theme.Size.resultBaseline }
+            }
+        } else {
+            line.padding(.top, Theme.Space.m)
+        }
     }
 
     // MARK: Time

@@ -1,21 +1,25 @@
 #if DEBUG && (os(macOS) || targetEnvironment(simulator))
 import Foundation
 
-/// The real controller of a card, with an invented relay. Its clock stands still once the buttons work. It signs
+/// The real controller of a card, with an invented relay. Its clock stands still while the buttons work. It signs
 /// and sends nothing, and asks no keychain.
 @MainActor
 public final class SampleController: RequestRelay, RequestStore, SigningAttempt {
     /// The raw value stands in a push for a test of the notification card: `"sample": "commit"`.
-    public enum Kind: String { case commit, unknownHost, forwarded, access, longSubject, refused }
+    public enum Kind: String { case commit, unknownHost, forwarded, access, longSubject, refused, longError }
+
+    /// An error of the system with many words.
+    nonisolated static let longError = String(repeating: "The token driver gave a long reason. ", count: 6) + "ENDERROR"
 
     private let request: SignRequest
+    private let kind: Kind
     private var clock = Sample.now
     private weak var controller: RequestController?
-    private init(_ r: SignRequest) { request = r }
+    private init(_ r: SignRequest, _ k: Kind) { (request, kind) = (r, k) }
 
     public static func make(_ kind: Kind, waiting: Int = 0) -> RequestController {
         let r = request(kind)
-        let me = SampleController(r)
+        let me = SampleController(r, kind)
         let c = RequestController(relay: relay, requestID: r.id, cached: r, services: RequestServices(
             relay: me, newAttempt: { me }, store: me, now: { me.clock }, sleep: { try await me.sleep($0) }), words: .iPhone)
         me.controller = c
@@ -26,12 +30,15 @@ public final class SampleController: RequestRelay, RequestStore, SigningAttempt 
     /// Twenty times as fast as the real time.
     private func sleep(_ s: TimeInterval) async throws {
         try await Task.sleep(for: .seconds(s / 20))
-        if controller?.phase != .ready { clock += s }
+        switch controller?.phase {
+        case .ready, .signFailed: break
+        default: clock += s
+        }
     }
 
     static func request(_ kind: Kind) -> SignRequest {
         switch kind {
-        case .commit: return SampleRequest.gitRequest(SampleRequest.commitText(GitCardSamples.message))
+        case .commit, .longError: return SampleRequest.gitRequest(SampleRequest.commitText(GitCardSamples.message))
         case .longSubject: return SampleRequest.gitRequest(SampleRequest.commitText(GitCardSamples.longSubject))
         case .refused: return SampleRequest.gitRequest(SampleRequest.commitText(GitCardSamples.message), namespace: "file")
         case .unknownHost: return SampleRequest.loginRequest(user: "root", command: "ssh root@db-02")
@@ -63,7 +70,7 @@ public final class SampleController: RequestRelay, RequestStore, SigningAttempt 
     public func approved(_ r: SignRequest, _ review: Review, relay: Relay, accessUntil: Date?) {}
     public func log(_ entry: HistoryEntry) {}
     public let waiting = RequestPhase.Waiting.biometry
-    public func sign(_ r: SignRequest, review: Review, relay: Relay, duration: Int?) async throws -> Data { throw KeyError("This is a sample.") }
+    public func sign(_ r: SignRequest, review: Review, relay: Relay, duration: Int?) async throws -> Data { throw KeyError(kind == .longError ? Self.longError : "This is a sample.") }
     public nonisolated func invalidate() {}
 }
 #endif

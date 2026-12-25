@@ -219,10 +219,41 @@ final class GalleryUITests: XCTestCase {
         XCTAssertEqual(problems, ["shows Approve, and must not"])
     }
 
-    private func walk(_ wanted: String, looks: String, _ visit: (XCUIApplication, SampleState, String) throws -> Void) throws -> XCUIApplication {
+    // MARK: The room of a notification
+
+    /// iOS cuts off a card that is higher than its room, and says nothing. So every button must stand inside.
+    func testTheButtonsStayInTheRoom() throws { try checkTheRoom("large") }
+    func testTheButtonsStayInTheRoomInTheLargestSmallText() throws { try checkTheRoom("xxxLarge") }
+    func testTheButtonsStayInTheRoomInLargeText() throws { try checkTheRoom("accessibility1") }
+    func testTheButtonsStayInTheRoomInTheLargestText() throws { try checkTheRoom("accessibility5") }
+
+    private func checkTheRoom(_ size: String) throws {
+        let room = Self.room, actions = ["deny", "approve", "tryagain", "denyagain", "openapp", "close", "checkagain"]
+        var problems: [String] = [], count = 0
+        let app = try walk("phase.,refused.", looks: "light", size: size, room: room) { app, _, name in
+            let card = app.descendants(matching: .any)["sample.card"]
+            guard card.exists else { return } // Not a card of a request.
+            let frame = card.frame
+            if frame.height > room + 0.5 { problems.append("\(name): the card is \(frame.height) high, and \(room) show") }
+            let buttons = app.buttons.matching(NSPredicate(format: "identifier IN %@", actions.map { "card.\($0)" })).allElementsBoundByIndex
+            count += buttons.count
+            for b in buttons where b.frame.minY < frame.minY || b.frame.maxY > frame.minY + room {
+                problems.append("\(name): \(b.label) ends at \(b.frame.maxY - frame.minY), and \(room) show")
+            }
+        }
+        app.terminate()
+        XCTAssertGreaterThan(count, 40, "the walk found no buttons")
+        XCTAssert(problems.isEmpty, "\(problems.count) problems:\n\(problems.joined(separator: "\n"))")
+    }
+
+    /// `NotificationSpace.height`, for this screen.
+    private static var room: CGFloat { (XCUIScreen.main.screenshot().image.size.height * 0.6).rounded(.down) }
+
+    private func walk(_ wanted: String, looks: String, size: String? = nil, room: CGFloat? = nil, _ visit: (XCUIApplication, SampleState, String) throws -> Void) throws -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-gallery", wanted, "-gallery-look", looks, "-gallery-sheets", "full", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
-        if let size = env["GALLERY_SIZE"], !size.isEmpty { app.launchArguments += ["-gallery-size", size] }
+        if let room { app.launchArguments += ["-gallery-room", "\(room)"] }
+        if let size = size ?? env["GALLERY_SIZE"], !size.isEmpty { app.launchArguments += ["-gallery-size", size] }
         app.launch()
         let marker = app.descendants(matching: .any)["gallery.state"]
         XCTAssertTrue(marker.waitForExistence(timeout: 60), "the gallery did not start")

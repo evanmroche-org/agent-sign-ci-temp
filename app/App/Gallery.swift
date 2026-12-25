@@ -9,6 +9,7 @@ import UserNotifications
 ///   -gallery <ids>           IDs or the start of IDs, with commas between them. `all`: every sample
 ///   -gallery-look <looks>    light, dark, or light,dark (default light)
 ///   -gallery-size <name>     a text size, for example accessibility3 (default large)
+///   -gallery-room <points>   the most height of a card, as in a notification (`SampleCard`)
 ///   -gallery-contrast 1      the look of Increase Contrast
 ///   -gallery-sheets full     every sheet at full height: iOS draws a lower one at 95%, and Apple's audit then
 ///                            says that each text in it is cut

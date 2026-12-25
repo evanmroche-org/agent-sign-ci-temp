@@ -6,6 +6,15 @@ struct SampleCard: View {
     /// The width that a notification gives the card on a common iPhone.
     static let phoneWidth: CGFloat = 361
 
+    #if os(iOS)
+    /// `-gallery-room <points>`: the most height of a card, as in a notification. The card is then as wide as a
+    /// notification on this screen, and the element `sample.card` has its frame.
+    private static let room: CGFloat? = {
+        let a = ProcessInfo.processInfo.arguments
+        return a.firstIndex(of: "-gallery-room").flatMap { $0 + 1 < a.count ? Double(a[$0 + 1]) : nil }.map { CGFloat($0) }
+    }()
+    #endif
+
     @State private var state: CardState
     private let review: Review?
     private let relay: String
@@ -56,8 +65,9 @@ struct SampleCard: View {
         ApprovalCardView(model, isSmall: state.phase.usesSmallPanel, space: space ?? 670, actions: actions)
         #else
         GeometryReader { g in
-            ApprovalCardView(model, space: space ?? g.size.height, actions: actions)
-                .frame(width: width)
+            ApprovalCardView(model, space: space ?? Self.room ?? g.size.height, actions: actions)
+                .frame(width: Self.room == nil ? width : g.size.width - 2 * Theme.Space.s)
+                .background { if Self.room != nil { Color.clear.accessibilityElement().accessibilityIdentifier("sample.card") } }
                 .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }

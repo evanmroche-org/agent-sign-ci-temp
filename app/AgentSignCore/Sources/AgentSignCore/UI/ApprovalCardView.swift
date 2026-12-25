@@ -162,6 +162,7 @@ public struct ApprovalCardView<Extra: View>: View {
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { heights.footer = $0 }
                 // From the small panel to the card, the old buttons must not lie over the request while they fade.
                 .id(isSmall)
+                .layoutValue(key: CardStack.Shrinks.self, value: model.footer.result != nil)
                 .transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.14).delay(0.06)), removal: .identity))
         }
         .modifier(CardPage(width: isSmall))
@@ -353,9 +354,9 @@ public struct ApprovalCardView<Extra: View>: View {
             }
             .coordinateSpace(.named(Self.scroll))
             // A line that is cut in half looks like the end of the text.
-            .overlay(alignment: .bottom) { fade(.top, .bottom, opacity: hasMoreBelow ? 1 : 0) }
+            .overlay(alignment: .bottom) { CardFade(from: .top, to: .bottom, opacity: hasMoreBelow ? 1 : 0) }
             // The compact card has a line there.
-            .overlay(alignment: .top) { fade(.bottom, .top, opacity: isCompact ? 0 : above) }
+            .overlay(alignment: .top) { CardFade(from: .bottom, to: .top, opacity: isCompact ? 0 : above) }
             .modifier(BackToTop(isScrolled: above > 0.5) { reader.scrollTo(Self.first, anchor: .top) })
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { viewport = $0 }
             .scrollBounceBehavior(.basedOnSize)
@@ -365,15 +366,6 @@ public struct ApprovalCardView<Extra: View>: View {
                 if startsAtNoticeEnd, isCompact { DispatchQueue.main.async { reader.scrollTo(Self.scroll, anchor: .bottom) } }
             }
         }
-    }
-
-    /// From clear to the color of the page.
-    private func fade(_ from: UnitPoint, _ to: UnitPoint, opacity: CGFloat) -> some View {
-        LinearGradient(colors: [Theme.cardPage.opacity(0), Theme.cardPage], startPoint: from, endPoint: to)
-            .frame(height: Theme.Size.scrollFade)
-            .opacity(opacity)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
     }
 
     private var checked: some View {
@@ -405,6 +397,20 @@ extension ApprovalCardView where Extra == EmptyView {
     init(_ model: CardModel, look: DemoLook, space: CGFloat, actions: CardActions) {
         self.init(model, space: space, actions: actions)
         demo = look
+    }
+}
+
+/// The end of a text that goes on: from clear to the color of the page.
+struct CardFade: View {
+    let from, to: UnitPoint
+    let opacity: CGFloat
+
+    var body: some View {
+        LinearGradient(colors: [Theme.cardPage.opacity(0), Theme.cardPage], startPoint: from, endPoint: to)
+            .frame(height: Theme.Size.scrollFade)
+            .opacity(opacity)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }
 
@@ -444,9 +450,12 @@ private struct CardPage: ViewModifier {
 }
 
 /// The parts of the card, one under the other. The card is as high as it needs to be, and at most
-/// `space`. The part that scrolls gives its height first.
+/// `space`. The part that scrolls gives its height first. When that is not enough, the result in the footer scrolls
+/// too (`CardFit.result`), and the buttons stay in the room.
 struct CardStack: Layout {
     struct Scrolls: LayoutValueKey { static let defaultValue = false }
+    /// The footer has a result that can scroll.
+    struct Shrinks: LayoutValueKey { static let defaultValue = false }
     let space: CGFloat
     /// It takes all the height that there is, so that the buttons stay at the end of a panel that moves to
     /// another size.
@@ -457,6 +466,14 @@ struct CardStack: Layout {
 
     private func heights(_ subviews: Subviews, width: CGFloat, limit: CGFloat, fills: Bool) -> [CGFloat] {
         var all = subviews.map { $0.sizeThatFits(.init(width: width, height: nil)).height }
+        // By `space` and not by `limit`: a notification that still grows must not change the footer. The panel of the
+        // Mac has its own rule.
+        if !self.fills, all.reduce(0, +) > space, let footer = subviews.firstIndex(where: { $0[Shrinks.self] }) {
+            let least = subviews[footer].sizeThatFits(.init(width: width, height: 0)).height
+            let rows = subviews.firstIndex { $0[Scrolls.self] }.map { all[$0] } ?? 0
+            let others = all.reduce(0, +) - rows - all[footer]
+            all[footer] = least + CardFit.result(all[footer] - least, rows: rows, middle: Theme.Size.cardMiddle, room: space - others - least)
+        }
         let over = all.reduce(0, +) - limit
         let isWhole = over + limit <= space
         if over > 0 || fills, let i = subviews.firstIndex(where: { $0[Scrolls.self] }) { all[i] = max(fills && isWhole ? holds ?? 0 : 0, all[i] - over) }
@@ -473,7 +490,9 @@ struct CardStack: Layout {
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         var y = bounds.minY
         for (view, height) in zip(subviews, heights(subviews, width: bounds.width, limit: bounds.height, fills: fills)) {
-            view.place(at: CGPoint(x: bounds.minX, y: y), proposal: .init(width: bounds.width, height: height))
+            // The footer gets a height only when it must shrink, so that no rounding makes its result scroll.
+            let isWhole = view[Shrinks.self] && height >= view.sizeThatFits(.init(width: bounds.width, height: nil)).height
+            view.place(at: CGPoint(x: bounds.minX, y: y), proposal: .init(width: bounds.width, height: isWhole ? nil : height))
             y += height
         }
     }

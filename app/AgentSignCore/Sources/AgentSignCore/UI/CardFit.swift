@@ -26,6 +26,12 @@ public enum CardFit: Equatable, Sendable {
         self = h.header + h.top + h.footer + middle <= space ? .full : .compact
     }
 
+    /// The height of a result of the footer, when the card would be higher than its room. The rows keep `middle`, or
+    /// half of the room when that is less. `room`: what is left for the result and the rows.
+    public static func result(_ wanted: CGFloat, rows: CGFloat, middle: CGFloat, room: CGFloat) -> CGFloat {
+        min(wanted, max(room - min(rows, middle), room / 2, 0))
+    }
+
     /// The form after the heights changed. A card that is compact stays so: only another space or
     /// another text size makes it full again. So a tap never moves the act.
     public func after(_ h: Heights, middle: CGFloat, space: CGFloat) -> CardFit {

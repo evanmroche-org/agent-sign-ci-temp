@@ -255,7 +255,7 @@ final class PhaseCardSamples: SampleSet {
             .card("phase.waiting.faceid", ends: ["31 s left"]) { SampleCard(commit(), .waitingForOwner(.biometry), left: 31) },
             .card("phase.failed.other", failed(.other("The operation could not be completed. (CryptoTokenKit error -3.)"))),
             .card("phase.failed.long", details: true, ends: []) {
-                SampleCard(commit(), .signFailed(.other(String(repeating: "The token driver gave a long reason. ", count: 6) + "ENDERROR")), left: 28)
+                SampleCard(commit(), .signFailed(.other(SampleController.longError)), left: 28)
             },
             .card("phase.failed.lockout", failed(.lockout)),
             .card("phase.failed.notenrolled", failed(.notSetUp)),

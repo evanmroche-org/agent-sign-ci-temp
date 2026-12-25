@@ -15,8 +15,40 @@ final class NotificationUITests: XCTestCase {
     func testForwarded() throws { try check("forwarded") }
     func testAccess() throws { try check("access") }
 
+    /// The footer is the highest with an error that has many words.
+    func testLongError() throws {
+        let shown = try open("longError"), approve = board.buttons["card.approve"].firstMatch
+        let isOn = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in approve.isEnabled }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [isOn], timeout: 30), .completed, "Approve stays off")
+        approve.tap()
+        let again = board.buttons["card.tryagain"].firstMatch
+        XCTAssertTrue(again.waitForExistence(timeout: 30), "no error")
+        waitUntilStill(again)
+        keepPicture("longError.failed")
+        print("the notification shows \(shown.frame), Deny \(board.buttons["card.deny"].firstMatch.frame), Try again \(again.frame)")
+        checkInside(shown, [("Deny", board.buttons["card.deny"].firstMatch), ("Try again", again)])
+        // In large text the error is higher than its room, and scrolls. Its end must come over the buttons.
+        let text = board.descendants(matching: .any)["card.result"].firstMatch, deny = board.buttons["card.deny"].firstMatch
+        for _ in 0..<6 where text.frame.maxY > deny.frame.minY + 1 {
+            let from = board.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: deny.frame.midX, dy: deny.frame.minY - 20))
+            from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -60)))
+        }
+        keepPicture("longError.end")
+        XCTAssertLessThanOrEqual(text.frame.maxY, deny.frame.minY + 1, "nobody can read the end of the error")
+        close()
+    }
+
     /// `sample`: a `SampleController.Kind`.
     private func check(_ sample: String) throws {
+        let shown = try open(sample)
+        keepPicture(sample)
+        checkInside(shown, [("the time", board.staticTexts["card.timeleft"].firstMatch), ("Deny", board.buttons["card.deny"].firstMatch),
+                            ("Approve", board.buttons["card.approve"].firstMatch)])
+        close()
+    }
+
+    /// Opens the card, and gives the part of it that iOS shows.
+    private func open(_ sample: String) throws -> XCUIElement {
         let app = XCUIApplication()
         // The app stays in front: it shows the banner over itself.
         app.launchArguments = ["-gallery", "notify", "-gallery-banner", sample]
@@ -30,29 +62,39 @@ final class NotificationUITests: XCTestCase {
 
         // The part of the card that iOS shows. The frame of a button is the same when iOS cuts it off.
         let shown = board.descendants(matching: .any)["notification-expanded-view"].firstMatch
-        let deny = board.buttons["card.deny"].firstMatch, approve = board.buttons["card.approve"].firstMatch
+        let deny = board.buttons["card.deny"].firstMatch
         XCTAssertTrue(deny.waitForExistence(timeout: 30), "no card")
+        waitUntilStill(deny)
+        return shown
+    }
+
+    private func waitUntilStill(_ e: XCUIElement) {
         var last = CGRect.null
         let still = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            defer { last = deny.frame }
-            return deny.frame == last
+            defer { last = e.frame }
+            return e.frame == last
         }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [still], timeout: 30), .completed, "the card still moves")
+    }
+
+    private func keepPicture(_ name: String) {
         let picture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        picture.name = sample
+        picture.name = name
         picture.lifetime = .keepAlways
         add(picture)
+    }
 
-        let time = board.staticTexts["card.timeleft"].firstMatch
-        for (name, e) in [("the time", time), ("Deny", deny), ("Approve", approve)] {
+    private func checkInside(_ shown: XCUIElement, _ parts: [(String, XCUIElement)]) {
+        for (name, e) in parts {
             XCTAssertTrue(e.exists, "\(name) is not there")
             XCTAssertGreaterThanOrEqual(e.frame.minY, shown.frame.minY, name)
             // The card ends 16 points under its buttons, and iOS draws it at 0.92 of its size or more. With less
             // under them, iOS cut off the end of the card.
             XCTAssertLessThanOrEqual(e.frame.maxY + 14, shown.frame.maxY, "iOS cuts off the card at \(name)")
         }
-        // Outside of the card, so that it closes.
-        board.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.97)).tap()
     }
+
+    /// Outside of the card, so that it closes.
+    private func close() { board.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.97)).tap() }
 }
 #endif

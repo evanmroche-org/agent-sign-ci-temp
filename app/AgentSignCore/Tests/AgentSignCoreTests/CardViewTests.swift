@@ -154,6 +154,35 @@ final class CardViewTests: XCTestCase {
         }
     }
 
+    /// The result scrolls before a button would leave the room. The rows keep some of it.
+    func testALongErrorDoesNotPushTheButtonsOut() throws {
+        let v = checks.git(checks.commit("Subject\n"))
+        let long = String(repeating: "The token driver gave a long reason. ", count: 6)
+        let free = draw(v) { $0.phase = .signFailed(.other(long)) }, result = try XCTUnwrap(free.frame("card.result")).height
+        for space: CGFloat in [180, 220] {
+            let d = draw(v, space: space) { $0.phase = .signFailed(.other(long)) }
+            XCTAssertLessThanOrEqual(d.size.height, space + 0.5)
+            for id in ["card.deny", "card.tryagain"] {
+                let f = try XCTUnwrap(d.frame(id), id)
+                XCTAssertGreaterThanOrEqual(f.height, Theme.Size.button, id)
+                XCTAssertLessThanOrEqual(f.maxY, space - Theme.Size.cardPadding + 0.5, "\(id) at \(space)")
+            }
+            XCTAssertEqual(try XCTUnwrap(d.frame("card.result")).height, result, accuracy: 1, "the whole text is there, to scroll to")
+        }
+    }
+
+    func testTheRuleForALongResult() {
+        // The rows keep the least height, or their own when that is less.
+        XCTAssertEqual(CardFit.result(330, rows: 500, middle: 88, room: 300), 212)
+        XCTAssertEqual(CardFit.result(330, rows: 20, middle: 88, room: 300), 280)
+        XCTAssertEqual(CardFit.result(330, rows: 0, middle: 88, room: 300), 300)
+        // In a little room, both get half.
+        XCTAssertEqual(CardFit.result(330, rows: 500, middle: 88, room: 150), 75)
+        // A result that fits stays whole.
+        XCTAssertEqual(CardFit.result(60, rows: 500, middle: 88, room: 150), 60)
+        XCTAssertEqual(CardFit.result(60, rows: 500, middle: 88, room: -10), 0)
+    }
+
     /// When the notices do not fit, the card asks for their end. A switch at the end is enough.
     func testTheCardAsksForTheEndOfTheNotices() {
         func said(_ v: Review, _ space: CGFloat) -> Bool? {
