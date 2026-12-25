@@ -99,7 +99,8 @@ public struct CardButton: View {
 }
 
 /// The part of the card that never scrolls: the time or the result, then the buttons. It keeps its
-/// height when its content changes, so no button moves. `extra` stands over the buttons.
+/// height when its content changes, so no button moves. On the iPhone it gets smaller after the end, when no
+/// button is left. `extra` stands over the buttons.
 public struct CardFooter<Extra: View>: View {
     @Environment(\.dynamicTypeSize) private var size
     @Environment(\.lessMotion) private var lessMotion

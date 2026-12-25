@@ -95,8 +95,8 @@ public struct ApprovalCardView<Extra: View>: View {
     @State private var sawEnd = false
     /// The rows go on under the footer.
     @State private var hasMoreBelow = false
-    /// The rows go on over their upper edge.
-    @State private var hasMoreAbove = false
+    /// How far the rows are scrolled over their upper edge: 0 not at all, 1 by the height of the fade or more.
+    @State private var above: CGFloat = 0
     /// The result that the footer has come to rest with.
     @State private var restsWith: String?
 
@@ -344,13 +344,16 @@ public struct ApprovalCardView<Extra: View>: View {
                     guard let seen = g.bounds(of: .named(Self.scroll)) else { return false }
                     return g.size.height - Theme.Space.l > seen.maxY + 1
                 } action: { hasMoreBelow = $0 }
-                .onGeometryChange(for: Bool.self) { ($0.bounds(of: .named(Self.scroll))?.minY ?? 0) > 1 } action: { hasMoreAbove = $0 }
+                .onGeometryChange(for: CGFloat.self) { g in
+                    // It grows with the scroll, so the first row does not get dark at the first touch.
+                    min(max((g.bounds(of: .named(Self.scroll))?.minY ?? 0) / Theme.Size.scrollFade, 0), 1)
+                } action: { above = $0 }
             }
             .coordinateSpace(.named(Self.scroll))
             // A line that is cut in half looks like the end of the text.
-            .overlay(alignment: .bottom) { fade(.top, .bottom, isOn: hasMoreBelow) }
+            .overlay(alignment: .bottom) { fade(.top, .bottom, opacity: hasMoreBelow ? 1 : 0) }
             // The compact card has a line there.
-            .overlay(alignment: .top) { fade(.bottom, .top, isOn: hasMoreAbove && !isCompact) }
+            .overlay(alignment: .top) { fade(.bottom, .top, opacity: isCompact ? 0 : above) }
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { viewport = $0 }
             .scrollBounceBehavior(.basedOnSize)
             .scrollIndicators(isCompact ? .visible : .automatic)
@@ -362,10 +365,10 @@ public struct ApprovalCardView<Extra: View>: View {
     }
 
     /// From clear to the color of the page.
-    private func fade(_ from: UnitPoint, _ to: UnitPoint, isOn: Bool) -> some View {
+    private func fade(_ from: UnitPoint, _ to: UnitPoint, opacity: CGFloat) -> some View {
         LinearGradient(colors: [Theme.cardPage.opacity(0), Theme.cardPage], startPoint: from, endPoint: to)
             .frame(height: Theme.Size.scrollFade)
-            .opacity(isOn ? 1 : 0)
+            .opacity(opacity)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
     }
