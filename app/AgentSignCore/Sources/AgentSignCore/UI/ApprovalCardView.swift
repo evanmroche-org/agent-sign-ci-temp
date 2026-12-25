@@ -102,6 +102,7 @@ public struct ApprovalCardView<Extra: View>: View {
 
     private enum Part { case act, footer }
     private static var scroll: String { "card.scroll" }
+    private static var first: String { "card.first" }
 
     private let model: CardModel
     private let isSmall: Bool
@@ -348,12 +349,14 @@ public struct ApprovalCardView<Extra: View>: View {
                     // It grows with the scroll, so the first row does not get dark at the first touch.
                     min(max((g.bounds(of: .named(Self.scroll))?.minY ?? 0) / Theme.Size.scrollFade, 0), 1)
                 } action: { above = $0 }
+                .id(Self.first)
             }
             .coordinateSpace(.named(Self.scroll))
             // A line that is cut in half looks like the end of the text.
             .overlay(alignment: .bottom) { fade(.top, .bottom, opacity: hasMoreBelow ? 1 : 0) }
             // The compact card has a line there.
             .overlay(alignment: .top) { fade(.bottom, .top, opacity: isCompact ? 0 : above) }
+            .modifier(BackToTop(isScrolled: above > 0.5) { reader.scrollTo(Self.first, anchor: .top) })
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { viewport = $0 }
             .scrollBounceBehavior(.basedOnSize)
             .scrollIndicators(isCompact ? .visible : .automatic)

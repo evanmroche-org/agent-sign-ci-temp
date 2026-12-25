@@ -89,7 +89,8 @@ final class NotificationViewController: UIViewController, UNNotificationContentE
     private func mount(_ v: some View) {
         host?.view.removeFromSuperview()
         host?.removeFromParent()
-        let h = UIHostingController(rootView: AnyView(v.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)))
+        let page = v.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top).environment(\.cardIsInNotification, true)
+        let h = UIHostingController(rootView: AnyView(page))
         h.view.backgroundColor = UIColor(Theme.cardPage)
         h.safeAreaRegions = []
         // With no size, the first layout would find that nothing fits.
