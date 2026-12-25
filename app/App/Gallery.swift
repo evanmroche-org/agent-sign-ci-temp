@@ -18,6 +18,7 @@ import UserNotifications
 ///   -gallery-less 1          with Reduce Motion
 ///   -gallery notify          no sample: it asks for notifications. Then a push with `"sample": "commit"` and the
 ///                            category SIGN_REQUEST opens the real notification card (`SampleController.Kind`)
+///   -gallery-banner <kind>   with `-gallery notify`: the app shows that banner itself after 3 s
 ///   -gallery demo            no sample: the real app with its demo open, on a simulator with no keychain
 /// Without -gallery-post, it shows the first sample. The Darwin notification `Gallery.next` shows the next one.
 struct GalleryHook: ViewModifier {
@@ -62,6 +63,7 @@ final class Gallery {
         started = true
         if Self.argument("-gallery") == "notify" {
             _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
+            if let sample = Self.argument("-gallery-banner") { Self.showBanner(sample) }
             return
         }
         Sample.fixProcess()
@@ -84,6 +86,16 @@ final class Gallery {
             let missing = SampleRegistry.problems + SampleRegistry.missing(wanted, mac: false).map { "\($0): no sample" }
             await Self.post(missing.joined(separator: "\n").data(using: .utf8)!, "done", to: post)
         }
+    }
+
+    /// The banner of a sample, from this device itself. XCTest cannot send a push.
+    private static func showBanner(_ sample: String) {
+        let c = UNMutableNotificationContent()
+        c.title = "Sample"
+        c.body = sample
+        c.categoryIdentifier = Banners.category
+        c.userInfo = ["sample": sample]
+        UNUserNotificationCenter.current().add(.init(identifier: sample, content: c, trigger: UNTimeIntervalNotificationTrigger(timeInterval: 3, repeats: false)))
     }
 
     /// Each sample gets a new window, so no sheet and no field of the last one is left.

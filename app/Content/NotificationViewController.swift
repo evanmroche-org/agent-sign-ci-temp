@@ -79,12 +79,11 @@ final class NotificationViewController: UIViewController, UNNotificationContentE
         extensionContext?.performNotificationDefaultAction()
     }
 
-    /// The most height that iOS shows. It cuts off the rest, with the buttons, and does not say so.
-    /// No document names the limit. Measured on iOS 26.5, in points of this view: 497 on a screen of 667,
-    /// and 676 on one of 956. The view is as wide as the screen, and iOS draws it a little smaller.
+    /// iOS cuts off the rest of a higher card, with the buttons, and gives no value that says so:
+    /// see `NotificationSpace`.
     private var space: CGFloat {
         let screen = view.window?.windowScene?.screen ?? UIScreen.main
-        return (screen.bounds.height * 0.6 + 90).rounded(.down)
+        return NotificationSpace.height(screen: screen.bounds.height)
     }
 
     private func mount(_ v: some View) {
