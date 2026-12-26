@@ -101,11 +101,13 @@ func sheet(_ out: String, _ columns: Int, _ cell: Int, _ paths: [String]) {
     print("wrote \(out), \(w)x\(h)")
 }
 
-func lines(_ path: String) -> [String] {
+func lines(_ path: String) -> [String] { lines(load(path)) }
+
+func lines(_ image: CGImage) -> [String] {
     let r = VNRecognizeTextRequest()
     r.recognitionLevel = .accurate
     r.usesLanguageCorrection = false
-    do { try VNImageRequestHandler(cgImage: load(path)).perform([r]) } catch { die("\(error)") }
+    do { try VNImageRequestHandler(cgImage: image).perform([r]) } catch { die("\(error)") }
     return (r.results ?? []).compactMap { $0.topCandidates(1).first?.string }
 }
 
@@ -141,7 +143,13 @@ func check(_ dir: String) {
         var problems = r.problems, notes = r.notes
         let same = oneColor(load(path))
         if same > 0.9995 { problems.append("the picture is empty") }
-        let text = lines(path), all = alike(text.joined())
+        let text = lines(path)
+        var all = alike(text.joined())
+        // The tool reads one letter wrong or leaves out a line of some windows. It finds them without the sidebar.
+        if r.ends.contains(where: { !all.contains(alike($0)) }) {
+            let whole = load(path), side = whole.width / 4
+            if let page = whole.cropping(to: CGRect(x: side, y: 0, width: whole.width - side, height: whole.height)) { all += "\n" + alike(lines(page).joined()) }
+        }
         for end in r.ends where !all.contains(alike(end)) { problems.append("'\(end)' is not on the picture. A text is cut, or the tool cannot read it: look") }
         let meant = Set(r.ellipses.map(bare))
         for l in text where (l.hasSuffix("…") || l.hasSuffix("...")) && !meant.contains(bare(l)) { notes.append("ends with an ellipsis: \(l)") }

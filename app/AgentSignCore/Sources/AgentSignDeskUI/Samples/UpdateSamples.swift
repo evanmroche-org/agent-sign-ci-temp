@@ -138,7 +138,7 @@ final class UpdateSamples: SampleSet {
                 p.lastAnswer = Self.now - 29 * 60
                 p.trouble = "The address did not answer. Is Tailscale or the VPN on?"
             },
-            part("update.part.relay.off", .relay, .needsYou, .off, ends: ["has checked."]),
+            part("update.part.relay.off", .relay, .needsYou, .off, ends: ["Run this once on build-vm:"]),
             part("update.part.relay.error", .relay, .needsYou, .error, ends: ["each minute."]) { $0.troubleSince = Self.now - 120 },
             part("update.part.relay.unreadable", .relay, .needsYou, .unreadable, ends: ["Run this on build-vm:"]),
             part("update.part.relay.unpaired", .relay, .needsYou, .error, ends: ["Pair it again."]) { $0.unpaired = true },
