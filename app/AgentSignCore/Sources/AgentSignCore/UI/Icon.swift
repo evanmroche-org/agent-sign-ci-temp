@@ -75,7 +75,6 @@ public enum Symbols: String, CaseIterable, Sendable {
     case add = "plus"
     case opensPage = "chevron.right"
     case unfold = "chevron.down"
-    case backToTop = "chevron.up"
     case opensSafari = "arrow.up.right"
 
     public var isOwn: Bool { rawValue.hasPrefix("own.") }

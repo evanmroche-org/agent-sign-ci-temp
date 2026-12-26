@@ -298,7 +298,6 @@ public enum CardText {
     public static let readTagName = "Read the tag name first"
     public static let showDetails = "Show details"
     public static let hideDetails = "Hide details"
-    public static let backToTop = "Back to top"
     public static let trustLink = "Trust this key…"
     public static let unexpectedLink = "Did not expect this?"
     public static func moreCharacters(_ n: Int) -> String { "+\(n) character\(n == 1 ? "" : "s"). Show all" }
