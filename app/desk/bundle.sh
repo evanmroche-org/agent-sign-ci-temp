@@ -30,6 +30,7 @@ app="$out/Agent Sign Desk.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 # LSUIElement in Info.plist keeps the app out of the Dock.
 install -m 0755 "$binary" "$app/Contents/MacOS/agent-sign-desk"
+"$here/sdk-mark.sh" "$app/Contents/MacOS/agent-sign-desk"
 install -m 0644 "$here/Info.plist" "$app/Contents/Info.plist"
 # MenuBarIcon*: one image for each state of the menu bar icon, at 1x and 2x.
 install -m 0644 "$here/AgentSign.icns" "$here"/MenuBarIcon*.png "$app/Contents/Resources/"

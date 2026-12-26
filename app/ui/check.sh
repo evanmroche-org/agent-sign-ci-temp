@@ -54,6 +54,7 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/agent-sign.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 swift build --package-path "$pkg" --product agent-sign-desk || { echo "PROBLEM swift build"; exit 1; }
 desk=$(swift build --package-path "$pkg" --show-bin-path)/agent-sign-desk
+"$here/../desk/sdk-mark.sh" "$desk" || { echo "PROBLEM sdk-mark.sh"; exit 1; }
 uishot=$pkg/.build/uishot source=$here/../tools/uishot/main.swift
 [ "$uishot" -nt "$source" ] || swiftc -O "$source" -o "$uishot" || { echo "PROBLEM uishot does not build"; exit 1; }
 

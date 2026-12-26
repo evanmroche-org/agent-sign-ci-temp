@@ -48,6 +48,15 @@ eq "the version of the staged app" "$(info "$T/stage/Agent Sign Desk.app")" "1.4
 desk --stage "$T/stage" --commit abc1234; eq "a short commit: exit status" "$?" 2
 printf 'x\nAgent Sign release: 1.4.0-rc1\n' >"$T/relay/deploy/source-version"
 desk --stage "$T/stage"; eq "a release that is not a number" "$(info "$T/stage/Agent Sign Desk.app")" "0.0.0 0 1.4.0-rc1 dev"
+# A real binary with an old mark gets the SDK of this Mac, and still runs.
+if [ "$(uname)" = Darwin ] && command -v xcrun >/dev/null 2>&1; then
+  sdk() { xcrun vtool -show-build "$1" | awk '$1 == "minos" || $1 == "sdk" { print $1, $2 }' | sort -u | tr '\n' ' '; }
+  xcrun vtool -set-build-version macos 14.0 14.0 -replace -output "$T/old" /usr/bin/true 2>/dev/null
+  chmod 0755 "$T/old"
+  "$T/app/desk/sdk-mark.sh" "$T/old" >/dev/null; eq "the mark of the SDK: exit status" "$?" 0
+  eq "the mark of the SDK" "$(sdk "$T/old")" "minos 14.0 sdk $(xcrun --sdk macosx --show-sdk-version) "
+  eq "no second change" "$("$T/app/desk/sdk-mark.sh" "$T/old")" ""
+fi
 if command -v git >/dev/null 2>&1; then
   export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
   g() { git -C "$T" -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false "$@"; }
