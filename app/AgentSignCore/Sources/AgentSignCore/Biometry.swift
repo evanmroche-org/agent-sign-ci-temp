@@ -8,8 +8,13 @@ public enum Biometry {
     /// For tests.
     static var read: () -> String? = { state(of: LAContext()) }
 
-    /// Names the set without telling it. Nil: not known, for example while Touch ID is locked.
-    public static var state: String? { read() }
+    /// iOS gives each process its own value for the same faces, so a value of the notification card
+    /// says nothing in the app. Only the app keeps values and compares them.
+    static var isExtension = Bundle.main.bundleURL.pathExtension == "appex"
+
+    /// Names the set without telling it. Nil: not known, for example while Touch ID is locked, or in
+    /// an extension.
+    public static var state: String? { isExtension ? nil : read() }
 
     static func state(of context: LAContext) -> String? {
         guard context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil), let d = context.evaluatedPolicyDomainState else { return nil }

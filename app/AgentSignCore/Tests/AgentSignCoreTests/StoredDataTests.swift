@@ -332,6 +332,27 @@ final class StoredDataTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode([OpenAccess].self, from: XCTUnwrap(defaults.data(forKey: "openAccess"))), [access("long", 100)])
     }
 
+    /// iOS gives the notification card another value than the app for the same faces.
+    func testAnApprovalInTheNotificationCardDoesNotMakeAKeyDead() throws {
+        defer { Biometry.isExtension = false }
+        // An older version kept the value of the card.
+        defaults.set(try JSONEncoder().encode(["git": "card"]), forKey: "keyBiometry")
+        Biometry.read = { "app" }
+        Store.startKeyStates(["login", "git"])
+        XCTAssertEqual(Store.deadKeys(["login", "git"]), [])
+
+        Biometry.isExtension = true
+        Biometry.read = { "card" }
+        Store.noteKeyWorks("git")
+        XCTAssertEqual(Store.deadKeys(["login", "git"]), [], "the card cannot know it")
+
+        Biometry.isExtension = false
+        Biometry.read = { "app" }
+        XCTAssertEqual(Store.deadKeys(["login", "git"]), [])
+        Biometry.read = { "new face" }
+        XCTAssertEqual(Store.deadKeys(["login", "git"]), ["login", "git"])
+    }
+
     func testDeadKeys() throws {
         Biometry.read = { "a" }
         Store.noteKeyWorks("login")

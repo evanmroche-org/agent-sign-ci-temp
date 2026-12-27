@@ -187,24 +187,26 @@ public enum Store {
         defaults?.set(name, forKey: "deviceName")
     }
 
-    private static var keyBiometry: [String: String] { Self.get("keyBiometry", [String: String].self) ?? [:] }
+    /// The old name `keyBiometry` can hold values of the notification card. Nothing reads it.
+    private static let keyStates = "keyStates"
+    private static var keyBiometry: [String: String] { Self.get(keyStates, [String: String].self) ?? [:] }
 
     /// The key was made now, or it signed now, so it works with the faces that are set up now.
     public static func noteKeyWorks(_ name: String) {
         guard let now = Biometry.state, keyBiometry[name] != now else { return }
-        try? update { set("keyBiometry", keyBiometry.merging([name: now]) { $1 }) }
+        try? update { set(keyStates, keyBiometry.merging([name: now]) { $1 }) }
     }
 
     /// Starts the record of keys that have none. A later change then shows. It says nothing about now.
     public static func startKeyStates(_ names: [String]) {
         let new = names.filter { keyBiometry[$0] == nil }
         guard !new.isEmpty, let now = Biometry.state else { return }
-        try? update { set("keyBiometry", keyBiometry.merging(new.map { ($0, now) }) { old, _ in old }) }
+        try? update { set(keyStates, keyBiometry.merging(new.map { ($0, now) }) { old, _ in old }) }
     }
 
     public static func forgetKeyState(_ name: String) {
         guard keyBiometry[name] != nil else { return }
-        try? update { set("keyBiometry", keyBiometry.filter { $0.key != name }) }
+        try? update { set(keyStates, keyBiometry.filter { $0.key != name }) }
     }
 
     /// The keys that stopped working because Face ID was set up again. A key with no record is not
