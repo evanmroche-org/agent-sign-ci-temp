@@ -15,6 +15,19 @@ final class NotificationUITests: XCTestCase {
     func testForwarded() throws { try check("forwarded") }
     func testAccess() throws { try check("access") }
 
+    /// The second banner comes while the card of the first one is open.
+    func testSecondRequest() throws {
+        _ = try open("commit,access")
+        let more = board.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS '1 more waiting'")).firstMatch
+        XCTAssertTrue(more.waitForExistence(timeout: 60), "the card does not know the second request")
+        XCTAssertTrue(board.buttons["Approve commit"].firstMatch.exists, "the second request took the place of the first one")
+        keepPicture("second")
+        board.buttons["card.deny"].firstMatch.tap()
+        XCTAssertTrue(board.buttons["Approve for 15 minutes"].firstMatch.waitForExistence(timeout: 30), "the second request does not come")
+        keepPicture("second.next")
+        close()
+    }
+
     /// The footer is the highest with an error that has many words.
     func testLongError() throws {
         let shown = try open("longError"), approve = board.buttons["card.approve"].firstMatch

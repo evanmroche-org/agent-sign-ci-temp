@@ -22,22 +22,37 @@ final class NotificationViewController: UIViewController, UNNotificationContentE
         RelayClient.appVersion = ReleaseVersion.app.text
     }
 
-    /// iOS calls this again for a new push while the card is open.
+    /// Apple says that iOS calls this again for a new push while the card is open. iOS 26 does not, so
+    /// `watchBanners` looks for it.
     func didReceive(_ notification: UNNotification) {
-        let info = notification.request.content.userInfo, id = notification.request.identifier
-        #if DEBUG && targetEnvironment(simulator)
-        if let sample = info["sample"] as? String { return add(.init(notification: id, relay: SampleController.relay, rid: sample)) }
-        #endif
+        if let i = Self.item(notification) { return add(i) }
         if notification.request.content.categoryIdentifier == DemoBanner.category {
             // A push with this category shows no card.
             return DemoBanner.isOwn(notification.request) ? showDemo() : showNoRequest(isLocked: false)
         }
-        switch PushWire.open(info) {
-        case .request(let relay, let rid, let exp):
-            let cached = (info["signed"] as? Data).flatMap { try? JSONDecoder().decode(SignedResponse.self, from: $0) }
-            add(.init(notification: id, relay: relay, rid: rid, exp: exp, cached: cached))
-        case let other:
-            showNoRequest(isLocked: other == .unreadable)
+        showNoRequest(isLocked: PushWire.open(notification.request.content.userInfo) == .unreadable)
+    }
+
+    /// Nil: the notification names no request of a paired relay.
+    private static func item(_ n: UNNotification) -> NotificationCards.Item? {
+        let info = n.request.content.userInfo, id = n.request.identifier
+        guard n.request.content.categoryIdentifier == Banners.category else { return nil }
+        #if DEBUG && targetEnvironment(simulator)
+        if let sample = info["sample"] as? String { return .init(notification: id, relay: SampleController.relay, rid: sample) }
+        #endif
+        guard case .request(let relay, let rid, let exp) = PushWire.open(info) else { return nil }
+        let cached = (info["signed"] as? Data).flatMap { try? JSONDecoder().decode(SignedResponse.self, from: $0) }
+        return .init(notification: id, relay: relay, rid: rid, exp: exp, cached: cached)
+    }
+
+    /// Finds the requests whose banners came before or after the card opened.
+    private func watchBanners() {
+        Task { [weak self] in
+            while self != nil {
+                let all = await UNUserNotificationCenter.current().deliveredNotifications()
+                self?.cards.sync(all.sorted { $0.date < $1.date }.compactMap(Self.item))
+                try? await Task.sleep(for: .seconds(1))
+            }
         }
     }
 
@@ -63,6 +78,7 @@ final class NotificationViewController: UIViewController, UNNotificationContentE
         let isFirst = cards.current == nil
         cards.add(i)
         guard isFirst else { return }
+        watchBanners()
         mount(NotificationCard(cards, space: space, open: { [weak self] in self?.openApp($0) }, onHeight: { [weak self] in self?.setHeight($0) }))
     }
 

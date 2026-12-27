@@ -62,7 +62,11 @@ public final class SampleController: RequestRelay, RequestStore, SigningAttempt 
 
     public var clockAhead: TimeInterval? { nil }
     public func fetch(_ id: String) async throws -> SignRequest { request }
-    public func answer(_ id: String, approve: Bool, signature: Data?) async throws -> SignRequest { request }
+    public func answer(_ id: String, approve: Bool, signature: Data?) async throws -> SignRequest {
+        var r = request
+        if !approve { r.state = "denied" }
+        return r
+    }
     public func checkContext() -> CheckContext { SampleRequest.context(request) }
     public func requestNumber(rk: String, id: String, now: Date) -> Int { 1 }
     public func deniedMinutesAgo(_ review: Review, now: Date) -> Int? { nil }

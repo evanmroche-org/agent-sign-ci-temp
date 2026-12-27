@@ -87,4 +87,40 @@ final class NotificationCardsTests: XCTestCase {
         add("d")
         XCTAssertTrue(cards.current === made["d"])
     }
+
+    private func banner(_ rid: String, exp: Int? = nil) -> NotificationCards.Item { .init(notification: "n-\(rid)", relay: relay, rid: rid, exp: exp) }
+
+    /// iOS 26 gives a new push only to the list of the banners, not to the open card.
+    func testTheCardFindsTheRequestsOfTheOtherBanners() async throws {
+        cards.sync([banner("early")])
+        XCTAssertNil(cards.current, "a card opens only for the banner that the owner holds")
+        add("a")
+        cards.sync([banner("early"), banner("a"), banner("old", exp: 999)])
+        XCTAssertTrue(cards.current === made["a"])
+        XCTAssertEqual(made["a"]?.waiting, 1)
+        cards.sync([banner("early"), banner("a"), banner("late")])
+        XCTAssertEqual(made["a"]?.waiting, 2)
+        // Another device answered it, so its banner is gone.
+        cards.sync([banner("a"), banner("late")])
+        XCTAssertEqual(made["a"]?.waiting, 1)
+
+        try await deny("a")
+        XCTAssertTrue(cards.current === made["late"])
+        // The banner of the first request goes away a moment later.
+        cards.sync([banner("a"), banner("late")])
+        XCTAssertEqual(made["late"]?.waiting, 0, "an answered request came back")
+        try await deny("late")
+        XCTAssertEqual(closes, 1)
+        cards.sync([banner("late")])
+        XCTAssertEqual(removed, ["n-a", "n-late"])
+        XCTAssertTrue(cards.current === made["late"])
+    }
+
+    /// A push that iOS gives to the open card can come before its banner is in the list.
+    func testARequestWithNoBannerYetStays() {
+        add("a")
+        add("b")
+        cards.sync([banner("a")])
+        XCTAssertEqual(made["a"]?.waiting, 1)
+    }
 }
