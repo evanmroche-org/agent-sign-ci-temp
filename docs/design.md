@@ -969,11 +969,11 @@ An answer is `{"ok":true}` or `{"ok":false,"error":"<error>"}`:
 | 400 | `bad_request` | `failing` |
 | 401 | `bad_auth`, or `clock` with `time` | `failing`. Health names the clock |
 | 403 | `revoked` | Drops the ticket: `no_address` |
-| 410 | `token_dead`, `ticket_ended`, `unknown_key` | Drops the ticket: `no_address`. The app sends a new one |
+| 410 | `token_dead`, `ticket_ended`, or `unknown_key`: no key of the service opens the ticket | Drops the ticket: `no_address`. The app sends a new one |
 | 429 | `slow_down`, with `Retry-After` | `failing`. No other try for this request |
 | 502, 503 | `apple`, `off` | Up to 3 tries while the request lives |
 
-The checks go in this order: size, limit of the address, JSON, ticket, end, revoked, signature, time
+The checks go in this order: limits of the address, open calls, size, JSON, ticket, end, revoked, signature, time
 (120 seconds), nonce, limits of the ticket and the phone, then Apple. The service sets each visible word,
 the topic, the priority, and the collapse ID, and cuts `expires` to 75 seconds from now. It sends only
 alerts, and only to production. So the relay sends it no `end` blob, and an answered banner stays until
@@ -983,9 +983,13 @@ the app or the extension runs again.
 |-------|-------|
 | Pushes for each ticket `id` | 20 in 10 minutes, 200 a day |
 | Pushes for each phone | 40 in 10 minutes, 400 a day |
-| Calls from each address (IPv6: /48) | 600 an hour, 60 failures an hour |
+| Calls from each IPv4 address or IPv6 /64 | 600 an hour, 60 failures an hour, 5 open at one time |
+| Calls from each IPv6 /48 | 10 times as much |
+| Open calls, all callers | 200 |
+| Time to read a body | 2 seconds |
 | Revokes, in a later version | 10 an hour for each address, 5 a day for each phone |
-| Dead push addresses, all callers | 200 an hour. After that, new addresses wait |
+| Dead push addresses, all callers | 2000 an hour. After that, a caller that sent one waits (a /48: 10) |
+| The same, second step | 5000 an hour. After that, each caller with no good push in 24 hours waits too |
 | All pushes | A daily cap from the config |
 
 The service keeps no push address. In memory it holds nonces for 5 minutes, and counters under a keyed
@@ -994,7 +998,13 @@ from the environment. Its log has alarms and totals for each day. It never has a
 ticket, a blob, or a line for one push. `relay/deploy/gateway/README.md` says how to run it.
 
 - The service gives Apple 4 seconds. The relay should wait at least 5 seconds for an answer.
-- A copy of a call gets `bad_auth`. A caller over a limit, or over the daily cap, gets `slow_down`.
+- A copy of a call gets `bad_auth`. A caller over a limit, or over the daily cap, gets `slow_down`. With too many
+  open calls it gets `off`, so the relay tries again.
+- Each open call reserves one failure and one dead push address. The service gives them back when the call is
+  not at fault.
+- A dead push address does not use up the daily cap.
+- `DeviceTokenNotForTopic` from Apple gives `apple`, and counts as a failure and as a dead push address. It is
+  not `token_dead`: with a wrong topic in the config, every relay would drop its ticket.
 - The service has one process, because its limits live in memory.
 
 **The relay's side.** `"push_gateway": "https://push.example.com"` in the config turns it on. It has no

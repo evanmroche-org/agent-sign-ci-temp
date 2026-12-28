@@ -28,9 +28,17 @@ Its proxy can also write its own errors to the log of the app.
 - Anybody can make a ticket for a push address that they know. The limits are the only brake.
 - A restart forgets all counters and nonces. A copied call can then pass once more, for at most 4 minutes.
 - The counters start with the first use. So a caller can use two limits in a short time, around a new start.
-- After 200 dead push addresses in an hour, new addresses wait. A stranger can cause this on purpose.
-- People behind one shared address share its limits.
-- A wrong topic makes Apple call every push address dead. The relays then drop their tickets.
+- After 2000 dead push addresses in an hour, a caller that sent one of them waits. Any other caller passes,
+  because after a restart every relay is new.
+- After 5000 in an hour, each caller with no good push in the last 24 hours waits too. A stranger with many
+  addresses can cause this on purpose.
+- People behind one shared address share its limits. An IPv6 /64 has the limits of one address, and a /48 has
+  10 times as much.
+- With 200 open calls, the next one gets `off`. Many addresses together can cause this on purpose.
+- A wrong topic makes Apple refuse every push address. The relays then get `apple` and keep their tickets. An
+  alarm names `GATEWAY_APNS_TOPIC`. One caller with an address of another app also causes this alarm.
+- A wrong `GATEWAY_HOST` or a wrong ticket key gives `unknown_key`. The relays then drop their tickets, and each
+  phone must make a new one.
 
 ## Settings
 
@@ -92,15 +100,49 @@ address. With the setting, a call that has no such header, or two of them, gets 
 
 7. Point the host name at the app, and add its certificate with `fly certs add <host> --app <app>`.
 8. Open `https://<host>/healthz`. It answers `ok`.
+9. Do the two tests in the next section before anyone else uses the service.
 
 To test the settings on your own computer, set the same variables and run `agent-sign-gateway check`. It sends
-nothing.
+nothing. Compare each public key with the key in the app.
+
+## Test it after the first deployment
+
+Do both tests again after a change of the proxy, the topic, or the APNs key.
+
+**1. One real push.** It shows that the APNs key, the topic, and the ticket key are right.
+
+1. Take a phone with the app from TestFlight or the App Store. A build from Xcode does not work here.
+2. Set `push_gateway` on your own relay to `https://<host>`, and restart the relay.
+3. Open the app and turn on banners for this relay. Then close the app.
+4. Make one request on the relay. The phone must show a banner in a few seconds.
+5. Run `sudo agent-sign health` on the relay. It must print `ok`.
+6. Run `fly logs --app <app>`. There must be no line with `alarm:`.
+
+**2. A forged `Fly-Client-IP` header.** It shows that the proxy replaces the header of the caller. Each call
+below names another address, and each one is a failure:
+
+```sh
+for i in $(seq 1 61); do
+  curl -4 -s -o /dev/null -w '%{http_code}\n' -H "Fly-Client-IP: 203.0.113.$i" -d '{}' https://<host>/v1/push
+done | sort | uniq -c
+```
+
+The result must be 60 times `400` and one time `429`: all calls count for your real address. With 61 times
+`400`, the service believes the caller, or it gets two headers. Then set `GATEWAY_OFF` to `"1"`, deploy, and
+find the cause.
+
+Your address now waits for up to an hour. `fly apps restart <app>` ends the wait.
 
 ## Run it
 
 - **Alarms** are log lines that start with `alarm:`. Each kind comes at most once an hour. Read them with
   `fly logs --app <app>`.
 - **Stop all pushes:** set `GATEWAY_OFF` to `"1"` in `fly.toml`, and deploy again.
+- **Open calls:** the service refuses a call above 200 open ones at once. Keep `hard_limit` in `fly.toml` well above
+  that. If not, the proxy holds calls back, and the service cannot refuse them.
+- **Never use a key ID again.** Not for another key, and not after you remove the old line. `keygen` takes the
+  highest ID in the file plus 1. So keep the line with the highest ID, and never start a new file.
+- **Lost key file:** make a new file with `keygen`. Then change the ID in its line to a number that you never used.
 - **New ticket key:** run `keygen` on the same file. It adds a key with the next ID. Set the secret, deploy, and
   then put the new public key into the app. Remove the old line 91 days after the last app with the old key
   made a ticket. An earlier removal gives those relays `unknown_key`, and their phones make new tickets.

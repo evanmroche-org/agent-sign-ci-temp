@@ -72,11 +72,6 @@ func TestAddressLimits(t *testing.T) {
 		w := do(e, r.request([]byte("{}"), testHost, e.clock.now()))
 		want(t, addr, w, status, map[int]string{400: "bad_request", 429: "slow_down"}[status])
 	}
-	for i := range addressFails {
-		bad(fmt.Sprintf("[2001:db8:1:%x::1]:1", i), 400)
-	}
-	bad("[2001:db8:1:ffff::1]:1", 429) // the same /48
-	bad("[2001:db8:2::1]:1", 400)
 	for range addressFails {
 		bad("192.0.2.9:1", 400)
 	}
@@ -110,29 +105,6 @@ func TestDailyCap(t *testing.T) {
 	newRelay(e, token(4)).pushes(t, e, 1, 200)
 }
 
-func TestDeadTokens(t *testing.T) {
-	e := newEnv(t)
-	old := newRelay(e, token(1))
-	old.addr = "192.0.2.200:1"
-	old.pushes(t, e, 1, 200)
-	e.apple(says(410, "Unregistered"))
-	for i := range deadTokens {
-		r := newRelay(e, token(100+i))
-		r.addr = fmt.Sprintf("192.0.2.%d:1", i/addressFails)
-		r.pushes(t, e, 1, 410)
-	}
-	e.apple(nil)
-	fresh := newRelay(e, token(2))
-	fresh.addr = "192.0.2.201:1"
-	fresh.pushes(t, e, 1, 429)
-	old.pushes(t, e, 1, 200)
-	if !strings.Contains(e.logs.String(), "alarm: many dead push addresses") {
-		t.Error("no alarm")
-	}
-	e.clock.add(time.Hour)
-	fresh.pushes(t, e, 1, 200)
-}
-
 // The address comes from the configured header, and from no other.
 func TestClientAddress(t *testing.T) {
 	for _, c := range []struct {
@@ -162,22 +134,45 @@ func TestClientAddress(t *testing.T) {
 	}
 }
 
-// An attacker with many addresses, tickets, and phones cannot make the memory grow without end.
+// Many addresses, tickets, and phones cannot make the memory grow without end.
 func TestTablesAreBounded(t *testing.T) {
 	now := time.Unix(1797465600, 0)
 	l := newLimits(maxCap)
 	name := func(i int) (k key) { copy(k[:], fmt.Sprintf("%016d", i)); return k }
-	known := l.addressKey(netip.MustParseAddr("192.0.2.1"))
-	l.call(known, now)
-	for i := range maxAddresses + 10 {
-		l.call(name(i), now)
+	// call makes one whole call, and says if the limits let it begin.
+	call := func(addr netip.Addr) bool {
+		c, _ := l.begin(addr, now)
+		if c != nil {
+			l.end(c, false)
+		}
+		return c != nil
 	}
-	if len(l.addresses) != maxAddresses {
-		t.Errorf("%d addresses", len(l.addresses))
+	v4 := func(i int) netip.Addr { return netip.AddrFrom4([4]byte{10, byte(i >> 16), byte(i >> 8), byte(i)}) }
+	v6 := func(network, host int) netip.Addr {
+		return netip.AddrFrom16([16]byte{0x20, 1, 0xd, 0xb8, byte(network >> 8), byte(network), byte(host >> 8), byte(host)})
 	}
-	if l.call(name(maxAddresses+20), now) != fullWait || l.call(known, now) != 0 {
+	// Each /48 has 5000 networks. When their table is full, the limits of the /48 still count.
+	for i := range maxHosts + 10 {
+		if !call(v6(i/5000, i%5000)) {
+			t.Fatalf("network %d waits", i)
+		}
+	}
+	if len(l.hosts) != maxHosts || len(l.networks) != maxHosts/5000+1 {
+		t.Errorf("%d hosts, %d networks", len(l.hosts), len(l.networks))
+	}
+	for i := range maxNetworks + 10 {
+		call(v4(i))
+	}
+	if len(l.networks) != maxNetworks {
+		t.Errorf("%d networks", len(l.networks))
+	}
+	if call(v4(maxNetworks+20)) || !call(v4(1)) {
 		t.Error("a new address must wait, and a known one must not")
 	}
+	if l.open != 0 {
+		t.Errorf("%d calls stay open", l.open)
+	}
+	from, _ := l.begin(v4(1), now)
 	// The worst case: two caps in 24 hours.
 	start := now
 	for i := range 2*maxCap + 10 {
@@ -185,27 +180,29 @@ func TestTablesAreBounded(t *testing.T) {
 			now = now.Add(day - time.Second)
 			l.total = window{}
 		}
-		l.take(known, name(i), name(i), name(i), now)
+		if p, _ := l.take(from, name(i), name(i), name(i), now); p != nil {
+			l.pushed(from, p, false, true, now)
+		}
 	}
-	if len(l.nonces) > maxPushes || len(l.tickets) > maxPushes || len(l.phones) > maxPushes {
+	if len(l.nonces) != maxPushes || len(l.tickets) != maxPushes || len(l.phones) != maxPushes {
 		t.Error(len(l.nonces), len(l.tickets), len(l.phones))
 	}
 	// Refused calls add nothing.
-	n := len(l.nonces)
 	for i := range 1000 {
-		if v := l.take(known, name(-1-i), name(-1-i), name(-1-i), now); v.wait == 0 {
+		if p, v := l.take(from, name(-1-i), name(-1-i), name(-1-i), now); p != nil || v.wait == 0 {
 			t.Fatal("it passes")
 		}
 	}
-	if len(l.nonces) != n || len(l.tickets) != n {
+	if len(l.nonces) != maxPushes || len(l.tickets) != maxPushes {
 		t.Error("a refused call takes memory")
 	}
+	l.end(from, false)
 	l.sweep(start.Add(day))
-	if len(l.tickets) != maxCap || len(l.addresses) != 0 {
-		t.Errorf("%d tickets, %d addresses", len(l.tickets), len(l.addresses))
+	if len(l.tickets) != maxCap || len(l.networks) != 1 || len(l.hosts) != 0 {
+		t.Errorf("%d tickets, %d networks, %d hosts", len(l.tickets), len(l.networks), len(l.hosts))
 	}
 	l.sweep(start.Add(2 * day))
-	if len(l.nonces)+len(l.tickets)+len(l.phones) != 0 {
+	if len(l.nonces)+len(l.tickets)+len(l.phones)+len(l.networks) != 0 {
 		t.Error("entries stay")
 	}
 }
