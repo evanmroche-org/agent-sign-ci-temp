@@ -53,6 +53,12 @@ public struct DeskCard {
         self.phase = phase
         self.deadline = deadline
     }
+
+    /// The same request of the same relay. The ID alone says nothing: two relays can use one, and a relay
+    /// can use it again for other content.
+    func isSameRequest(as other: DeskCard) -> Bool {
+        relay == other.relay && request.sameContent(as: other.request)
+    }
 }
 
 /// The card on the screen. DeskSigner asks for one card at a time.
@@ -65,7 +71,7 @@ public protocol DeskApprover {
     func show(_ card: DeskCard, press: @escaping (CardModel.Button.Action) -> Void)
     /// Shows Touch ID for `context` on the panel of this request, in place of the window of macOS. Blocks its
     /// thread until it stands there. False: there is no such panel, and macOS shows its own window.
-    func showTouchID(_ context: LAContext, for requestID: String) -> Bool
+    func showTouchID(_ context: LAContext, for card: DeskCard) -> Bool
     /// Ends the question on the screen with no answer. Called from any thread, and possibly more
     /// than once.
     func dismiss()
@@ -77,7 +83,7 @@ public protocol DeskApprover {
 
 public extension DeskApprover {
     func show(_ card: DeskCard, press: @escaping (CardModel.Button.Action) -> Void) {}
-    func showTouchID(_ context: LAContext, for requestID: String) -> Bool { false }
+    func showTouchID(_ context: LAContext, for card: DeskCard) -> Bool { false }
     func dismiss() {}
     func othersWait(_ count: Int) {}
     func pickedDuration() -> Int? { nil }
@@ -2515,7 +2521,7 @@ public final class DeskSigner: @unchecked Sendable {
             guard prompt.begin(ctx) else { throw KeyError("The request ended.", canceled: true) }
             let reason = CardText.promptReason(review, picked: duration)
             // The view knows only fingers, so the login password keeps the window of macOS.
-            if key.protection == .touchID, approver.showTouchID(ctx, for: job.r.id) { try askTouchID(ctx, reason) }
+            if key.protection == .touchID, approver.showTouchID(ctx, for: card(job, review, .waitingForOwner(.biometry))) { try askTouchID(ctx, reason) }
             if let enclaveSign { return try enclaveSign(key.name, bytes, reason, ctx) }
             do {
                 let sig = try store.enclaveSign(key.name, bytes, reason: reason, context: ctx)

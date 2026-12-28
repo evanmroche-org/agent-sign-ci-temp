@@ -141,7 +141,7 @@ final class ScriptedOwner: DeskApprover, @unchecked Sendable {
     var onShow: (RequestPhase) -> Void = { _ in }
     /// Default: no panel shows Touch ID, so macOS does.
     var onTouchID: (LAContext, String) -> Bool = { _, _ in false }
-    func showTouchID(_ context: LAContext, for requestID: String) -> Bool { onTouchID(context, requestID) }
+    func showTouchID(_ context: LAContext, for card: DeskCard) -> Bool { onTouchID(context, card.request.id) }
 
     func locked<T>(_ body: () -> T) -> T { lock.lock(); defer { lock.unlock() }; return body() }
     /// Keeps the card up until dismiss() or the time is over.

@@ -450,7 +450,7 @@ public final class PanelApprover: DeskApprover, @unchecked Sendable {
     @MainActor private var question: Question?
     @MainActor private var others = 0
     /// The last request with a sound. One sound for each request.
-    @MainActor private var rang: String?
+    @MainActor private var rang: DeskCard?
     @MainActor var play: () -> Void = { NSSound(named: "Glass")?.play() }
     /// The longest wait for the view of Touch ID.
     var showLimit: TimeInterval = 2
@@ -495,26 +495,26 @@ public final class PanelApprover: DeskApprover, @unchecked Sendable {
 
     public func show(_ card: DeskCard, press: @escaping (CardModel.Button.Action) -> Void) {
         onMain {
-            guard let w = self.window, w.controller.requestID == card.request.id else { return }
+            guard let w = self.window, w.controller.card.isSameRequest(as: card) else { return }
             w.controller.show(card, press: press)
             w.phaseChanged()
         }
     }
 
     /// Not on the main thread.
-    public func showTouchID(_ context: LAContext, for requestID: String) -> Bool {
+    public func showTouchID(_ context: LAContext, for card: DeskCard) -> Bool {
         let ready = DispatchSemaphore(value: 0)
         // Only the main thread uses these two.
         nonisolated(unsafe) var isThere = false, isLate = false
         onMain {
-            guard !isLate, let c = self.window?.controller, c.requestID == requestID,
+            guard !isLate, let c = self.window?.controller, c.card.isSameRequest(as: card),
                   c.showTouchID(context, onScreen: { isThere = true; ready.signal() }) else { ready.signal(); return }
         }
         _ = ready.wait(timeout: .now() + showLimit)
         // With no view in time, the owner still gets the window of macOS. The panel then must not come beside it.
         guard DispatchQueue.main.sync(execute: {
             isLate = !isThere
-            if isLate, let c = self.window?.controller, c.requestID == requestID { c.hideTouchID() }
+            if isLate, let c = self.window?.controller, c.card.isSameRequest(as: card) { c.hideTouchID() }
             return isThere
         }) else { return false }
         // The app counts as active a moment after its panel took the keyboard. When Touch ID starts before
@@ -526,7 +526,7 @@ public final class PanelApprover: DeskApprover, @unchecked Sendable {
         // VoiceOver still speaks about the button that went away, so it would lose these words now.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
             MainActor.assumeIsolated {
-                guard let c = self.window?.controller, c.requestID == requestID, c.touchID != nil else { return }
+                guard let c = self.window?.controller, c.card.isSameRequest(as: card), c.touchID != nil else { return }
                 self.say(CardText.spokenTouchID)
             }
         }
@@ -553,7 +553,7 @@ public final class PanelApprover: DeskApprover, @unchecked Sendable {
     private func ask(_ card: DeskCard, _ q: Question) {
         question = q
         guard q.isOpen else { return }
-        if let w = window, w.controller.requestID != card.request.id {
+        if let w = window, !w.controller.card.isSameRequest(as: card) {
             // The end of the last request stays long enough to be read.
             let wait = w.controller.freeIn
             if wait > 0 {
@@ -596,8 +596,8 @@ public final class PanelApprover: DeskApprover, @unchecked Sendable {
         last?.close(fades: true)
         w.open(follows: last != nil)
         // The same request can open a card again.
-        if rang != card.request.id {
-            rang = card.request.id
+        if rang?.isSameRequest(as: card) != true {
+            rang = card
             if hooks.playsSound() { play() }
         }
         say("New request: \(c.model.oneLine)")

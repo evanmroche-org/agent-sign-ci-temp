@@ -1198,6 +1198,8 @@ device that holds the requested key.
   does not hold up the others.
 - For each new request it runs the same checks as the phone, then shows a card. One card shows at a time,
   the one that expires first. An open card does not stop the polls, the presence reports, or the denials.
+- A panel goes on only for the same relay, the same request ID, and the same content. Any other request gets a new
+  panel, with each switch off.
 - A card stays up for `expires` minus `created` from the first sight on the Mac, and 5 minutes at
   most. The Mac's clock does not matter for this. After that, "The end of a request" applies.
 - **Deny** and Esc post a denial. A card with no answer posts nothing, and the relay expires the request.

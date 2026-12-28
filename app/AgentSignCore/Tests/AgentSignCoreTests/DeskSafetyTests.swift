@@ -356,6 +356,23 @@ final class DeskRelayRulesTests: XCTestCase {
 
     /// The name is the certificate principal: another relay with a paired name is refused, and
     /// the same relay can pair again.
+    /// The panel goes on only for the same request: its switches are for what the owner saw.
+    func testTheIDAloneIsNotTheSameRequest() {
+        let (request, review) = DeskSampleRequest.make()
+        let card = DeskCard(request: request, review: review, relay: "vm", phase: .notReady, deadline: Date())
+        var other = card
+        (other.phase, other.deadline, other.request.state) = (.approved, .distantFuture, "approved")
+        XCTAssertTrue(card.isSameRequest(as: other), "the next phase of it")
+        other.relay = "vm2"
+        XCTAssertFalse(card.isSameRequest(as: other))
+        other = card
+        other.request.data = Data("other".utf8).base64EncodedString()
+        XCTAssertFalse(card.isSameRequest(as: other))
+        other = card
+        other.request.id = "b"
+        XCTAssertFalse(card.isSameRequest(as: other))
+    }
+
     func testPairingRefusesATakenName() {
         let a = relay("build-vm", 1), b = relay("build-vm", 2)
         XCTAssertNil(DeskKeyRules.pairingRefusal(name: a.name, rk: a.rk, paired: []))

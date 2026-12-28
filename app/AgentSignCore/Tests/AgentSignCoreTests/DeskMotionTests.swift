@@ -32,8 +32,10 @@ final class DeskMotionTests: XCTestCase {
         approver.say = { [unowned self] in said.append($0) }
     }
 
+    private let made = Date()
+
     private func card(_ id: String, _ phase: RequestPhase = .notReady) -> DeskCard {
-        var (request, review) = DeskSampleRequest.make()
+        var (request, review) = DeskSampleRequest.make(now: made)
         request.id = id
         return DeskCard(request: request, review: review, relay: "vm", phase: phase, deadline: Date().addingTimeInterval(60))
     }
@@ -83,6 +85,36 @@ final class DeskMotionTests: XCTestCase {
         XCTAssertEqual(plays, 2)
     }
 
+    /// Two relays can use one ID, and a relay can use it again for other content. Each such request gets its own
+    /// window, so no switch of the owner goes on, and a late word about one never reaches the other.
+    func testTheSameIDIsNotTheSameRequest() throws {
+        start()
+        ask(card("a"))
+        var last = try XCTUnwrap(approver.window)
+        var otherContent = card("a")
+        otherContent.request.remote = "https://github.com/example/other"
+        var otherRelay = otherContent
+        otherRelay.relay = "vm2"
+        for (n, next) in [otherContent, otherRelay].enumerated() {
+            last.controller.actions.set(.unknownHost, true)
+            XCTAssertFalse(last.controller.state.choices.switches.isEmpty)
+            nonisolated(unsafe) let c = next
+            let a = approver!
+            Thread.detachNewThread { _ = a.ask(c) }
+            XCTAssertTrue(until { a.window !== last && a.window?.controller.isAsking == true })
+            let new = try XCTUnwrap(a.window)
+            XCTAssertTrue(new.controller.state.choices.switches.isEmpty)
+            XCTAssertEqual(plays, n + 2)
+            a.show(card("a", .waitingForOwner(.biometry))) { _ in }
+            RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+            XCTAssertEqual(new.controller.card.phase, .notReady, "a word about the other request")
+            a.show({ var x = next; x.phase = .waitingForOwner(.biometry); return x }()) { _ in }
+            XCTAssertTrue(until { new.controller.card.phase == .waitingForOwner(.biometry) })
+            XCTAssertEqual(showTouchID(LAContext(), "a"), false)
+            last = new
+        }
+    }
+
     func testNoSoundWithTheSettingOff() {
         start(sound: false)
         ask(card("a"))
@@ -117,8 +149,9 @@ final class DeskMotionTests: XCTestCase {
 
     private func showTouchID(_ c: LAContext, _ id: String) -> Bool? {
         nonisolated(unsafe) var answer: Bool?
+        nonisolated(unsafe) let card = card(id)
         let a = approver!
-        Thread.detachNewThread { let shown = a.showTouchID(c, for: id); DispatchQueue.main.async { answer = shown } }
+        Thread.detachNewThread { let shown = a.showTouchID(c, for: card); DispatchQueue.main.async { answer = shown } }
         _ = until { answer != nil }
         return answer
     }
@@ -199,7 +232,8 @@ final class DeskMotionTests: XCTestCase {
         a.showLimit = 0.05
         approver.show(card("a", .waitingForOwner(.biometry))) { _ in }
         nonisolated(unsafe) var answer: Bool?
-        Thread.detachNewThread { let shown = a.showTouchID(LAContext(), for: "a"); DispatchQueue.main.async { answer = shown } }
+        nonisolated(unsafe) let same = card("a")
+        Thread.detachNewThread { let shown = a.showTouchID(LAContext(), for: same); DispatchQueue.main.async { answer = shown } }
         Thread.sleep(forTimeInterval: 0.3)
         XCTAssertTrue(until { answer != nil })
         XCTAssertEqual(answer, false)
