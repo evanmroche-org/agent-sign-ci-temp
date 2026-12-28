@@ -172,7 +172,9 @@ done
 https='^https://[A-Za-z0-9][A-Za-z0-9.-]*(:[0-9]+)?([/?#][A-Za-z0-9/._~%?#=&+:@,;!*-]*)?$'
 for v in $links; do
   [[ -z "${!v}" || "${!v}" =~ $https ]] || die 12 "$v '${!v}' is not an https address"
-  [ -n "${!v}" ] || [ "$cmd" != archive ] || die 12 "$envfile does not set $v. An app for the App Store needs it"
+  [ "$cmd" = archive ] || continue
+  [ -n "${!v}" ] || die 12 "$envfile does not set $v. An app for the App Store needs it"
+  [[ ! "${!v}" =~ ^https://([^/]*\.)?example\.(com|org|net)([:/?#]|$) ]] || die 12 "$v in $envfile is still the example"
 done
 export AGENT_SIGN_TEAM_ID AGENT_SIGN_BUNDLE_ID AGENT_SIGN_APP_GROUP AGENT_SIGN_KEY_PREFIX AGENT_SIGN_URL_SCHEME
 
@@ -226,7 +228,8 @@ print(d["version"], d["build"], d["commit"])' "$info")
 # ask_person: stops when the person at the terminal does not type the build number.
 ask_person() {
   local answer
-  printf 'Agent Sign %s (%s), commit %s\nThis sends the app to Apple. Type the build number to go on: ' "$version" "$build" "$commit" >&2
+  printf 'Agent Sign %s (%s), commit %s\nBundle ID: %s, from %s\nThis sends the app to Apple. Type the build number to go on: ' \
+    "$version" "$build" "$commit" "$AGENT_SIGN_BUNDLE_ID" "$envfile" >&2
   read -r answer || answer=""
   [ "$answer" = "$build" ] || die 40 "no consent. Nothing was sent"
 }
@@ -442,6 +445,8 @@ if [ "$cmd" = archive ]; then
   lacks=""
   for v in $profiles; do [ -n "${!v}" ] || lacks="$lacks $v"; done
   if [ "$lacks" = " $profiles" ]; then
+    # Automatic signing makes certificates and profiles for the bundle ID. The default file has the ID of the daily app.
+    [ -n "${AGENT_SIGN_BUILD_ENV:-}" ] || die 12 "set AGENT_SIGN_BUILD_ENV to the settings file of the App Store app"
     automatic=1
     # Xcode signs the archive for development, and the export signs it again for the App Store. A development
     # profile permits only Apple's sandbox for push. These settings reach the Swift package too. It has no
@@ -483,7 +488,7 @@ if [ "$cmd" = archive ]; then
 fi
 build=${build:-1}
 built=$(date +%s)
-echo "build.sh: release $release, build $build, commit $commit"
+echo "build.sh: release $release, build $build, commit $commit${AGENT_SIGN_RELEASE:+ (release set by hand)}"
 cd "$here"
 xcodegen generate --quiet || die 20 "xcodegen failed"
 
