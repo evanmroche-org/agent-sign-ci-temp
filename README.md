@@ -98,6 +98,8 @@ where each public key goes, and a second way in to your servers.
 | [app/README.md](app/README.md) | The iPhone app and Agent Sign Desk for the Mac |
 | [relay/README.md](relay/README.md) | The relay for Linux and macOS: commands, config, push, files |
 | [contrib/README.md](contrib/README.md) | SSH access for a chosen time: the unlock helper and the session cap |
+| [docs/support.md](docs/support.md) | Help with the iPhone app, and how to reach the publisher |
+| [docs/privacy.md](docs/privacy.md) | The privacy policy of the iPhone app |
 | [SECURITY.md](SECURITY.md) | What Agent Sign protects, what it does not, and how to report a problem |
 | [docs/design.md](docs/design.md) | The design and the wire contract |
 | [CONTRIBUTING.md](CONTRIBUTING.md), [CHANGELOG.md](CHANGELOG.md) | Checks and releases, and the changes |
