@@ -127,7 +127,9 @@ final class PhonePageTests: XCTestCase {
             for v in s.values { XCTAssertTrue(s.commands.contains { $0.line.contains(v.example) }, "\(v.example) is in no command of its step") }
         }
         for s in RelayPageModel.failingHelp("vm").flatMap(\.commands) { XCTAssertTrue(guides.contains(s.line), s.line) }
-        XCTAssertTrue(setup.page(.relay).steps.flatMap(\.commands).contains { $0.line.hasSuffix(" qrencode") }, "without it, there is no code to scan")
+        let packages = setup.page(.relay).steps[0].commands[0].line.split(separator: " ")
+        XCTAssertTrue(packages.contains("qrencode"), "without it, there is no code to scan")
+        XCTAssertTrue(packages.contains("libnss-systemd"), "without it, no automatic update can start")
 
         XCTAssertTrue(guides.contains(UnexpectedHelp.whoAsked))
         XCTAssertTrue(guides.contains(UnexpectedHelp.endSession))

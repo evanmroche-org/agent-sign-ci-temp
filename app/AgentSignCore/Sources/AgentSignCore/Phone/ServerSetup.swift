@@ -32,7 +32,7 @@ public struct ServerSetup {
         pages = [
             Page(topic: .relay, title: "Install the relay", use: "The program on your server that sends requests", steps: [
                 HelpStep("On your server, get the tools", "On Debian 13, Ubuntu 24.04, or newer. An older system needs Go from go.dev/dl in place of golang-go.",
-                         .init("sudo apt install git golang-go openssh-client curl qrencode")),
+                         .init("sudo apt install git golang-go openssh-client curl qrencode libnss-systemd")),
                 HelpStep("Build the relay", "On an ARM server, put GOARCH=arm64 in front of the last command.",
                          .init("git clone https://github.com/evanmroche/agent-sign.git"), .init("cd agent-sign"), .init("relay/deploy/build.sh")),
                 HelpStep("Give it an https address", "This \(w.name) calls the relay there. With Tailscale on both, this command prints one:",
