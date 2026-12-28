@@ -436,8 +436,19 @@ backup:
 
 **Mac.** Unpair `mac-desk` and remove the `mac-` keys. When a relay ran on that Mac, its `relay.key`
 is lost too. Remove that relay on every device. Copies of `~/.config/agent-sign/desk` do not work on
-another Mac, because its keys load only in the Secure Enclave of the old one. Pair the new Mac as a
-new device.
+another Mac, because its keys load only in the Secure Enclave of the old one. Migration Assistant and a
+restore from a backup make such a copy. So on the new Mac, in this order:
+
+1. Stop the desk, and move the copy away:
+
+   ```sh
+   launchctl bootout "gui/$(id -u)/agent-sign.desk" 2>/dev/null
+   [ ! -e ~/.config/agent-sign/desk ] || mv ~/.config/agent-sign/desk ~/.config/agent-sign/desk.old-mac
+   ```
+
+2. Run `./install.sh --mac` in the clone. Do this after step 1, because it writes files into the new folder.
+3. Pair the new Mac as a new device, and install the new public keys.
+4. Name your trusted hosts again.
 
 **YubiKey.** Remove the `yk-` keys from every place. Then remove them from the desk:
 
