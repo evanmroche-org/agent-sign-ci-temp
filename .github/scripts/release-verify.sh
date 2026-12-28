@@ -127,8 +127,14 @@ main_has_key
 
 # The text below "## <version>" or "## <version>, <date>". Its links are relative to the root of the repo.
 g cat-file blob "$commit:CHANGELOG.md" 2>/dev/null >"$T/changelog" || : >"$T/changelog"
+# A heading in a block of code is no heading. A fence ends with at least as many of the same characters.
 awk -v version="$version" '
-  /^## / { on = ($2 == version || $2 == version ","); next }
+  match($0, /^ ? ? ?(```+|~~~+)/) {
+    mark = substr($0, 1, RLENGTH); sub(/^ */, "", mark)
+    if (fence == "") fence = mark
+    else if (index(mark, fence) == 1 && substr($0, RLENGTH + 1) ~ /^[ \t]*$/) fence = ""
+  }
+  fence == "" && /^## / { on = ($2 == version || $2 == version ","); next }
   on && (n || NF) { n++; print }' "$T/changelog" |
   sed -E "s,\]\(([A-Za-z0-9_./-]+(#[^)]*)?)\),](https://github.com/$repo/blob/$commit/\1),g" >"$notes"
 if [ ! -s "$notes" ]; then

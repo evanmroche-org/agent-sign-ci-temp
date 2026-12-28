@@ -297,6 +297,17 @@ not yet
 **First.** See [the guide](docs/operations.md#update) and [a page](https://example.com/x).
 ### Fixed
 - `$(touch pwned)`
+
+```sh
+## a comment
+~~~
+```
+~~~~ text
+## 1.3.0
+~~~
+## another comment
+~~~~
+last
 ## 1.3.0, 2026-01-01
 old
 NOTES
@@ -306,6 +317,17 @@ want 0 "" "the notes hold the text of this version only" cmp - "$T/notes" <<NOTE
 **First.** See [the guide](https://github.com/owner/repo/blob/$(git rev-parse HEAD)/docs/operations.md#update) and [a page](https://example.com/x).
 ### Fixed
 - \`\$(touch pwned)\`
+
+\`\`\`sh
+## a comment
+~~~
+\`\`\`
+~~~~ text
+## 1.3.0
+~~~
+## another comment
+~~~~
+last
 
 ---
 
