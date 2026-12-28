@@ -102,6 +102,10 @@ while IFS= read -r group; do
 done < <(sed -nE 's/^ +([a-z]+\.)[a-z0-9.]+ (iphone|both) .*/\1/p' "$here/../../app/AgentSignCore/Sources/AgentSignCore/Samples/SampleState.swift" | sort -u)
 want 0 "" "the job ui has every group of screens, without:$missing" [ -z "$missing" ]
 
+# CONTRIBUTING.md waits for the job "check" on these branches, and they have no pull request.
+want 0 "" "a push of a release branch starts the CI" \
+  grep -qF 'branches: [main, "land-pr-*", release-next]' "$here/../workflows/ci.yml"
+
 # CI builds the app for the App Store unsigned, and it never has a key or an upload.
 want 1 "" "no workflow uploads the app or has a secret" \
   grep -nE 'altool|build\.sh upload|\.p8|secrets\.' "$here"/../workflows/*.yml
