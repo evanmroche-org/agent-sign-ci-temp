@@ -16,12 +16,17 @@
 # For TestFlight and the App Store:
 #   app/build.sh archive <dir>   signed for the App Store. It writes <dir>/AgentSign.ipa and
 #                                <dir>/build.json when the app passes check-app.sh. It uploads nothing.
+#                                With no AGENT_SIGN_PROFILE_* setting, Xcode makes the certificates and profiles, and
+#                                <dir>/AgentSign.xcarchive stays for upload-xcode.
 #   app/build.sh archive-check   the same build, unsigned, with the values in build.env.example (CI)
 #   app/build.sh check <app or ipa> [--unsigned]   run check-app.sh with the settings
 #   app/build.sh upload <ipa>    check the package, then send it to App Store Connect. A person types
 #                                the build number at a terminal, or $AGENT_SIGN_UPLOAD_SHA256 has the hash
 #                                of the file. The key: $AGENT_SIGN_ASC_KEY_ID, $AGENT_SIGN_ASC_ISSUER, and
 #                                AuthKey_<key ID>.p8 in $API_PRIVATE_KEYS_DIR. It prints {"delivery_id":"..."}.
+#   app/build.sh upload-xcode <dir>   the upload with the account in Xcode, and no key. It checks the package
+#                                of archive, and a person types the build number at a terminal. Then Xcode signs
+#                                the kept archive again and sends it.
 # The build number is <commits>.<rebuild>. $AGENT_SIGN_BUILD sets it for a tree with no history, and
 # $AGENT_SIGN_REBUILD sets the part after the period.
 # Extra arguments of build, install, sim, ui, ui-build, ui-test, and package go to xcodebuild, for example:
@@ -40,6 +45,7 @@
 #   18  no release version, or no         43  Apple refused the package
 #       build number                      44  no answer from Apple. Try again with the same file
 #   22  the app failed its check          45  an agreement in App Store Connect waits for the owner
+#                                         46  Xcode did not confirm the upload
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -49,22 +55,22 @@ cmd=${1:-build}
 target=""
 case "$cmd" in
   build|install|sim|ui|ui-build|archive-check) ;;
-  package|deploy|archive|check|upload|ui-test)
+  package|deploy|archive|check|upload|upload-xcode|ui-test)
     [ -n "${1:-}" ] || die 2 "$cmd needs a path"
     target=$1
     shift
     case "$target" in /*) ;; *) target=$PWD/$target ;; esac ;;
-  -h|--help|help) sed -n '2,43p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-  *) die 2 "unknown command '$cmd' (use build, install, sim, ui, ui-build, ui-test, package, deploy, archive, archive-check, check, or upload)" ;;
+  -h|--help|help) sed -n '2,48p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+  *) die 2 "unknown command '$cmd' (use build, install, sim, ui, ui-build, ui-test, package, deploy, archive, archive-check, check, upload, or upload-xcode)" ;;
 esac
 case "$cmd" in
   deploy) [ $# = 0 ] || die 2 "deploy takes one app" ;;
-  archive|upload) [ $# = 0 ] || die 2 "$cmd takes one path" ;;
+  archive|upload|upload-xcode) [ $# = 0 ] || die 2 "$cmd takes one path" ;;
   archive-check) [ $# = 0 ] || die 2 "archive-check takes no arguments" ;;
   check) [ $# = 0 ] || [ "$*" = --unsigned ] || die 2 "check takes one path and --unsigned" ;;
 esac
 # An upload needs a person or the desk, so it never runs in CI.
-[ "$cmd" != upload ] || [ -z "${CI+x}" ] || die 40 "no upload in CI"
+case "$cmd" in upload|upload-xcode) [ -z "${CI+x}" ] || die 40 "no upload in CI" ;; esac
 
 # ui_options: sets `more`, and gives the settings of the gallery to the test.
 simulator="platform=iOS Simulator,name=${AGENT_SIGN_SIMULATOR:-iPhone 17}"
@@ -124,7 +130,8 @@ fi
 profiles="AGENT_SIGN_PROFILE_APP AGENT_SIGN_PROFILE_SERVICE AGENT_SIGN_PROFILE_CONTENT"
 unset AGENT_SIGN_TEAM_ID AGENT_SIGN_BUNDLE_ID AGENT_SIGN_APP_GROUP AGENT_SIGN_KEY_PREFIX AGENT_SIGN_URL_SCHEME AGENT_SIGN_DEVICE
 # XcodeGen leaves ${NAME} in the project when NAME is not set, so these are at least empty.
-for v in AGENT_SIGN_APPLE_ID $profiles; do export "$v="; done
+links="AGENT_SIGN_PRIVACY_URL AGENT_SIGN_SUPPORT_URL"
+for v in AGENT_SIGN_APPLE_ID $profiles $links; do export "$v="; done
 n=0
 while IFS= read -r line || [ -n "$line" ]; do
   n=$((n + 1))
@@ -136,6 +143,7 @@ while IFS= read -r line || [ -n "$line" ]; do
   case "$key" in
     AGENT_SIGN_TEAM_ID|AGENT_SIGN_BUNDLE_ID|AGENT_SIGN_APP_GROUP|AGENT_SIGN_KEY_PREFIX|AGENT_SIGN_URL_SCHEME|AGENT_SIGN_DEVICE) ;;
     AGENT_SIGN_APPLE_ID|AGENT_SIGN_PROFILE_APP|AGENT_SIGN_PROFILE_SERVICE|AGENT_SIGN_PROFILE_CONTENT) ;;
+    AGENT_SIGN_PRIVACY_URL|AGENT_SIGN_SUPPORT_URL) ;;
     *) die 12 "$envfile line $n: unknown key '$key'" ;;
   esac
   [ "$line" != "$key" ] || die 12 "$envfile line $n: expected KEY=value"
@@ -160,6 +168,12 @@ for v in AGENT_SIGN_BUNDLE_ID AGENT_SIGN_APP_GROUP AGENT_SIGN_KEY_PREFIX; do
 done
 [[ "$AGENT_SIGN_APP_GROUP" == group.* ]] || die 12 "AGENT_SIGN_APP_GROUP must start with group."
 [[ "$AGENT_SIGN_URL_SCHEME" =~ ^[a-z][a-z0-9+.-]*$ ]] || die 12 "AGENT_SIGN_URL_SCHEME '$AGENT_SIGN_URL_SCHEME' is not a URL scheme"
+# No character that Xcode could read as a setting.
+https='^https://[A-Za-z0-9][A-Za-z0-9.-]*(:[0-9]+)?([/?#][A-Za-z0-9/._~%?#=&+:@,;!*-]*)?$'
+for v in $links; do
+  [[ -z "${!v}" || "${!v}" =~ $https ]] || die 12 "$v '${!v}' is not an https address"
+  [ -n "${!v}" ] || [ "$cmd" != archive ] || die 12 "$envfile does not set $v. An app for the App Store needs it"
+done
 export AGENT_SIGN_TEAM_ID AGENT_SIGN_BUNDLE_ID AGENT_SIGN_APP_GROUP AGENT_SIGN_KEY_PREFIX AGENT_SIGN_URL_SCHEME
 
 # check_app <app or ipa> [--unsigned]: stops when it fails. Then $info has the versions, as JSON.
@@ -169,7 +183,54 @@ check_app() {
     die 22 "the check failed: $(sed -n '1s/^check-app.sh: //p' "$tmp/problems")"
   fi
 }
-case "$cmd" in archive|archive-check|check|upload) tmp=$(mktemp -d "${TMPDIR:-/tmp}/agent-sign.XXXXXX") ;; esac
+# export_options <export or upload> [automatic]: writes $tmp/export.plist for Xcode.
+export_options() {
+  python3 -I -c 'import os, plistlib, sys
+path, destination, style = sys.argv[1:]
+options = {"method": "app-store-connect", "destination": destination, "teamID": os.environ["AGENT_SIGN_TEAM_ID"], "signingStyle": "automatic",
+           "manageAppVersionAndBuildNumber": False, "uploadSymbols": True, "testFlightInternalTestingOnly": False}
+if not style:
+    bundle = os.environ["AGENT_SIGN_BUNDLE_ID"]
+    profiles = {bundle + end: os.environ["AGENT_SIGN_PROFILE_" + name] for end, name in (("", "APP"), (".service", "SERVICE"), (".content", "CONTENT"))}
+    options.update({"signingStyle": "manual", "signingCertificate": "Apple Distribution", "provisioningProfiles": profiles})
+with open(path, "wb") as f:
+    plistlib.dump(options, f)' "$tmp/export.plist" "$1" "${2:-}"
+}
+# archive_hash <xcarchive>: one hash of the names, links, and contents of all its files.
+archive_hash() {
+  python3 -I -c 'import hashlib, os, sys
+top, total = sys.argv[1], hashlib.sha256()
+for folder, folders, files in os.walk(top):
+    folders.sort()
+    for name in sorted(files + [d for d in folders if os.path.islink(os.path.join(folder, d))]):
+        path = os.path.join(folder, name)
+        if os.path.islink(path):
+            part = os.readlink(path)
+        else:
+            digest = hashlib.sha256()
+            with open(path, "rb") as f:
+                for block in iter(lambda: f.read(1 << 20), b""):
+                    digest.update(block)
+            part = digest.digest()
+        total.update(repr((os.path.relpath(path, top), part)).encode())
+print(total.hexdigest())' "$1"
+}
+# read_info: sets version, build, and commit from $info.
+read_info() {
+  local fields
+  fields=$(python3 -I -c 'import json, sys
+d = json.loads(sys.argv[1])
+print(d["version"], d["build"], d["commit"])' "$info")
+  read -r version build commit <<<"$fields"
+}
+# ask_person: stops when the person at the terminal does not type the build number.
+ask_person() {
+  local answer
+  printf 'Agent Sign %s (%s), commit %s\nThis sends the app to Apple. Type the build number to go on: ' "$version" "$build" "$commit" >&2
+  read -r answer || answer=""
+  [ "$answer" = "$build" ] || die 40 "no consent. Nothing was sent"
+}
+case "$cmd" in archive|archive-check|check|upload|upload-xcode) tmp=$(mktemp -d "${TMPDIR:-/tmp}/agent-sign.XXXXXX") ;; esac
 if [ "$cmd" = check ]; then
   check_app "$target" "$@"
   echo "$info"
@@ -182,6 +243,33 @@ case "$(xcode-select -p 2>/dev/null || true)" in
 esac
 xcode=$(xcodebuild -version 2>/dev/null) || die 10 "xcodebuild does not run. Open Xcode one time"
 xcode=$(sed -n -e '1s/^Xcode //p' -e 's/^Build version \(.*\)/(\1)/p' <<<"$xcode" | tr '\n' ' ' | sed 's/ $//')
+
+if [ "$cmd" = upload-xcode ]; then
+  # Only a person can agree here. A program has the hash of the package, but Xcode sends another signature.
+  { [ -t 0 ] && [ -t 2 ]; } || die 40 "no consent. Run upload-xcode at a terminal"
+  [ -d "$target/AgentSign.xcarchive" ] || die 22 "$target has no AgentSign.xcarchive. Run archive with no AGENT_SIGN_PROFILE_* setting"
+  # Copies, so nobody can change the files after the check.
+  if ! cp "$target/AgentSign.ipa" "$target/build.json" "$tmp/" || ! cp -Rp "$target/AgentSign.xcarchive" "$tmp/"; then
+    die 22 "cannot read the files in $target"
+  fi
+  # The check is about the package, and Xcode sends the archive. build.json says that they are one build.
+  hashes=$(python3 -I -c 'import json, sys
+d = json.load(open(sys.argv[1]))
+print(d.get("sha256"), d.get("archive_sha256"))' "$tmp/build.json") || die 22 "cannot read $target/build.json"
+  [ "$hashes" = "$(shasum -a 256 "$tmp/AgentSign.ipa" | cut -d ' ' -f 1) $(archive_hash "$tmp/AgentSign.xcarchive")" ] ||
+    die 22 "the package and the archive in $target are not from one build. Run archive again"
+  check_app "$tmp/AgentSign.ipa"
+  read_info
+  echo "build.sh: the package is good. Xcode signs its archive again for the upload, so the signature is not the checked one" >&2
+  ask_person
+  export_options upload automatic
+  xcodebuild -exportArchive -archivePath "$tmp/AgentSign.xcarchive" -exportOptionsPlist "$tmp/export.plist" \
+    -exportPath "$tmp/out" -allowProvisioningUpdates </dev/null 2>&1 | tee "$tmp/xcode-log" >&2 ||
+    die 46 "Xcode did not finish the upload. Read its error above, and look in App Store Connect before you try again"
+  grep -q 'Upload succeeded' "$tmp/xcode-log" || die 46 "Xcode did not say that the upload succeeded. Look in App Store Connect"
+  echo "uploaded: Agent Sign $version ($build)"
+  exit 0
+fi
 
 if [ "$cmd" = upload ]; then
   key_id=${AGENT_SIGN_ASC_KEY_ID:-} issuer=${AGENT_SIGN_ASC_ISSUER:-} want=${AGENT_SIGN_UPLOAD_SHA256:-}
@@ -196,15 +284,8 @@ if [ "$cmd" = upload ]; then
   hash=$(shasum -a 256 "$ipa" | cut -d ' ' -f 1)
   [ -z "$want" ] || [ "$want" = "$hash" ] || die 40 "the package is not the one that has consent"
   check_app "$ipa"
-  fields=$(python3 -I -c 'import json, sys
-d = json.loads(sys.argv[1])
-print(d["version"], d["build"], d["commit"])' "$info")
-  read -r version build commit <<<"$fields"
-  if [ -z "$want" ]; then
-    printf 'Agent Sign %s (%s), commit %s\nThis sends the app to Apple. Type the build number to go on: ' "$version" "$build" "$commit" >&2
-    read -r answer || answer=""
-    [ "$answer" = "$build" ] || die 40 "no consent. Nothing was sent"
-  fi
+  read_info
+  [ -n "$want" ] || ask_person
   echo "build.sh: sends Agent Sign $version ($build) to App Store Connect" >&2
   # altool looks for a key in the current folder first.
   cd "$tmp"
@@ -356,7 +437,22 @@ if [ "$cmd" = package ]; then
   security find-identity -v -p codesigning 2>/dev/null | grep -E '"(Apple Development|iPhone Developer)' >/dev/null ||
     die 14 "this Mac has no Apple Development identity. Open Xcode, Settings, Accounts, and sign in"
 fi
+automatic="" signing=()
 if [ "$cmd" = archive ]; then
+  lacks=""
+  for v in $profiles; do [ -n "${!v}" ] || lacks="$lacks $v"; done
+  if [ "$lacks" = " $profiles" ]; then
+    automatic=1
+    # Xcode signs the archive for development, and the export signs it again for the App Store. A development
+    # profile permits only Apple's sandbox for push. These settings reach the Swift package too. It has no
+    # signature and no profile, so they change nothing there.
+    signing=(-allowProvisioningUpdates CODE_SIGN_STYLE=Automatic "CODE_SIGN_IDENTITY=Apple Development" PROVISIONING_PROFILE_SPECIFIER=
+      AGENT_SIGN_APNS_RIGHT=development)
+  elif [ -n "$lacks" ]; then
+    die 16 "$envfile does not set${lacks}. Set all three profiles, or none"
+  fi
+fi
+if [ "$cmd" = archive ] && [ -z "$automatic" ]; then
   security find-identity -v -p codesigning 2>/dev/null | grep -F '"Apple Distribution: ' | grep -F "($AGENT_SIGN_TEAM_ID)" >/dev/null ||
     die 15 "this Mac has no Apple Distribution identity for the team $AGENT_SIGN_TEAM_ID"
   "$here/check-app.sh" --profiles 2>"$tmp/problems" || {
@@ -410,12 +506,18 @@ xcb() {
     "${settings[@]}" "$@" "$action" </dev/null ||
     die 20 "the $action failed"
 }
-# make_archive [arguments]: the archive for the App Store, from a clean build. It never changes the
-# developer account, so it has no -allowProvisioningUpdates.
+# make_archive [arguments]: the archive for the App Store, from a clean build. It changes the
+# developer account only with automatic signing.
 make_archive() {
   "${low[@]}" xcodebuild archive -project AgentSign.xcodeproj -scheme AgentSign -configuration Store -derivedDataPath "$tmp/dd" \
     -destination 'generic/platform=iOS' -archivePath "$tmp/AgentSign.xcarchive" "${settings[@]}" "$@" </dev/null ||
     die 20 "the build failed"
+}
+# keep_archive: puts the archive beside the package, for upload-xcode.
+keep_archive() {
+  local new=$target/AgentSign.xcarchive.new
+  [ -n "$automatic" ] || return 0
+  rm -rf "$new" "$target/AgentSign.xcarchive" && cp -Rp "$tmp/AgentSign.xcarchive" "$new" && mv "$new" "$target/AgentSign.xcarchive"
 }
 low=(env)
 case "$cmd" in
@@ -457,34 +559,32 @@ case "$cmd" in
     ;;
   archive)
     low=(nice -n 10)
-    make_archive
-    python3 -I -c 'import os, plistlib, sys
-bundle = os.environ["AGENT_SIGN_BUNDLE_ID"]
-profiles = {bundle + end: os.environ["AGENT_SIGN_PROFILE_" + name] for end, name in (("", "APP"), (".service", "SERVICE"), (".content", "CONTENT"))}
-with open(sys.argv[1], "wb") as f:
-    plistlib.dump({"method": "app-store-connect", "destination": "export", "teamID": os.environ["AGENT_SIGN_TEAM_ID"],
-                   "signingStyle": "manual", "signingCertificate": "Apple Distribution", "provisioningProfiles": profiles,
-                   "manageAppVersionAndBuildNumber": False, "uploadSymbols": True, "testFlightInternalTestingOnly": False}, f)' "$tmp/export.plist"
+    make_archive ${signing[@]+"${signing[@]}"}
+    export_options export "$automatic"
     "${low[@]}" xcodebuild -exportArchive -archivePath "$tmp/AgentSign.xcarchive" -exportOptionsPlist "$tmp/export.plist" \
-      -exportPath "$tmp/out" </dev/null || die 20 "the export failed"
+      -exportPath "$tmp/out" ${automatic:+-allowProvisioningUpdates} </dev/null || die 20 "the export failed"
     ipa=$tmp/out/AgentSign.ipa
     [ -f "$ipa" ] || die 20 "the export wrote no AgentSign.ipa"
     check_app "$ipa"
+    kept=""
+    [ -z "$automatic" ] || kept=$(archive_hash "$tmp/AgentSign.xcarchive")
     python3 -I -c 'import hashlib, json, sys
-info, ipa, built, xcode, out = sys.argv[1:]
+info, ipa, built, xcode, kept, out = sys.argv[1:]
 digest = hashlib.sha256()
 with open(ipa, "rb") as f:
     for part in iter(lambda: f.read(1 << 20), b""):
         digest.update(part)
 with open(out, "w") as f:
-    json.dump(dict(json.loads(info), sha256=digest.hexdigest(), built=int(built), xcode=xcode), f)
-    f.write("\n")' "$info" "$ipa" "$built" "$xcode" "$tmp/build.json"
+    archive = {"archive_sha256": kept} if kept else {}
+    json.dump(dict(json.loads(info), sha256=digest.hexdigest(), built=int(built), xcode=xcode, **archive), f)
+    f.write("\n")' "$info" "$ipa" "$built" "$xcode" "$kept" "$tmp/build.json"
     # build.json goes last: when it is there, it is about the package beside it.
     if ! mkdir -p "$target" || ! rm -f "$target/build.json" || ! cp "$ipa" "$target/AgentSign.ipa.new" ||
-      ! mv "$target/AgentSign.ipa.new" "$target/AgentSign.ipa" || ! cp "$tmp/build.json" "$target/build.json.new" ||
+      ! mv "$target/AgentSign.ipa.new" "$target/AgentSign.ipa" || ! keep_archive || ! cp "$tmp/build.json" "$target/build.json.new" ||
       ! mv "$target/build.json.new" "$target/build.json"; then
       die 20 "could not write $target/AgentSign.ipa"
     fi
+    [ -z "$automatic" ] || echo "kept for upload-xcode: $target/AgentSign.xcarchive"
     echo "built: $target/AgentSign.ipa"
     ;;
   install)
