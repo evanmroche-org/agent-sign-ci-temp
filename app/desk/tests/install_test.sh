@@ -76,7 +76,7 @@ mkdir -p "$A/.agent-sign-desk-previous.app/Contents" "$A/.agent-sign-desk-staged
   "$A/Other.app" "$A/.agent-sign-desk-notes"
 desk --remove --dry-run; eq "--remove --dry-run removes nothing" "$(find "$A" -maxdepth 1 -name '.agent-sign-desk-*' | wc -l | tr -d ' ')" 4
 desk --remove; eq "remove: exit status" "$?" 0
-eq "the app and the files of the updater are gone, and other files stay" "$(ls -A "$A" | tr '\n' ' ')" ".agent-sign-desk-notes Other.app "
+eq "the app and the files of the updater are gone, and other files stay" "$(cd "$A" && find . -mindepth 1 -maxdepth 1 | sort | tr '\n' ' ')" "./.agent-sign-desk-notes ./Other.app "
 desk --remove; eq "a second remove: exit status" "$?" 0
 
 [ "$fails" = 0 ] || { cat "$T/out"; echo "$fails check(s) failed"; exit 1; }
