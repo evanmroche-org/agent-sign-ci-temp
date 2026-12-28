@@ -161,5 +161,5 @@ changes them. See "The session cap and the unlock helper" in
 ## Tests
 
 `tests/*_test.sh` run with no root and no network, and skip what the machine cannot do.
-`tests/containers.sh` runs them as root in containers with Debian 13 and Ubuntu 24.04. It needs
+`tests/containers.sh` runs them as root in containers with Debian 13, Ubuntu 24.04, and 22.04. It needs
 Docker.

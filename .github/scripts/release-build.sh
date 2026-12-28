@@ -6,6 +6,8 @@
 #   desk       the Mac app for the processor of this Mac
 # The same commit gives the same tar.gz on each Linux machine. The zip of the Mac app differs each time.
 set -euo pipefail
+# Go settings of this machine can change the binaries.
+export GOFLAGS='' GOENV=off
 here=$(cd "$(dirname "$0")" && pwd)
 # shellcheck disable=SC1091
 . "$here/release-lib.sh"
