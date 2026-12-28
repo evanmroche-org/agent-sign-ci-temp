@@ -80,6 +80,12 @@ enum DeskPlace {
         return CGRect(x: (middle - size.width / 2).rounded(), y: y.rounded(), width: size.width, height: size.height)
     }
 
+    /// The small panel: its middle stays where the middle of `now` is, also after the owner moved it.
+    static func middle(_ size: CGSize, of now: CGRect, screen: CGRect) -> CGRect {
+        let low = screen.minY + margin / 2, high = max(low, screen.maxY - margin / 2 - size.height)
+        return CGRect(x: (now.midX - size.width / 2).rounded(), y: min(max(low, now.midY - size.height / 2), high).rounded(), width: size.width, height: size.height)
+    }
+
     /// The frame at one moment of a change, on whole points. An edge that both frames share does not move.
     static func between(_ a: CGRect, _ b: CGRect, _ part: CGFloat) -> CGRect {
         func at(_ x: CGFloat, _ y: CGFloat) -> CGFloat { (x + (y - x) * part).rounded() }

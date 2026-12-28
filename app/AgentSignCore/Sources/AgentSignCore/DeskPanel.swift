@@ -1,5 +1,6 @@
 #if os(macOS)
 import AppKit
+import LocalAuthentication
 import SwiftUI
 
 /// The card of the desk, the same as on the iPhone. After Approve it is a small panel that names the
@@ -30,6 +31,7 @@ struct DeskCardView: View {
         ApprovalCardView(controller.model, isSmall: controller.isSmall, space: space, focused: controller.focus, actions: controller.actions) {
             if controller.hasPINField { field.padding(.top, Theme.Space.m) }
         }
+        .environment(\.touchIDView, controller.touchID)
     }
 
     /// Secure: the PIN is never shown, and it goes to ssh-add through a pipe.
@@ -154,6 +156,8 @@ final class DeskCardWindow: NSObject, NSWindowDelegate {
     private var isPlaced = false
     /// Where the panel moves to now.
     private var target: CGRect?
+    /// The full card, while the panel is small. It comes back there.
+    private var fullFrame: CGRect?
     private var mover: Timer?
     /// The keyboard goes back to the app that had it.
     private var isGivingBack = false
@@ -216,7 +220,7 @@ final class DeskCardWindow: NSObject, NSWindowDelegate {
     /// After DeskSigner changed the card.
     func phaseChanged() {
         titleChanged()
-        if controller.isSmall, panel.isKeyWindow { giveKeyboardBack() }
+        if !controller.keepsKeyboard, panel.isKeyWindow { giveKeyboardBack() }
         if controller.state.phase.isOver { form.requestEnded = true }
     }
 
@@ -224,11 +228,12 @@ final class DeskCardWindow: NSObject, NSWindowDelegate {
 
     private func place(_ size: CGSize) {
         guard size.width > 0, size.height > 0 else { return }
-        let frame = DeskPlace.frame(size, now: isPlaced ? target ?? panel.frame : nil, screen: screen)
+        let frame = nextFrame(size)
         isPlaced = true
         guard frame != target ?? panel.frame else { return }
-        if panel.isVisible, !lessMotion {
-            move(to: frame, in: 0.2) { $0 * $0 * (3 - 2 * $0) }
+        // Not `isVisible`: the panel leaves the screen for no time when it gives the keyboard back.
+        if timer != nil, !lessMotion {
+            move(to: frame, in: frame.width == panel.frame.width ? 0.2 : 0.3) { $0 * $0 * (3 - 2 * $0) }
         } else {
             target = nil
             panel.setFrame(frame, display: true)
@@ -236,12 +241,28 @@ final class DeskCardWindow: NSObject, NSWindowDelegate {
         }
     }
 
+    /// The top edge of the full card stays, so its text does not move. The small panel stays in the middle of the
+    /// place of the card.
+    private func nextFrame(_ size: CGSize) -> CGRect {
+        guard isPlaced else { return DeskPlace.frame(size, now: nil, screen: screen) }
+        let now = target ?? panel.frame
+        if controller.isSmall {
+            if fullFrame == nil { fullFrame = now }
+            return DeskPlace.middle(size, of: now, screen: screen)
+        }
+        guard let full = fullFrame else { return DeskPlace.frame(size, now: now, screen: screen) }
+        fullFrame = nil
+        // The owner can have moved the small panel. A half point is only from the rounding.
+        let moved = CGVector(dx: now.midX - full.midX, dy: now.midY - full.midY), isMoved = hypot(moved.dx, moved.dy) > 2
+        return DeskPlace.frame(size, now: isMoved ? full.offsetBy(dx: moved.dx, dy: moved.dy) : full, screen: screen)
+    }
+
     /// Step by step, so that the card is drawn new for each size. The animation of AppKit stretches its picture.
     private func move(to frame: CGRect, in seconds: TimeInterval, _ curve: @escaping (CGFloat) -> CGFloat) {
         let from = panel.frame, began = ProcessInfo.processInfo.systemUptime
         target = frame
         mover?.invalidate()
-        let t = Timer(timeInterval: 1 / 60, repeats: true) { [weak self] t in
+        let t = Timer(timeInterval: 1 / 120, repeats: true) { [weak self] t in
             MainActor.assumeIsolated {
                 guard let self else { return t.invalidate() }
                 let part = min(1, (ProcessInfo.processInfo.systemUptime - began) / seconds)
@@ -471,6 +492,25 @@ public final class PanelApprover: DeskApprover, @unchecked Sendable {
             w.controller.show(card, press: press)
             w.phaseChanged()
         }
+    }
+
+    /// Not on the main thread.
+    public func showTouchID(_ context: LAContext, for requestID: String) -> Bool {
+        let ready = DispatchSemaphore(value: 0)
+        nonisolated(unsafe) var isThere = false
+        onMain {
+            let c = self.window?.controller
+            guard let c, c.requestID == requestID, c.showTouchID(context, onScreen: { isThere = true; ready.signal() }) else { ready.signal(); return }
+        }
+        // With no view in time, the owner still gets the window of macOS.
+        guard ready.wait(timeout: .now() + 2) == .success, isThere else { return false }
+        // The app counts as active a moment after its panel took the keyboard. When Touch ID starts before
+        // that, macOS pauses it until the next click.
+        for _ in 0 ..< 50 {
+            if DispatchQueue.main.sync(execute: { NSApp.isActive && self.window?.panel.isKeyWindow == true }) { break }
+            Thread.sleep(forTimeInterval: 0.02)
+        }
+        return true
     }
 
     /// Gives the open card the keyboard. It answers nothing. False: no card waits for an answer.

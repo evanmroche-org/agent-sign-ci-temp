@@ -63,6 +63,9 @@ public protocol DeskApprover {
     /// Shows how it goes after the answer, on the panel of this request. With no such panel it does
     /// nothing. `press` gets the buttons of that phase. The panel closes itself some time after an end.
     func show(_ card: DeskCard, press: @escaping (CardModel.Button.Action) -> Void)
+    /// Shows Touch ID for `context` on the panel of this request, in place of the window of macOS. Blocks its
+    /// thread until it stands there. False: there is no such panel, and macOS shows its own window.
+    func showTouchID(_ context: LAContext, for requestID: String) -> Bool
     /// Ends the question on the screen with no answer. Called from any thread, and possibly more
     /// than once.
     func dismiss()
@@ -74,6 +77,7 @@ public protocol DeskApprover {
 
 public extension DeskApprover {
     func show(_ card: DeskCard, press: @escaping (CardModel.Button.Action) -> Void) {}
+    func showTouchID(_ context: LAContext, for requestID: String) -> Bool { false }
     func dismiss() {}
     func othersWait(_ count: Int) {}
     func pickedDuration() -> Int? { nil }
@@ -512,6 +516,22 @@ public struct DeskStore {
             if !e.canceled { e.trouble = Self.signTrouble(error as NSError, biometry: Keys.biometryProblem()) }
             throw e
         }
+    }
+
+    /// Asks for a finger with `ctx`. The signature after it then needs no prompt. A view of Touch ID works
+    /// only with this call: a signature alone always opens the window of macOS.
+    static func askTouchID(_ ctx: LAContext, reason: String) throws {
+        let done = DispatchSemaphore(value: 0)
+        nonisolated(unsafe) var failure: Error?
+        ctx.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: reason) { ok, e in
+            if !ok { failure = e ?? KeyError("Touch ID gave no answer.") }
+            done.signal()
+        }
+        done.wait()
+        guard let failure else { return }
+        var e = KeyError(system: failure)
+        if !e.canceled { e.trouble = signTrouble(failure as NSError, biometry: Keys.biometryProblem()) }
+        throw e
     }
 
     /// The cause of a failed signature with a Mac key. A closed lid or a locked screen is no lost setup.
@@ -1545,6 +1565,7 @@ public final class DeskSigner: @unchecked Sendable {
     var makeContext: () -> LAContext = { LAContext() }
     /// For tests: replaces the signature with a Mac key.
     var enclaveSign: ((_ name: String, _ data: Data, _ reason: String, _ context: LAContext) throws -> Data)?
+    var askTouchID: (_ context: LAContext, _ reason: String) throws -> Void = { try DeskStore.askTouchID($0, reason: $1) }
 
     /// Asked before the desk works on a request, and told when it works on none. While `begin`
     /// answers false (an update replaces the app), the desk starts no poll and shows no card. A
@@ -2487,6 +2508,8 @@ public final class DeskSigner: @unchecked Sendable {
             let ctx = makeContext()
             guard prompt.begin(ctx) else { throw KeyError("The request ended.", canceled: true) }
             let reason = CardText.promptReason(review, picked: duration)
+            // The view knows only fingers, so the login password keeps the window of macOS.
+            if key.protection == .touchID, approver.showTouchID(ctx, for: job.r.id) { try askTouchID(ctx, reason) }
             if let enclaveSign { return try enclaveSign(key.name, bytes, reason, ctx) }
             do {
                 let sig = try store.enclaveSign(key.name, bytes, reason: reason, context: ctx)

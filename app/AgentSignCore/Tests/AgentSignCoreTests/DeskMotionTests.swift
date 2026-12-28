@@ -1,5 +1,7 @@
 #if os(macOS)
 import AppKit
+import LocalAuthentication
+import LocalAuthenticationEmbeddedUI
 import XCTest
 @testable import AgentSignCore
 
@@ -84,7 +86,7 @@ final class DeskMotionTests: XCTestCase {
         XCTAssertEqual(plays, 0)
     }
 
-    /// After Approve the panel gets small step by step. Its top edge and its middle do not move.
+    /// After Approve the panel gets small step by step. Its middle does not move.
     func testTheWayToTheSmallPanel() throws {
         start()
         ask(card("a"))
@@ -96,17 +98,157 @@ final class DeskMotionTests: XCTestCase {
             if frames.last != panel.frame { frames.append(panel.frame) }
             return panel.frame.width == Theme.Size.smallPanelWidth
         })
-        // A slow Mac draws few steps, so their number says nothing. Each one is on the way.
+        // A slow Mac draws few steps, so their number says nothing. Each one is on the way. The width has whole points,
+        // and one point of it is 4 points of the height.
         let last = try XCTUnwrap(frames.last)
         XCTAssertTrue(frames.contains { $0.width < first.width && $0.width > last.width }, "it went there in one step")
         for f in frames {
             let part = Double((first.width - f.width) / (first.width - last.width))
-            XCTAssertEqual(f.height, DeskPlace.between(first, last, part).height, accuracy: 4)
-            XCTAssertEqual(f.maxY, first.maxY)
+            XCTAssertEqual(f.height, DeskPlace.between(first, last, part).height, accuracy: 8)
+            XCTAssertEqual(f.midY, first.midY, accuracy: 1)
             XCTAssertEqual(f.midX, first.midX, accuracy: 0.5)
         }
         XCTAssertEqual(frames.map(\.width), frames.map(\.width).sorted(by: >))
         XCTAssertEqual(frames.map(\.height), frames.map(\.height).sorted(by: >))
+    }
+
+    private func showTouchID(_ c: LAContext, _ id: String) -> Bool? {
+        nonisolated(unsafe) var answer: Bool?
+        let a = approver!
+        Thread.detachNewThread { let shown = a.showTouchID(c, for: id); DispatchQueue.main.async { answer = shown } }
+        _ = until { answer != nil }
+        return answer
+    }
+
+    private func touchIDViews() -> [LAAuthenticationView] {
+        func all(_ v: NSView) -> [NSView] { [v] + v.subviews.flatMap(all) }
+        return approver.window?.panel.contentView.map(all)?.compactMap { $0 as? LAAuthenticationView } ?? []
+    }
+
+    /// macOS opens no window of its own only while the view of this context is on the screen.
+    func testTouchIDIsOnTheSmallPanel() {
+        start()
+        let c = LAContext()
+        XCTAssertEqual(showTouchID(c, "a"), false, "no panel")
+        ask(card("a"))
+        XCTAssertEqual(showTouchID(c, "a"), false, "the card asks for no finger yet")
+        approver.show(card("a", .waitingForOwner(.biometry))) { _ in }
+        XCTAssertEqual(showTouchID(c, "b"), false, "another request")
+        XCTAssertEqual(showTouchID(c, "a"), true)
+        XCTAssertEqual(touchIDViews().map(\.context), [c])
+        XCTAssertNotNil(touchIDViews().first?.window)
+        XCTAssertEqual(approver.window?.controller.model.footer.buttons.map(\.action), [.cancel])
+        // It stays while the seconds count.
+        RunLoop.main.run(until: Date().addingTimeInterval(1.2))
+        XCTAssertEqual(touchIDViews().map(\.context), [c])
+        approver.show(card("a", .sending(.approve))) { _ in }
+        XCTAssertTrue(until { touchIDViews().isEmpty })
+    }
+
+    /// macOS reads the finger only while the panel has the keyboard, so the panel takes it for that time.
+    func testThePanelHasTheKeyboardWhileTouchIDWaits() throws {
+        start()
+        ask(card("a"))
+        let w = try XCTUnwrap(approver.window), c = w.controller
+        XCTAssertFalse(w.panel.isKeyWindow)
+        var pressed: [CardModel.Button.Action] = []
+        approver.show(card("a", .waitingForOwner(.biometry))) { pressed.append($0) }
+        XCTAssertEqual(showTouchID(LAContext(), "a"), true)
+        XCTAssertTrue(until { w.panel.isKeyWindow })
+        XCTAssertEqual(c.focus, .button(.cancel))
+        XCTAssertEqual(c.model.footer.buttons.first?.keys, [.esc])
+        c.key(.enter)
+        c.key(.other)
+        XCTAssertEqual(pressed, [], "Return is not for this panel")
+
+        // Another app takes the keyboard. A click on the panel starts Touch ID again.
+        w.windowDidResignKey(Notification(name: NSWindow.didResignKeyNotification))
+        XCTAssertTrue(until { c.model.footer.result?.words.sentence?.hasPrefix("Click here first.") == true })
+        c.clickedCard()
+        XCTAssertTrue(w.panel.isKeyWindow)
+        XCTAssertTrue(until { c.model.footer.result?.words.sentence?.hasSuffix("s left") == true && !c.state.needsClick })
+
+        c.key(.escape)
+        XCTAssertEqual(pressed, [.cancel])
+        // The full card comes back as it was before: without the keyboard.
+        ask(card("a"))
+        XCTAssertTrue(until { !w.panel.isKeyWindow })
+        XCTAssertFalse(c.state.hasKeyboard)
+        XCTAssertTrue(w.panel.isVisible)
+    }
+
+    /// A card that the owner clicked keeps the keyboard after Cancel, and gives it back at its end.
+    func testCancelLeavesTheKeyboardWhereItWas() throws {
+        start()
+        ask(card("a"))
+        let w = try XCTUnwrap(approver.window)
+        w.controller.clickedCard()
+        XCTAssertTrue(w.panel.isKeyWindow)
+        approver.show(card("a", .waitingForOwner(.biometry))) { _ in }
+        XCTAssertEqual(showTouchID(LAContext(), "a"), true)
+        ask(card("a"))
+        XCTAssertTrue(w.panel.isKeyWindow)
+        approver.show(card("a", .waitingForOwner(.biometry))) { _ in }
+        XCTAssertEqual(showTouchID(LAContext(), "a"), true)
+        approver.show(card("a", .sending(.approve))) { _ in }
+        XCTAssertTrue(until { !w.panel.isKeyWindow })
+    }
+
+    /// With no button, the panel ends under its last text.
+    func testNoGapUnderTheResult() throws {
+        Theme.lessMotion = true
+        start()
+        ask(card("a"))
+        let panel = try XCTUnwrap(approver.window?.panel)
+        func height(_ p: RequestPhase) -> CGFloat {
+            approver.show(card("a", p)) { _ in }
+            RunLoop.main.run(until: Date().addingTimeInterval(0.4))
+            return panel.frame.height
+        }
+        let withButton = height(.waitingForOwner(.yubiKey))
+        XCTAssertEqual(height(.waitingForOwner(.biometry)), withButton, accuracy: 1)
+        let sending = height(.sending(.approve)), approved = height(.approved)
+        XCTAssertLessThan(sending, withButton - Theme.Size.button)
+        XCTAssertLessThan(approved, withButton - Theme.Size.button / 2)
+    }
+
+    /// The full card comes back to its place, or beside it when the owner moved the small panel.
+    func testTheFullCardComesBackToItsPlace() throws {
+        start()
+        ask(card("a"))
+        let panel = try XCTUnwrap(approver.window?.panel), first = panel.frame
+        func small() -> Bool {
+            approver.show(card("a", .waitingForOwner(.yubiKey))) { _ in }
+            return until { panel.frame.width == Theme.Size.smallPanelWidth && panel.frame.height < first.height / 2 }
+        }
+        XCTAssertTrue(small())
+        // Another height keeps the middle too.
+        approver.show(card("a", .sending(.approve))) { _ in }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+        XCTAssertEqual(panel.frame.midY, first.midY, accuracy: 1)
+        ask(card("a"))
+        XCTAssertTrue(until { panel.frame == first }, "\(panel.frame) is not \(first)")
+
+        XCTAssertTrue(small())
+        RunLoop.main.run(until: Date().addingTimeInterval(0.4))
+        panel.setFrameOrigin(NSPoint(x: panel.frame.minX - 100, y: panel.frame.minY - 50))
+        ask(card("a"))
+        XCTAssertTrue(until { panel.frame.size == first.size && abs(panel.frame.minX - first.minX + 100) <= 1 && abs(panel.frame.minY - first.minY + 50) <= 1 }, "\(panel.frame)")
+    }
+
+    /// The way back after Cancel has steps too, also when the panel gives the keyboard back at that moment.
+    func testTheWayBackHasSteps() throws {
+        start()
+        ask(card("a"))
+        let panel = try XCTUnwrap(approver.window?.panel), first = panel.frame
+        approver.show(card("a", .waitingForOwner(.biometry))) { _ in }
+        XCTAssertEqual(showTouchID(LAContext(), "a"), true)
+        XCTAssertTrue(until { panel.frame.height < first.height / 2 })
+        RunLoop.main.run(until: Date().addingTimeInterval(0.4))
+        ask(card("a"))
+        var heights: Set<CGFloat> = []
+        XCTAssertTrue(until { heights.insert(panel.frame.height); return panel.frame == first })
+        XCTAssertGreaterThan(heights.count, 3, "\(heights.sorted())")
     }
 
     func testReduceMotionCutsToTheSmallPanel() throws {

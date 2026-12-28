@@ -726,6 +726,9 @@ public enum CardText {
 
     public static let notPairedAct = "Not from a paired relay"
 
+    /// Under `Use Touch ID`, when another app has the keyboard.
+    static func touchIDNeedsClick(_ seconds: Int) -> String { "Click here first. \(timeLeft(seconds))" }
+
     /// The symbol of a result line, when it is not the one of its tone.
     static func resultSymbol(_ p: RequestPhase, _ w: DeviceWords) -> Symbols? {
         switch p {

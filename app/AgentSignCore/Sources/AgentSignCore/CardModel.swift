@@ -178,6 +178,8 @@ public struct CardState: Equatable, Sendable {
     public var voiceOver = false
     /// The desk card has the keyboard.
     public var hasKeyboard = false
+    /// Touch ID on the panel reads no finger, because another app got the keyboard.
+    public var needsClick = false
     /// The owner still types in another app.
     public var typing = false
     /// The desk card takes no answer yet, so every button that answers is off.
@@ -633,6 +635,7 @@ public struct CardModel: Equatable {
         let until = s.accessUntil.map { CardText.clock($0, locale: s.locale, timeZone: s.timeZone) }
         if var words = CardText.result(phase, v, relay: relay, timeLeft: s.timeLeft, until: until, signedID: s.signedID, w) {
             if phase == .pin(.first), v?.signsAfterPIN(deniedMinutesAgo: s.deniedMinutesAgo) != true { words.sentence = CardText.asksAfterPIN }
+            if s.needsClick { words.sentence = CardText.touchIDNeedsClick(s.timeLeft) }
             // Only an approval draws the mark in place of a symbol.
             let symbol = phase == .approved ? nil : CardText.resultSymbol(phase, w) ?? CardText.symbol(words.tone)
             f.result = .init(symbol: symbol, words: words)
@@ -698,6 +701,8 @@ public struct CardModel: Equatable {
         case .loading: return s.canClose ? [close] : []
         case .loadFailed: return (s.canClose ? [close] : []) + [Button(.tryAgain, "Try again")]
         case .waitingForOwner(.yubiKey): return [Button(.cancel, "Cancel")]
+        // The panel shows Touch ID itself, so no window of macOS has a Cancel.
+        case .waitingForOwner(.biometry) where w.isMac: return [Button(.cancel, "Cancel")]
         case .denyNotSent: return [Button(.denyAgain, "Deny again")]
         case .signFailed(let t):
             switch t {
@@ -747,12 +752,12 @@ public struct CardModel: Equatable {
         case .notReady, .ready: enter = toggles.isEmpty ? .approve : nil
         case .refused, .changed: enter = .deny
         case .pin(let step): enter = step.hasField ? .unlock : nil
-        case .noYubiKey, .signFailed: enter = nil
+        case .noYubiKey, .signFailed, .waitingForOwner(.biometry): enter = nil
         default: return
         }
         for i in f.buttons.indices {
             let action = f.buttons[i].action
-            f.buttons[i].keys = (action == .deny ? [.esc] : []) + (action == enter ? [.enter] : [])
+            f.buttons[i].keys = ([.deny, .cancel].contains(action) ? [.esc] : []) + (action == enter ? [.enter] : [])
             if action == enter, f.buttons[i].isReady, !s.holds { f.returnKey = enter }
         }
     }

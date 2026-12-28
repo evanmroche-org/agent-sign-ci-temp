@@ -6,6 +6,9 @@ public struct ResultLine: View {
     @ScaledMetric(relativeTo: .headline) private var scale: CGFloat = 1
     @Environment(\.dynamicTypeSize) private var size
     @Environment(\.lessMotion) private var lessMotion
+    #if os(macOS)
+    @Environment(\.touchIDView) private var touchID
+    #endif
     private let result: CardModel.Result
     private let link: String?
     private let isFocused: Bool
@@ -79,13 +82,25 @@ public struct ResultLine: View {
     @ViewBuilder private var symbol: some View {
         let side = (inSheet ? Theme.Size.sheetSymbol : Theme.Size.resultSymbol) * scale
         if let name = result.symbol {
-            Icon(name, .fit(side)).modifier(Pulse(isOn: name == .touchKey && !lessMotion))
-                .frame(width: side, height: side)
+            #if os(macOS)
+            if name == .touchID, let touchID {
+                touchID.frame(width: TouchIDView.side, height: TouchIDView.side)
+            } else {
+                icon(name, side)
+            }
+            #else
+            icon(name, side)
+            #endif
         } else if result.words.tone == .ok {
             AgentSignMoment(height: Theme.Size.approvedMark * scale)
         } else {
             LateSpinner().frame(width: side, height: side)
         }
+    }
+
+    private func icon(_ name: Symbols, _ side: CGFloat) -> some View {
+        Icon(name, .fit(side)).modifier(Pulse(isOn: name == .touchKey && !lessMotion))
+            .frame(width: side, height: side)
     }
 }
 

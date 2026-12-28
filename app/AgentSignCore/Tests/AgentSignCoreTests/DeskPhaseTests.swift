@@ -1,6 +1,7 @@
 #if os(macOS)
 import CryptoKit
 import Foundation
+import LocalAuthentication
 import XCTest
 @testable import AgentSignCore
 
@@ -59,6 +60,58 @@ final class DeskPhaseTests: XCTestCase {
         _ = await q.desk().pollOnce()
         XCTAssertEqual(q.owner.shown.first, .waitingForOwner(.password))
         XCTAssertEqual(q.owner.asked.first?.signsWith, .password)
+    }
+
+    private func protect(_ p: MacKeyProtection) throws {
+        try q.store.saveKeys(q.store.keys.map { .init(name: $0.name, line: $0.line, source: .enclave, protection: p) })
+    }
+
+    /// The panel shows Touch ID before anything asks for a finger, and the signature uses the same context.
+    func testTouchIDOnThePanelComesBeforeTheSignature() async throws {
+        let h = try q.relay("vm")
+        try protect(.touchID)
+        let d = q.desk(), sign = d.enclaveSign!
+        nonisolated(unsafe) var steps: [String] = [], contexts: [LAContext] = []
+        q.owner.onTouchID = { steps.append("view \($1 == rid("a"))"); contexts.append($0); return true }
+        d.askTouchID = { steps.append("ask \($1)"); contexts.append($0) }
+        d.enclaveSign = { steps.append("sign"); contexts.append($3); return try sign($0, $1, $2, $3) }
+        q.add("a", to: h)
+        _ = await d.pollOnce()
+        XCTAssertEqual(steps, ["view true", "ask sign a commit", "sign"])
+        XCTAssertTrue(contexts.allSatisfy { $0 === contexts[0] })
+        XCTAssertEqual(q.owner.shown.last, .approved)
+    }
+
+    /// With no view, and for the login password, macOS asks in its own window at the signature.
+    func testTheWindowOfMacOSStaysWithoutTheView() async throws {
+        let h = try q.relay("vm"), d = q.desk()
+        nonisolated(unsafe) var views = 0, asks = 0
+        q.owner.onTouchID = { _, _ in views += 1; return false }
+        d.askTouchID = { _, _ in asks += 1 }
+        try protect(.touchID)
+        q.add("a", to: h)
+        _ = await d.pollOnce()
+        XCTAssertEqual(views, 1)
+        try protect(.password)
+        q.add("b", to: h)
+        _ = await d.pollOnce()
+        XCTAssertEqual([views, asks], [1, 0])
+        XCTAssertEqual(q.signatures, 2)
+    }
+
+    /// Cancel and a failed finger sign nothing. The card comes back, and only the failure has a text.
+    func testNoSignatureWithoutTheFinger() async throws {
+        let h = try q.relay("vm"), d = q.desk()
+        try protect(.touchID)
+        q.owner.onTouchID = { _, _ in true }
+        nonisolated(unsafe) var errors = [KeyError("canceled", canceled: true), KeyError("no match")]
+        d.askTouchID = { _, _ in throw errors.removeFirst() }
+        q.owner.onAsk = { _ in errors.isEmpty ? .denied : .approved }
+        q.owner.onFailure = { _ in .denied }
+        q.add("a", to: h)
+        _ = await d.pollOnce()
+        XCTAssertEqual(q.owner.phases, [.notReady, .notReady, .signFailed(.other("no match"))])
+        XCTAssertEqual(q.signatures, 0)
     }
 
     /// The YubiKey blinks on after Cancel, and the owner touches it for something else. That signature

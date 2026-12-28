@@ -1,5 +1,6 @@
 #if os(macOS)
 import AppKit
+import LocalAuthentication
 import SwiftUI
 
 /// The state of the desk card between DeskSigner and the panel: what shows, when the owner may answer,
@@ -30,6 +31,10 @@ final class DeskCardController: ObservableObject {
     @Published private(set) var focus: CardControl?
     @Published private(set) var pinHasFocus = false
     @Published var pin = ""
+    /// Touch ID on the small panel, while the owner must use it.
+    @Published private(set) var touchID: TouchIDView?
+    /// The panel took the keyboard only for Touch ID, so it gives it back after that.
+    private var borrowsKeyboard = false
 
     // What only the panel can do.
     var onAnswer: (DeskAnswer) -> Void = { _ in }
@@ -79,6 +84,8 @@ final class DeskCardController: ObservableObject {
 
     var requestID: String { card.request.id }
     var isSmall: Bool { state.phase.usesSmallPanel }
+    /// The small panel never has the keyboard, but Touch ID needs it.
+    var keepsKeyboard: Bool { !isSmall || card.phase == .waitingForOwner(.biometry) }
     var hasPINField: Bool { if case .pin(let s) = card.phase { return s.hasField } else { return false } }
     /// The field takes text only when an answer counts.
     var pinWorks: Bool { isAsking && ready.isReady && !sheetIsOpen }
@@ -107,8 +114,25 @@ final class DeskCardController: ObservableObject {
     }
 
     private func take(_ new: DeskCard) {
-        if new.phase != card.phase { phaseSince = senses.now() }
+        if new.phase != card.phase {
+            phaseSince = senses.now()
+            touchID = nil
+        }
         card = new
+        if borrowsKeyboard, touchID == nil {
+            borrowsKeyboard = false
+            onKeyboard(false)
+        }
+    }
+
+    /// `onScreen`: the view is in the panel. False: the card asks for no finger now.
+    func showTouchID(_ context: LAContext, onScreen: @escaping () -> Void) -> Bool {
+        guard card.phase == .waitingForOwner(.biometry) else { return false }
+        touchID = TouchIDView(context, onScreen: onScreen)
+        // macOS reads the finger only while the panel has the keyboard. Its own window takes it too.
+        borrowsKeyboard = !state.hasKeyboard
+        onKeyboard(true)
+        return true
     }
 
     /// The question ended with no answer. The panel stays as it is.
@@ -162,6 +186,7 @@ final class DeskCardController: ObservableObject {
         s.requestNumber = card.requestNumber
         s.accessUntil = card.accessUntil
         s.signedID = card.signedID
+        s.needsClick = touchID != nil && !s.hasKeyboard && now - phaseSince > 0.5
         s.voiceOver = NSWorkspace.shared.isVoiceOverEnabled
         // The end of access is a time of day, so it needs no new card each second.
         s.now = Date(timeIntervalSince1970: (s.now.timeIntervalSince1970 / 60).rounded(.down) * 60)
@@ -315,7 +340,9 @@ final class DeskCardController: ObservableObject {
     }
 
     /// A click on the card, and on no control. It gives the card the keyboard.
-    func clickedCard() { if isAsking, !isSmall, !sheetIsOpen { onKeyboard(true) } }
+    func clickedCard() { if takesKeyboard { onKeyboard(true) } }
+
+    private var takesKeyboard: Bool { touchID != nil || (isAsking && !isSmall && !sheetIsOpen) }
 
     /// "Show request": the same, from the menu or the shortcut.
     func showRequest() {
@@ -343,7 +370,8 @@ final class DeskCardController: ObservableObject {
     /// Never on Approve, and never on a switch.
     private func focusFirst() {
         pinHasFocus = hasPINField
-        focus = hasPINField ? nil : .button(model.footer.buttons.contains { $0.action == .deny } ? .deny : .close)
+        let has = { (a: CardModel.Button.Action) in self.model.footer.buttons.contains { $0.action == a } }
+        focus = hasPINField ? nil : .button(has(.deny) ? .deny : has(.cancel) ? .cancel : .close)
     }
 
     /// Every control that Tab reaches, after the field of the PIN.
@@ -361,7 +389,7 @@ final class DeskCardController: ObservableObject {
             guard let focus else { return }
             if case .button(let a) = focus { press(a, byKey: true) } else { actions.activate(focus, on: model) }
         case .enter: if let a = model.footer.returnKey { press(a, byKey: true) }
-        case .escape: press(.deny, byKey: true)
+        case .escape: press(touchID == nil ? .deny : .cancel, byKey: true)
         // Text for another app.
         case .other: if !pinHasFocus { ready.look(senses.now(), press: senses.now()) }
         }

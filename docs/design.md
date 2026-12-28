@@ -1199,7 +1199,8 @@ device that holds the requested key.
 - When the YubiKey is out, the card says **Plug in the YubiKey** and has only **Deny**. It goes on when the
   YubiKey is there. After 2 failed PIN tries the card also has only **Deny**.
 - **Approve** signs once. When the signature fails, the card comes back, says why, and needs a new
-  **Approve**. After **Approve**, a small panel names the request until its end.
+  **Approve**. After **Approve**, the card shrinks around its middle to a small panel. The panel names the request
+  until its end. After **Cancel**, the card grows back to its old place.
 - For `yk-ca` the desk builds the certificate as the phone does (table above), for the time picked
   on the card. The ssh-agent signs its bytes with the 9d key.
 
@@ -1299,7 +1300,12 @@ client does.
 - The setting for a shortcut is off at first. Control-Option-Command-S then does the same as **Show
   request**. It never answers a request.
 - The key still needs a YubiKey touch, Touch ID, or the login password afterwards.
-- The reason in the Touch ID prompt never holds a commit subject.
+- For a Touch ID key, the small panel shows the fingerprint of macOS (`LAAuthenticationView`), so macOS opens no
+  window of its own. The desk asks for the finger, and signs once with the same `LAContext`. The Secure Enclave
+  still checks the finger. A key with the login password, or a card with no panel, keeps the window of macOS.
+- macOS reads the finger only while the panel has the keyboard. The panel takes it for that time and then gives
+  it back. Esc and **Cancel** end the try. When another app takes the keyboard, the panel says **Click here first**.
+- The reason that the desk gives to macOS never holds a commit subject.
 
 ## Loading the YubiKey from the desk
 

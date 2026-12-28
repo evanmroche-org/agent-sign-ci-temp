@@ -110,8 +110,13 @@ final class DeskPlaceTests: XCTestCase {
         XCTAssertEqual(more.maxY, first.maxY)
         let most = DeskPlace.frame(CGSize(width: 460, height: DeskPlace.space(screen)), now: more, screen: screen)
         XCTAssertTrue(screen.contains(most), "\(most)")
-        let small = DeskPlace.frame(CGSize(width: 360, height: 180), now: first, screen: screen)
-        XCTAssertEqual([small.maxY, small.midX], [first.maxY, first.midX])
+        let small = DeskPlace.middle(CGSize(width: 360, height: 180), of: first, screen: screen)
+        XCTAssertEqual([small.midY, small.midX], [first.midY, first.midX])
+        // Also at an edge of the screen.
+        for y: CGFloat in [70, 630] {
+            let f = DeskPlace.middle(CGSize(width: 360, height: 180), of: CGRect(x: 0, y: y, width: 460, height: 60), screen: screen)
+            XCTAssertTrue(screen.contains(f), "\(f)")
+        }
     }
 
     func testItStaysWhereTheOwnerPutIt() {
