@@ -363,6 +363,12 @@ public enum Store {
     static func channel(build: String) -> String? { get("appChannel", [String: String].self)?[build] }
     static func setChannel(_ c: String, build: String) { set("appChannel", [build: c]) }
 
+    /// The build that asked iOS for the age range. Never the range.
+    static var ageAsked: String? {
+        get { get("ageAsked", String.self) }
+        set { set("ageAsked", newValue) }
+    }
+
     // MARK: History
 
     private static var historyFile: HistoryFile? { folder.map { HistoryFile($0.appendingPathComponent("history.json")) } }

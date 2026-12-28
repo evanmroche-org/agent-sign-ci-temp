@@ -89,6 +89,8 @@ final class AppModel: ObservableObject {
     var closedCards: Set<String> = []
     var lastPushProblem: String?
     var asksChannel = false
+    /// Nil: only the App Store build asks for the age range.
+    let age = AppModel.newAgeSignal()
     private var watches: Set<AnyCancellable> = []
 
     init() {
@@ -128,6 +130,7 @@ final class AppModel: ObservableObject {
             guard seconds % 4 == 0, !Task.isCancelled else { continue }
             Banners.sweepExpired()
             reloadKeys(inFront: true)
+            askAge()
             // The next look comes in time, so nothing waits for a slow relay.
             Task { await engine.refresh(again: false) }
         }

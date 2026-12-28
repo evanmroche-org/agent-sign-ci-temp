@@ -276,7 +276,8 @@ see [Know this](#know-this). No command submits the app to the App Store.
 ### Set it up
 
 1. On the Mac, install Xcode 26 or later. Make an Apple Distribution certificate, three App Store
-   provisioning profiles (the app, `.service`, and `.content`), and an app record in App Store Connect.
+   provisioning profiles (the app, `.service`, and `.content`), and an app record in App Store Connect. The app ID
+   needs the capability **Declared Age Range**.
 2. Put the three profiles, the app's number, `AGENT_SIGN_PRIVACY_URL`, and `AGENT_SIGN_SUPPORT_URL` in
    `~/.config/agent-sign/build.env`. The keys are in
    [app/README.md](../app/README.md#build-and-install-on-the-mac).

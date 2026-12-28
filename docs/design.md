@@ -731,6 +731,18 @@ key of the device, and it signs, sends, and stores nothing.
 - The sample banner is a local notification with the category `DEMO_REQUEST`. A push cannot open the demo.
 - A real request ends the demo.
 
+### The age question
+
+Some places want each app of a store to ask for the age range of a person. California starts on 2027-01-01.
+
+- Only the build for the App Store asks (`AgentSignAsksAge`). Builds from Xcode do not have the right.
+- iOS 26.4 says if a law wants the question from this person. iOS 26.2 and 26.3 say if such a law can apply. With no
+  law, the app does not ask. On an older iOS, no question is possible.
+- The app asks one time for each build. After an error, it asks again at its next start.
+- The app is the same for every age. So it drops the answer at once. It keeps only the number of the build that
+  asked, and it sends nothing.
+- The question never opens over a request, a sheet, or the demo. A card that comes while iOS asks opens after it.
+
 ## The agent protocol (the relay)
 
 The relay serves the ssh-agent protocol on `/run/agent-sign/agent.sock`, mode `0660`, group
