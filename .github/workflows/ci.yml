@@ -198,7 +198,8 @@ jobs:
         run: contrib/tests/containers.sh
 
   # GitHub runs 5 macOS jobs at a time, and all other runs of the account count too. So the work is in jobs of about
-  # the same length, the app for the UI tests has one build, and the long parts of "ui" come first.
+  # the same length, the app for the UI tests has one build, and the long parts of "ui" come first: three of
+  # them can start as soon as the app is there.
   macos:
     runs-on: macos-26
     timeout-minutes: 45
@@ -315,12 +316,12 @@ jobs:
       fail-fast: false
       matrix:
         screens:
-          - "card.,selftest.,icons."
+          - "card.,selftest.,icons.,pair."
           - "sheet.,demo.,banner.,phase."
+          - "detail.,motion.,refused.,fit.,stress."
           # "rest": also the tests that choose their screens themselves: the room of the cards, and the notifications.
-          - "rest,refused.,fit.,stress."
-          - "detail.,motion."
-          - "home.,setup.,install.,pair."
+          - "rest,install."
+          - "home.,setup."
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     steps:

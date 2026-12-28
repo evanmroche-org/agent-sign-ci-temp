@@ -119,9 +119,13 @@ final class GalleryUITests: XCTestCase {
 
     /// XCTest reports a failed picture as a fault of the test, and there is no error to catch.
     private var mayMissPicture = false, missedPicture = false
+    /// A new simulator can be too busy to answer a look. The wait for the gallery then looks again, until its own end.
+    private var waitsForTheGallery = false
 
     override func record(_ issue: XCTIssue) {
-        if mayMissPicture, issue.compactDescription.contains("Failed to get screenshot") {
+        if waitsForTheGallery, issue.compactDescription.contains("Timed out while evaluating UI query") {
+            print("the gallery did not answer, one more look: \(issue.compactDescription)")
+        } else if mayMissPicture, issue.compactDescription.contains("Failed to get screenshot") {
             missedPicture = true
             print("no picture, one more try: \(issue.compactDescription)")
         } else {
@@ -290,10 +294,16 @@ final class GalleryUITests: XCTestCase {
         if let size = size ?? env["GALLERY_SIZE"], !size.isEmpty { app.launchArguments += ["-gallery-size", size] }
         app.launch()
         let marker = app.descendants(matching: .any)["gallery.state"]
-        XCTAssertTrue(marker.waitForExistence(timeout: 60), "the gallery did not start")
+        waitsForTheGallery = true
+        let started = (0..<3).contains { _ in marker.waitForExistence(timeout: 60) }
+        waitsForTheGallery = false
+        guard started else {
+            XCTFail("the gallery did not start")
+            return app
+        }
         var last = ""
         while true {
-            guard let name = Self.next(marker, after: last) else {
+            guard let name = next(marker, after: last) else {
                 XCTFail("the gallery stopped after '\(last)'")
                 return app
             }
@@ -308,8 +318,10 @@ final class GalleryUITests: XCTestCase {
 
     /// The next state that the gallery shows. An expectation of XCTest looks only once in a second, and there are
     /// hundreds of states.
-    private static func next(_ marker: XCUIElement, after last: String) -> String? {
+    private func next(_ marker: XCUIElement, after last: String) -> String? {
         let end = Date().addingTimeInterval(90)
+        waitsForTheGallery = true
+        defer { waitsForTheGallery = false }
         while Date() < end {
             if let now = marker.value as? String, !now.isEmpty, now != last { return now }
             Thread.sleep(forTimeInterval: 0.05)
