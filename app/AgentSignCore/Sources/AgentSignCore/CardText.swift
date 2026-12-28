@@ -726,6 +726,9 @@ public enum CardText {
 
     public static let notPairedAct = "Not from a paired relay"
 
+    /// The panel has no window of macOS that says it.
+    static let spokenTouchID = "Use Touch ID. Press Escape to cancel."
+
     /// Under `Use Touch ID`, when another app has the keyboard.
     static func touchIDNeedsClick(_ seconds: Int) -> String { "Click here first. \(timeLeft(seconds))" }
 

@@ -452,6 +452,11 @@ public final class PanelApprover: DeskApprover, @unchecked Sendable {
     /// The last request with a sound. One sound for each request.
     @MainActor private var rang: String?
     @MainActor var play: () -> Void = { NSSound(named: "Glass")?.play() }
+    /// For a reader such as VoiceOver.
+    @MainActor var say: (String) -> Void = {
+        NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
+                             userInfo: [.announcement: $0, .priority: NSAccessibilityPriorityLevel.high.rawValue])
+    }
 
     private let screen: CGRect?
     private let defaults: UserDefaults
@@ -509,6 +514,13 @@ public final class PanelApprover: DeskApprover, @unchecked Sendable {
         for _ in 0 ..< 50 {
             if DispatchQueue.main.sync(execute: { NSApp.isActive && self.window?.panel.isKeyWindow == true }) { break }
             Thread.sleep(forTimeInterval: 0.02)
+        }
+        // VoiceOver still speaks about the button that went away, so it would lose these words now.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+            MainActor.assumeIsolated {
+                guard let c = self.window?.controller, c.requestID == requestID, c.touchID != nil else { return }
+                self.say(CardText.spokenTouchID)
+            }
         }
         return true
     }
@@ -580,8 +592,7 @@ public final class PanelApprover: DeskApprover, @unchecked Sendable {
             rang = card.request.id
             if hooks.playsSound() { play() }
         }
-        NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
-                             userInfo: [.announcement: "New request: \(c.model.oneLine)", .priority: NSAccessibilityPriorityLevel.high.rawValue])
+        say("New request: \(c.model.oneLine)")
         return w
     }
 }

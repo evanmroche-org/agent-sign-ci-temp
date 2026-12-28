@@ -12,11 +12,13 @@ final class DeskMotionTests: XCTestCase {
     private let defaults = UserDefaults(suiteName: "desk-motion-tests")!
     private var approver: PanelApprover!
     private var plays = 0
+    private var said: [String] = []
 
     override func setUp() async throws {
         defaults.removePersistentDomain(forName: "desk-motion-tests")
         Theme.lessMotion = false
         plays = 0
+        said = []
     }
 
     override func tearDown() async throws {
@@ -27,6 +29,7 @@ final class DeskMotionTests: XCTestCase {
     private func start(sound: Bool = true) {
         approver = PanelApprover(hooks: .init(playsSound: { sound }), screen: screen, defaults: defaults)
         approver.play = { [unowned self] in plays += 1 }
+        approver.say = { [unowned self] in said.append($0) }
     }
 
     private func card(_ id: String, _ phase: RequestPhase = .notReady) -> DeskCard {
@@ -140,6 +143,8 @@ final class DeskMotionTests: XCTestCase {
         XCTAssertEqual(approver.window?.controller.model.footer.buttons.map(\.action), [.cancel])
         // It stays while the seconds count.
         RunLoop.main.run(until: Date().addingTimeInterval(1.2))
+        XCTAssertEqual(said.count, 2)
+        XCTAssertEqual(said.last, "Use Touch ID. Press Escape to cancel.")
         XCTAssertEqual(touchIDViews().map(\.context), [c])
         approver.show(card("a", .sending(.approve))) { _ in }
         XCTAssertTrue(until { touchIDViews().isEmpty })
