@@ -37,7 +37,7 @@ public struct ScreenQueue<Sheet: Identifiable, Notice> {
 
     /// True when a question may open by itself. `pages`: how many pages are open over the home screen. A page can show
     /// an alert, which this queue does not know.
-    public func isFree(pages: Int) -> Bool { pages == 0 && all.isEmpty && notice == nil && notices.isEmpty && !isClosing }
+    public func isFree(pages: Int) -> Bool { pages == 0 && all.isEmpty && notice == nil && notices.isEmpty && !isClosing && !isHeld }
 
     /// `first`: before the other sheets that wait, such as a request, which has little time.
     public mutating func show(_ s: Sheet, first: Bool = false) {

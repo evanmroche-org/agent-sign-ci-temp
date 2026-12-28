@@ -95,6 +95,7 @@ final class AgeSignalTests: XCTestCase {
         var q = ScreenQueue<Sheet, String>()
         XCTAssertTrue(q.hold())
         XCTAssertFalse(q.hold())
+        XCTAssertFalse(q.isFree(pages: 0), "no other question may open")
         q.show(Sheet(id: "card"))
         q.say("notice")
         XCTAssertNil(q.sheet)
