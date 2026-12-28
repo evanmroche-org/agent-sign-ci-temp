@@ -219,6 +219,11 @@ fi
 for f in $files; do
   grep -q "^[0-9a-f]\{64\} [ *]$f\$" SHA256SUMS || die "SHA256SUMS does not list $f. Build the folder again with build.sh."
 done
+# The byte in the head of a Linux program that names its processor.
+case $(uname -m),$(od -An -tx1 -j18 -N1 agent-sign | tr -d ' ') in
+  aarch64,3e) die "this build is for amd64, and this server is arm64. Nothing changed. Build it with: GOARCH=arm64 relay/deploy/build.sh" ;;
+  x86_64,b7) die "this build is for arm64, and this server is amd64. Nothing changed. Build it with: GOARCH=amd64 relay/deploy/build.sh" ;;
+esac
 id "$user" >/dev/null 2>&1 || die "no user $user"
 no_update_now
 holder=$(port_user)
@@ -333,7 +338,7 @@ fi
 [ "$had" = 0 ] || echo "To go back to the earlier files: install.sh --rollback"
 note_updates
 echo "Next: on the Mac or phone, run 'sudo agent-sign pair' here and open the link in Agent Sign."
-echo "Then, as $user: agent-sign-git-setup   (sets git to sign through the phone when asked)"
+echo "Then, as $user: agent-sign-git-setup   (sets git to sign through your devices when asked)"
 if [ "$updater" = 0 ]; then
   echo "This folder has no updater (agent-sign-update): this server gets no automatic updates from it."
 elif [ ! -e "$etc/update/source" ]; then

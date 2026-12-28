@@ -223,6 +223,25 @@ test_checksums() {
   if run v2; then fail "no SHA256SUMS passed"; fi
   has "Run build.sh"; [ "$(version)" = v1 ] || fail version
 }
+test_other_processor() {
+  local m b
+  mkdir "$T/stubs"
+  printf '#!/bin/bash\necho "$M"\n' > "$T/stubs/uname"; chmod 755 "$T/stubs/uname"
+  bundle v2 0
+  for m in aarch64 x86_64; do
+    for b in 3e b7; do
+      # The start of a real program. The rest does not matter here.
+      { printf '\177ELF\002\001\001\000\000\000\000\000\000\000\000\000\002\000'; printf '%b' "\\x$b"; } > "$T/v2/agent-sign"; sums "$T/v2"
+      case $m,$b in
+        aarch64,3e | x86_64,b7)
+          if M=$m PATH=$T/stubs:$PATH run v2; then fail "$m took $b"; fi
+          has "Nothing changed. Build it with: GOARCH="; [ "$(version)" = v1 ] || fail "$m, $b: it changed files" ;;
+        *) M=$m PATH=$T/stubs:$PATH run v2 || true
+          if grep -q "this build is for" "$T/out"; then fail "$m refused $b"; fi ;;
+      esac
+    done
+  done
+}
 test_no_updater_in_the_bundle() {
   bundle v2 0; rm "$T"/v2/agent-sign-update*; sums "$T/v2"
   run v2 || fail install
