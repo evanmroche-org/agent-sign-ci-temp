@@ -99,6 +99,8 @@ final class CardModelTests: XCTestCase {
             let m = card(checks.git(checks.commit(subject + "\n")))
             XCTAssertEqual(m.notices.first?.toggle?.danger, .release, subject.debugDescription)
             XCTAssertEqual(m.approve?.isReady, false)
+            // The files on the card are those of this commit only.
+            XCTAssertEqual(m.notices.first?.sentence?.contains("every change since the last release, also those of other people"), true)
         }
         for subject in ["Agent Sign release", "agent sign release: 1", "Fix\n\n\(marker)1", " \(marker)1"] {
             XCTAssertEqual(card(checks.git(checks.commit(subject + "\n"))).level, .routine, subject)

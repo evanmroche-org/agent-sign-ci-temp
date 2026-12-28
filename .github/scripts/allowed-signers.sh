@@ -5,8 +5,85 @@
 #   .github/scripts/allowed-signers.sh --tip    HEAD itself must have such a signature too, because
 #                                               the updaters refuse a newest commit without one. When
 #                                               HEAD is a release, its subject must have a version
+#   .github/scripts/allowed-signers.sh --since-release
+#                                               no checks: shows what the next release installs. Run it
+#                                               before you make the release commit
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
+
+# since_release: the updaters check only the newest commit. So the signature of a release stands for
+# all commits since the last release, and this lists them.
+since_release() {
+  local marker="Agent Sign release: " base="" first="" c n=0 line
+  export LC_ALL=C GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_NO_REPLACE_OBJECTS=1
+  tmp=$(mktemp -d)
+  trap 'rm -rf "$tmp"' EXIT
+  # Other people wrote this text, and it can hold escape codes for the terminal.
+  clean() { tr -c '[:print:]\n' '?'; }
+  show() { git log --no-show-signature --date=short "$@" | clean; }
+  # signed <commit> <allowed_signers>: the same rule as "verify" in agent-sign-update.
+  signed() {
+    git -c gpg.format=ssh -c "gpg.ssh.allowedSignersFile=$2" -c gpg.minTrustLevel=fully \
+      -c gpg.ssh.program=/usr/bin/ssh-keygen -c gpg.program=/bin/false \
+      -c gpg.openpgp.program=/bin/false -c gpg.x509.program=/bin/false verify-commit "$1" >/dev/null 2>&1
+  }
+  # The same rule as "is_release" in agent-sign-update.
+  is_release() {
+    line=$(git cat-file commit "$1" | awk 'body && !n++ { print } /^$/ { body = 1 }')
+    [[ "$line" == "$marker"*[![:space:]]* ]]
+  }
+  # Everybody can make a commit with this subject and a key of their own in it. So a release counts only
+  # when a key of the release before it signed it too.
+  git rev-list --reverse --topo-order --fixed-strings --grep="$marker" HEAD >"$tmp/list"
+  while read -r c; do
+    is_release "$c" || continue
+    git cat-file blob "$c:allowed_signers" >"$tmp/own" 2>/dev/null || continue
+    signed "$c" "$tmp/own" || continue
+    if [ -n "$base" ] && ! signed "$c" "$tmp/base"; then
+      echo "WARNING: this does not count as a release, because no key of the release before it signed it:"
+      show -1 --format='  %h  %an  %ad  %s' "$c"
+      continue
+    fi
+    if [ -n "$base" ]; then first=""; else first=1; fi
+    base=$c
+    mv "$tmp/own" "$tmp/base"
+  done <"$tmp/list"
+
+  if [ -n "$base" ]; then
+    echo "The last release:"
+    show -1 --format='  %h  %an  %ad  %s' "$base"
+    [ -z "$first" ] || echo "  It is the first release, so no earlier key vouches for it. Make sure that it is yours."
+    echo
+    echo "Commits since then with no signature by a key of that release:"
+    git rev-list --topo-order "$base..HEAD" >"$tmp/list"
+    while read -r c; do
+      if signed "$c" "$tmp/base"; then continue; fi
+      n=$((n + 1))
+      show -1 --format='  %h  %an  %ad  %s' "$c"
+    done <"$tmp/list"
+    [ "$n" -gt 0 ] || echo "  none"
+  else
+    base=$(git hash-object -t tree /dev/null)
+    echo "There is no earlier release. Nothing checked these commits:"
+    show --topo-order --format='  %h  %an  %ad  %s' HEAD
+  fi
+  echo
+  echo "All changes since then:"
+  git diff --stat=200,150 --no-color --no-renames --no-ext-diff "$base" HEAD | clean
+  if [ "$(git ls-tree "$base" -- allowed_signers)" != "$(git ls-tree HEAD -- allowed_signers)" ]; then
+    echo
+    echo "WARNING: allowed_signers CHANGED. After the release, these keys decide who can sign the next one:"
+    git diff --text --unified=0 --no-color --no-renames --no-ext-diff --no-textconv "$base" HEAD -- allowed_signers |
+      awk '/^@@/ { body = 1; next } body { print "  " $0 }' | clean
+  fi
+  echo
+  echo "The release installs all of this, as root on each relay. Read each change that you do not know."
+}
+if [ "${1:-}" = --since-release ]; then
+  since_release
+  exit 0
+fi
+
 keys=0 n=0
 while IFS= read -r line || [ -n "$line" ]; do
   n=$((n + 1))

@@ -61,7 +61,10 @@ the steps.
 - **The file list is as strong as the commit ID.** Most repos use SHA-1. Somebody who pays for a collision can
   make two trees with one ID. [docs/design.md](docs/design.md#the-files-that-a-commit-changes) has the details.
 - **A release subject is special.** Approve a commit that starts with `Agent Sign release: ` only when
-  you mean to release Agent Sign. The card has a switch for it, because your updaters install it. The
+  you mean to release Agent Sign. The card has a switch for it, because your updaters install it. They check
+  only that commit. So your signature also installs every commit since the last release, with the unsigned
+  commits of other people and any change of `allowed_signers`. The card shows only the files of the release
+  commit itself. Run `.github/scripts/allowed-signers.sh --since-release` first. It lists the rest. The
   remote is not trusted: whoever controls it can hold updates back, or offer any newer release that you
   signed.
 - **The name of a trusted host is yours.** To trust a host key, you type its name in the app or on the

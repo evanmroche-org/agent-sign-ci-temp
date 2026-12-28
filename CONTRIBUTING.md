@@ -104,7 +104,8 @@ git push origin HEAD:refs/heads/land-pr-<number>      # wait until "check" is gr
 git push origin main
 ```
 
-This is not a release, so nothing installs it.
+This is not a release, so nothing installs it now. The next release installs it on every part, as root on
+each relay. So read the whole change before you merge it.
 
 ### Make a release
 
@@ -122,7 +123,15 @@ what the updaters check.
    ```
 
 3. Wait until the job `check` is green.
-4. Make the signed release commit on top. It can be empty. Read the subject on the approval card
+4. Look at what the release installs:
+
+   ```sh
+   .github/scripts/allowed-signers.sh --since-release
+   ```
+
+   Read each change that you do not know, and each change of `allowed_signers`. The updaters check only the
+   newest commit, so your signature on it stands for every commit below it.
+5. Make the signed release commit on top. It can be empty. Read the subject on the approval card
    before you approve:
 
    ```sh
@@ -131,8 +140,8 @@ what the updaters check.
    git push origin HEAD:refs/heads/release-next
    ```
 
-5. Wait until `check` is green for that commit too.
-6. Move `main` forward to the same commit. This push fails when it is not a fast-forward. Then look
+6. Wait until `check` is green for that commit too.
+7. Move `main` forward to the same commit. This push fails when it is not a fast-forward. Then look
    at `main`, do not force the push:
 
    ```sh
@@ -140,9 +149,9 @@ what the updaters check.
    git merge-base --is-ancestor origin/main HEAD && git push origin HEAD:main
    ```
 
-7. On one relay, run `sudo agent-sign-update now`, then `sudo agent-sign health`. When it is good, run
+8. On one relay, run `sudo agent-sign-update now`, then `sudo agent-sign health`. When it is good, run
    `agent-sign-desk update now` on the Mac for the other parts.
-8. Push no other commit to `main` until every part has the release. A newer commit that is not a release
+9. Push no other commit to `main` until every part has the release. A newer commit that is not a release
    hides it.
 
 A key that this release removes from `allowed_signers` cannot sign it. See "Replace a key" in

@@ -428,7 +428,7 @@ public enum CardText {
             return say("Through a forwarded agent", "Another machine on the path may have asked for this.")
         case .release:
             return say("This commit can update every part of Agent Sign",
-                       "Relays and Macs that follow this repo can install it by themselves. A Mac can then put it on your iPhone too.")
+                       "It installs every change since the last release, also those of other people. Relays and Macs can do it by themselves.")
         case .longAccess:
             return say("You cannot stop this from here", "New logins until about \(until), on all servers set up for \(relay).")
         case .notSigned(let why):

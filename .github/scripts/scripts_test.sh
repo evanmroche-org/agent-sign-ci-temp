@@ -89,6 +89,42 @@ want 1 "no commit in the history" "allowed-signers.sh refuses a file without the
 echo 'owner namespaces="git" ssh-ed25519 AAAAbroken' > allowed_signers
 want 1 "line 1: no key" "allowed-signers.sh refuses a broken line" "$here/allowed-signers.sh"
 
+# What a release installs. The owner runs this before the release commit.
+since() { "$here/allowed-signers.sh" --since-release; }
+# lacks <text>: the output of --since-release does not have the text.
+lacks() { local out; out=$(since 2>&1) && [[ "$out" != *"$1"* ]]; }
+as() { git -c gpg.format=ssh -c user.signingkey="$T/$1" commit -q --allow-empty -S -m "$2"; }
+repo
+echo "owner namespaces=\"git\" $(cat "$T/key.pub")" > allowed_signers
+git add . && as key one
+git commit -q --allow-empty -m stranger
+want 0 "There is no earlier release. Nothing checked these commits:" "--since-release says that there is no release" since
+want 0 "  stranger" "--since-release lists all commits without a release" since
+as key "Agent Sign release: 1.4.0"
+want 0 "It is the first release" "--since-release says that nothing vouches for the first release" since
+want 0 $'that release:\n  none' "--since-release has nothing to list right after a release" since
+want 0 "" "--since-release leaves out what is below the last release" lacks stranger
+want 0 "" "--since-release is quiet about the same keys" lacks "allowed_signers CHANGED"
+as key "signed by the owner"
+echo x > new.txt && git add . && git commit -q -m "$(printf 'odd \033[2Ksubject')" --author="$(printf 'Ev\033il <e@example.com>')"
+want 0 "Ev?il  $(git log -1 --format=%ad --date=short)  odd ?[2Ksubject" "--since-release lists an unsigned commit and prints no escape codes" since
+want 0 "" "--since-release leaves out a commit with the signature" lacks "signed by the owner"
+want 0 " new.txt | 1 +" "--since-release lists the changed files" since
+want 0 "installs all of this, as root on each relay" "--since-release says what the release does" since
+# A stranger adds a key and then makes a release with it.
+echo "owner namespaces=\"git\" $(cat "$T/other.pub")" >> allowed_signers
+printf 'allowed_signers -diff\n' > .gitattributes
+git add . && as other "Agent Sign release: 1.5.0"
+want 0 "WARNING: allowed_signers CHANGED" "--since-release says that the keys changed" since
+want 0 "  +owner namespaces=\"git\" $(cat "$T/other.pub")" "--since-release shows the new key" since
+want 0 "WARNING: this does not count as a release" "--since-release does not take a release with a new key only" since
+want 0 "?[2Ksubject" "--since-release still lists what is below such a release" since
+as key "Agent Sign release: 1.5.1"
+want 0 "" "--since-release starts at the next release of the owner" lacks "?[2Ksubject"
+want 0 "" "--since-release calls only one release the first" lacks "It is the first release"
+as other "with the new key"
+want 0 $'that release:\n  none' "--since-release takes a key of the last release" since
+
 # The last job of ci.yml must wait for every other job.
 jobs=$(sed -n '/^jobs:/,$s/^  \([a-z0-9-]*\):$/\1/p' "$here/../workflows/ci.yml" | grep -vx check | sort | tr '\n' ' ')
 needs=$(sed -n 's/^    needs: \[\(.*\)\]$/\1/p' "$here/../workflows/ci.yml" | tr -d ' ' | tr ',' '\n' | sort | tr '\n' ' ')

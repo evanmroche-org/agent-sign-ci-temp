@@ -227,6 +227,11 @@ A signed newest commit with another subject is `not a release`. That is no error
 release below it, so keep the release as the newest commit until every part has it. An unsigned newest
 commit is a failed check.
 
+So a release installs every change since the last release, as root on each relay. The commits below it can
+have no signature. They can come from other people. Before you sign a release, run
+`.github/scripts/allowed-signers.sh --since-release` in the source. It lists the commits that no key of the
+last release signed, the changed files, and each change of `allowed_signers`.
+
 After an install, the `allowed_signers` of the release becomes the pinned file. So the keys change only
 through a release that a trusted key signed, or by your hand (see "Replace a key").
 

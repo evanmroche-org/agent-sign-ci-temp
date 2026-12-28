@@ -547,7 +547,7 @@ cannot pass as a text of Agent Sign. The rows stand under `What you sign`.
 - More than 4 accents on one letter, or more than 2 on one side of it, would print over other lines. The rest
   shows as U+FFFD, and a warning counts them with the hidden characters.
 - **Red, with a switch:** a commit whose subject starts with `Agent Sign release: `. The updaters can
-  install it.
+  install it, with every change since the last release. The text of the warning says so.
 - **Warnings:** each extra header, a committer that differs from the author, and a tag on something that is
   not a commit. Also a blank first line, stray emoji marks, a remote that cannot be shown, and a file list that
   does not match the commit.
