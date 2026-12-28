@@ -62,7 +62,7 @@ public struct CardButton: View {
 
     private var mayHaveKey: Bool {
         #if os(macOS)
-        return [.deny, .approve, .unlock].contains(button.action)
+        return [.deny, .approve, .unlock, .cancel].contains(button.action)
         #else
         return false
         #endif
@@ -119,8 +119,8 @@ private struct ResultScroll<Content: View>: View {
 }
 
 /// The part of the card that is always on the screen: the time or the result, then the buttons. Only a result that is
-/// too high for the room of the card scrolls. It keeps its height when its content changes, so no button moves. On the
-/// iPhone it is lower while it shows no button. `extra` stands over the buttons.
+/// too high for the room of the card scrolls. While it has buttons it keeps its height, so no button moves. It is lower
+/// while it shows none. `extra` stands over the buttons.
 public struct CardFooter<Extra: View>: View {
     @Environment(\.dynamicTypeSize) private var size
     @Environment(\.lessMotion) private var lessMotion
@@ -161,12 +161,12 @@ public struct CardFooter<Extra: View>: View {
         VStack(spacing: 0) {
             Hairline()
             ZStack(alignment: .top) {
-                if footer.time == nil, keepsRoom { smallest.hidden() }
+                if footer.time == nil, hasButtons { smallest.hidden() }
                 content
                     .id(footer.result?.words.fact ?? "")
                     .transition(Self.change)
             }
-            .frame(minHeight: keepsRoom ? Theme.Size.footerMin : 0, alignment: .top)
+            .frame(minHeight: hasButtons ? Theme.Size.footerMin : 0, alignment: .top)
             if let note, hasButtons { lastLine(note).transition(Self.change) }
         }
         // The panel of the Mac moves the card itself.
@@ -181,17 +181,9 @@ public struct CardFooter<Extra: View>: View {
         #endif
     }
 
+    /// The room of buttons that are away would only be a gap, for example while Face ID looks. On the iPhone the rows
+    /// get it. The panel of the Mac gets lower.
     private var hasButtons: Bool { !footer.buttons.isEmpty || !others.isEmpty }
-
-    /// On the iPhone the room of buttons that are away would only be a gap, for example while Face ID looks. The rows
-    /// get it. The panel of the Mac keeps it.
-    private var keepsRoom: Bool {
-        #if os(macOS)
-        true
-        #else
-        hasButtons
-        #endif
-    }
 
     /// 0.2 s together. The old text goes first, because nobody can read two texts in one place.
     private static var change: AnyTransition {
