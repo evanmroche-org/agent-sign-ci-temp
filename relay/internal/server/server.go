@@ -15,6 +15,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -346,10 +347,15 @@ func (s *Server) RunSweeper(ctx context.Context) {
 	}
 }
 
-func postNtfy(url, msg string, logger *log.Logger) {
+func postNtfy(topic, msg string, logger *log.Logger) {
 	c := &http.Client{Timeout: 10 * time.Second}
-	resp, err := c.Post(url, "text/plain", strings.NewReader(msg))
+	resp, err := c.Post(topic, "text/plain", strings.NewReader(msg))
 	if err != nil {
+		// The text of a url.Error holds the URL, which can be a secret. Keep it out of the log.
+		var ue *url.Error
+		if errors.As(err, &ue) {
+			err = ue.Err
+		}
 		logger.Printf("ntfy: %v", err)
 		return
 	}

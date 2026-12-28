@@ -219,7 +219,7 @@ after a change.
 | `local_url` | none | macOS only. The loopback address in `listen`, for the desk on the same Mac. |
 | `apns` | none | `key_file`, `key_id`, `team_id`, and `topic`. All must be set. |
 | `apns.sandbox` | none | `key_file` and `key_id` of a key for builds from Xcode. Both must be set. |
-| `ntfy_url` | none | An ntfy topic for alerts. Treat the URL as a password. |
+| `ntfy_url` | none | An ntfy topic for alerts. Treat the URL as a password. Only the relay and root can read this file, and the relay never logs the URL. |
 | `timeout_seconds` | 60 | How long a request waits for an answer. It must be from 10 to 70, because the clients stop after 75 seconds. With another value the relay does not start. |
 | `rate.max`, `rate.window_seconds` | 20, 600 | The most requests in a window. One user gets half. |
 
@@ -385,7 +385,7 @@ must not set `SSH_AUTH_SOCK` to a fixed path.
 | Linux | macOS | Mode | What |
 |-------|-------|------|------|
 | `/usr/local/bin/agent-sign`, `agent-sign-git`, `agent-sign-git-setup` | `~/.local/bin/`, plus `agent-sign-mac` | `0755` | The programs |
-| `/etc/agent-sign/config.json` | `~/.config/agent-sign/config.json` | `0644`, `0600` on macOS | The config |
+| `/etc/agent-sign/config.json` | `~/.config/agent-sign/config.json` | `0600` | The config. On Linux, the user `agent-sign` owns it. Each start of the relay sets this. |
 | `/etc/agent-sign/apns.p8`, `apns-sandbox.p8` | `~/.config/agent-sign/apns.p8` | `0600` | The APNs keys, optional. Root owns them on Linux. |
 | `/var/lib/agent-sign/relay.key` | `~/.local/state/agent-sign/relay.key` | `0600` | The relay's identity, a secret. The first start makes it. |
 | `/var/lib/agent-sign/pairing.json` | `~/.local/state/agent-sign/pairing.json` | `0600` | The paired devices |

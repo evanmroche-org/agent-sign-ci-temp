@@ -8,6 +8,10 @@ Wants=network-online.target
 Type=simple
 User=agent-sign
 Group=agent-sign
+# ntfy_url in the config can be a secret, and the agents are in the group agent-sign. So only the relay's user
+# can read the file. This runs as root at each start, so it also corrects an older install or a new file.
+ExecStartPre=-+/bin/chown agent-sign:agent-sign /etc/agent-sign/config.json
+ExecStartPre=-+/bin/chmod 0600 /etc/agent-sign/config.json
 ExecStart=/usr/local/bin/agent-sign serve
 Restart=on-failure
 RestartSec=2

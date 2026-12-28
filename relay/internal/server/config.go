@@ -14,7 +14,7 @@ import (
 	"unicode"
 )
 
-// Config is /etc/agent-sign/config.json. It holds no secrets.
+// Config is /etc/agent-sign/config.json. NtfyURL can be a secret, so only the relay's user can read the file.
 type Config struct {
 	Name string `json:"name"`
 	URL  string `json:"url"`

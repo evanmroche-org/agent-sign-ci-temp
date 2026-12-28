@@ -104,6 +104,12 @@ status_has() { grep -qF -- "$1" <<< "$(in_c 'agent-sign-update status')" || fail
 
 in_c '/t/bundle/install.sh vm https://x.example 10.0.0.2 agent' >/dev/null || fail "install.sh"
 eq "$(answers)" "pending 0" "the first relay"
+config=/etc/agent-sign/config.json
+private_config() { eq "$(in_c "stat -c '%U:%G %a' $config")" "agent-sign:agent-sign 600" "$1"; }
+private_config "the config of a new install"
+if in_c "runuser -u agent -- cat $config" >/dev/null 2>&1; then fail "the agent reads the config"; fi
+# As an older install.sh left it.
+in_c "chown root:root $config && chmod 0644 $config"
 in_c 'install -D -m 644 /t/proxy.conf /etc/systemd/system/agent-sign-update.service.d/proxy.conf && systemctl daemon-reload'
 in_c 'ls /usr/local/sbin/agent-sign-update /etc/systemd/system/agent-sign-update.timer' >/dev/null || fail "install.sh left out the updater"
 echo "ok: install.sh from a real bundle ($("${docker[@]}" exec "$name" systemctl --version | head -n 1))"
@@ -125,6 +131,7 @@ C=$(commit "Agent Sign release: 1.4.0")
 in_c 'agent-sign-update now' >/dev/null || fail "a good release"
 eq "$(installed)" "$C" installed; eq "$(answers)" "pending 0" relay
 status_has "ok: installed $C"
+private_config "the config of an older install after an update"
 eq "$(in_c 'agent-sign version')" "agent-sign 1.4.0+$C" version
 eq "$(in_c 'runuser -u agent-sign -- cat /run/agent-sign-update/status.json' | sed 's/,"checked.*//')" '{"mode":"on","state":"idle","target":"","error":""' "the state for the relay"
 # shellcheck disable=SC2016 # the shell in the container expands it
@@ -235,7 +242,7 @@ in_c 'agent-sign-update now' >/dev/null; eq "$(installed)" "$F" "installed after
 echo "ok: rollback"
 
 # A second APNs key, and a relay from before apns.sandbox: it does not start with that field.
-config=/etc/agent-sign/config.json cred=/run/credentials/agent-sign.service
+cred=/run/credentials/agent-sign.service
 # shellcheck disable=SC2016 # the backticks are Go
 sed -i 's/`json:"sandbox"`/`json:"later"`/' "$w/relay/internal/server/config.go"
 ! grep -q '"sandbox"' "$w/relay/internal/server/config.go" || fail "the older relay knows the field"

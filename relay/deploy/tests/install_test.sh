@@ -81,6 +81,7 @@ test_first_install() {
     [ -e "$R/$f" ] || fail "no $f"
   done
   grep -q '"timeout_seconds": 60' "$R/etc/agent-sign/config.json" || fail config
+  [ "$(stat -c %a "$R/etc/agent-sign/config.json")" = 600 ] || fail "other users can read the config"
   has "agent-sign-update enable <commit>"
   if grep -Eq "^enable .*(timer|path)" "$T/log"; then fail "it turned the updates on"; fi
   grep -q "^enable .*agent-sign-update-recover.service" "$T/log" || fail "it did not enable the unit for the boot"

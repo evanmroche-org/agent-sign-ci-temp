@@ -258,7 +258,8 @@ put_new() {
 install -d -m 0755 "$etc"
 wrote=0
 if [ ! -e "$etc/config.json" ]; then
-  cat > "$etc/config.json" <<CFG
+  # The unit gives the file to the relay's user at each start.
+  (umask 077 && cat > "$etc/config.json") <<CFG
 {
   "name": "$name",
   "url": "$url",
@@ -269,7 +270,6 @@ if [ ! -e "$etc/config.json" ]; then
   "rate": {"max": 20, "window_seconds": 600}
 }
 CFG
-  chmod 0644 "$etc/config.json"
   wrote=1
   echo "wrote $etc/config.json"
 else
