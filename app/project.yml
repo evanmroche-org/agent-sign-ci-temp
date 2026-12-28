@@ -64,7 +64,7 @@ targets:
     entitlements:
       path: App/AgentSign.entitlements
       properties:
-        aps-environment: $(AGENT_SIGN_APNS_ENV)
+        aps-environment: $(AGENT_SIGN_APNS_RIGHT)
         com.apple.developer.usernotifications.time-sensitive: true
         keychain-access-groups:
           - $(AppIdentifierPrefix)${AGENT_SIGN_BUNDLE_ID}
@@ -75,6 +75,9 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: ${AGENT_SIGN_BUNDLE_ID}
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         AGENT_SIGN_APNS_ENV: development
+        # The push right in the signature. build.sh archive sets it to development for automatic signing.
+        # The export then makes it production.
+        AGENT_SIGN_APNS_RIGHT: $(AGENT_SIGN_APNS_ENV)
         TARGETED_DEVICE_FAMILY: "1"
         SUPPORTS_MACCATALYST: NO
         SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
