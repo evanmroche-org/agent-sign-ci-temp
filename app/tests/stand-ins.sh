@@ -39,6 +39,7 @@ for path, end in ((app, ""), (app + "/PlugIns/AgentSignService.appex", ".service
     else:
         info.update({"ITSAppUsesNonExemptEncryption": False, "NSLocalNetworkUsageDescription": "Your relay.", "NSCameraUsageDescription": "Your code.",
                      "AgentSignAPNSEnv": "production", "AgentSignBuilt": built,
+                     "AgentSignPrivacyURL": "https://example.com/privacy", "AgentSignSupportURL": "https://example.com/support",
                      "UILaunchScreen": {}, "UIBackgroundModes": ["remote-notification"], "CFBundleURLTypes": [{"CFBundleURLSchemes": ["agentsign"]}],
                      "CFBundleIcons": {"CFBundlePrimaryIcon": {"CFBundleIconName": "AppIcon"}}})
         rights.update({"aps-environment": "production", "com.apple.developer.usernotifications.time-sensitive": True})

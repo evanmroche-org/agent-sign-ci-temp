@@ -56,6 +56,8 @@ targets:
         AgentSignRelease: $(AGENT_SIGN_RELEASE)
         AgentSignBuilt: $(AGENT_SIGN_BUILT)
         AgentSignAPNSEnv: $(AGENT_SIGN_APNS_ENV)
+        AgentSignPrivacyURL: ${AGENT_SIGN_PRIVACY_URL}
+        AgentSignSupportURL: ${AGENT_SIGN_SUPPORT_URL}
         CFBundleURLTypes:
           - CFBundleURLName: ${AGENT_SIGN_BUNDLE_ID}.pair
             CFBundleURLSchemes: ["${AGENT_SIGN_URL_SCHEME}"]
