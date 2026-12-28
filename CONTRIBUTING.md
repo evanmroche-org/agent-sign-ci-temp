@@ -201,6 +201,8 @@ gh run list --workflow ci.yml --branch main --event push --commit <commit>
 gh run rerun <id> --failed
 ```
 
+After one day, GitHub has deleted the build of the UI tests. Then leave out `--failed`.
+
 For a release from before the workflow, start it by hand. GitHub does not let a workflow tag a commit with other
 workflow files than `main` has, so push the tag yourself first:
 

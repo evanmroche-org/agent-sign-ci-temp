@@ -131,6 +131,7 @@ if [ "${1:-}" = --tip ]; then
     echo "origin/main is not on the line of first parents of HEAD, so the release checks would miss earlier releases." >&2
     echo "Merge your work into main, not main into your work:" >&2
     echo "  git switch --detach origin/main && git merge --no-ff -S $branch" >&2
+    echo "Then wait for the CI of that merge on its release branch, and push it with: git push origin HEAD:main" >&2
     echo "When HEAD is a release commit, leave it out, and make it again on top of that merge." >&2
     exit 1
   fi
