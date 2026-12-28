@@ -351,13 +351,14 @@ jobs:
       fail-fast: false
       matrix:
         screens:
-          - "card.,selftest.,icons.,pair."
-          - "sheet.,demo.,banner.,phase."
-          - "detail.,motion.,refused.,fit.,stress."
-          # These two also have the tests that choose their screens themselves: the room of the cards, and the
-          # notifications.
-          - "room,install."
-          - "notifications,home.,setup."
+          # Each part needs about 3 minutes before its first screen. The first three are long and get a Mac at once. The
+          # last two are short, because they wait for the Macs of "macos" and "apps".
+          - "card.,fit.,banner.,selftest.,icons."
+          - "detail.,phase.,refused."
+          # "rest": also the tests that choose their screens themselves: the room of the cards, and the notifications.
+          - "rest,motion."
+          - "home.,sheet."
+          - "install.,pair.,setup.,demo.,stress."
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     steps:
@@ -384,15 +385,11 @@ jobs:
           AGENT_SIGN_UI_RESULT: ${{ runner.temp }}/ui.xcresult
           SCREENS: ${{ matrix.screens }}
         run: |
-          every=-only-testing:AgentSignUITests/GalleryUITests/testEverySample
-          case "$SCREENS" in
-            room,*) tests=(-skip-testing:AgentSignUITests/NotificationUITests) ;; # so a new test class runs here
-            notifications,*) tests=("$every" -only-testing:AgentSignUITests/NotificationUITests) ;;
-            *) tests=("$every") ;;
-          esac
-          SCREENS=${SCREENS#room,}
-          export GALLERY_ONLY=${SCREENS#notifications,}
-          app/build.sh ui-test "$RUNNER_TEMP/products" "${tests[@]}" | tail -n 200
+          export GALLERY_ONLY=${SCREENS#rest,}
+          tests=() # every test, so a new test class runs in "rest"
+          [ "$GALLERY_ONLY" != "$SCREENS" ] || tests=(-only-testing:AgentSignUITests/GalleryUITests/testEverySample)
+          # build.sh starts the app once first. It names each failed check on stderr, which "tail" does not cut.
+          app/build.sh ui-test "$RUNNER_TEMP/products" ${tests[@]+"${tests[@]}"} | tail -n 200
       - name: Keep the pictures of a failed run
         if: ${{ failure() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
