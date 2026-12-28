@@ -52,6 +52,13 @@ jobs:
           fetch-depth: 0 # allowed-signers.sh reads the history
       - name: The newest commit has a signature that the updaters take
         run: .github/scripts/allowed-signers.sh --tip
+      - name: The earlier releases stay on the line of first parents
+        # allowed-signers.sh --tip checks this before the push. Here, origin/main is already the new commit.
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          line=$(git rev-list --first-parent HEAD)
+          grep -qxF "$BEFORE" <<<"$line" || { echo "$BEFORE, the last commit of main, is not a first parent. See \"Land a pull request\" in CONTRIBUTING.md." >&2; exit 1; }
       - name: Look for the run of this commit
         id: runs
         env:
@@ -337,7 +344,7 @@ jobs:
           path: ${{ runner.temp }}/ui-products.tgz
           if-no-files-found: error
           compression-level: 0
-          retention-days: 1
+          retention-days: 7 # for a new run of failed jobs
 
   ui:
     # The iPhone screens in the simulator: the buttons, and Apple's accessibility audit. In parts,

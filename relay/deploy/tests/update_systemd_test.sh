@@ -449,8 +449,10 @@ uninstall() {
   eq "$(in_c 'systemctl is-active agent-sign-update-request.path' || true)" inactive "the path unit when updates are off"
   # install.sh refuses while a check runs, and the last one of a scenario can still run.
   for _ in $(seq 120); do
-    [ "$(in_c 'systemctl show -p ActiveState --value agent-sign-update')" != activating ] || { sleep 0.5; continue; }
-    break
+    case $(in_c 'systemctl show -p ActiveState --value agent-sign-update') in
+      active | activating | deactivating) sleep 0.5 ;;
+      *) break ;;
+    esac
   done
   in_c 'rm -rf /srv/keep /etc/systemd/system/agent-sign-update*.d; /t/bundle/install.sh --uninstall --purge' >/dev/null || fail uninstall
   eq "$(in_c 'find / -xdev -name "*agent-sign*" -not -path "/proc/*" -not -path "/usr/local/go/*" -not -path "/var/log/*" -not -path "/sys/*" -not -path "/tmp/*" -not -path "/run/*" -not -path "/var/tmp/*"')" "" "files after the uninstall"
