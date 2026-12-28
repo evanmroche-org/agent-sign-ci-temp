@@ -58,7 +58,10 @@ public enum Banners {
     static func text(_ r: SignRequest, asked: String, relay: Relay, context: CheckContext) -> CardText.Banner {
         var v = Checks.content(r, relay: relay, context: context)
         if r.id != asked { v.refuse(.anotherRequest) }
-        return CardText.banner(v, ended: RequestPhase(endOf: r))
+        var end = RequestPhase(endOf: r)
+        // A late banner must not say "Nothing was signed" either.
+        if SharedStore().signatureSent(rk: relay.rk, id: r.id) != nil { end = end?.afterSignature }
+        return CardText.banner(v, ended: end)
     }
 }
 

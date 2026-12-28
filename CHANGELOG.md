@@ -60,7 +60,8 @@ the same port: [Remove an older relay](docs/operations.md#remove-an-older-relay)
 - **You decide each time.** A card with no answer no longer denies the request. When the YubiKey is out, the card
   asks you to plug it in, and then goes on.
 - A Mac key needs Touch ID, unless you choose the login password for it.
-- The desk stops after 2 failed PIN tries in a row, so the YubiKey does not lock.
+- The desk stops after 2 failed PIN tries in a row, so the YubiKey does not lock. It never uses the last try.
+- **Touch ID in the card.** The panel shows it, so no window of macOS covers the request.
 - The desk refuses a host key that your `known_hosts` marks as revoked.
 - One slow relay no longer holds up the others.
 
@@ -90,6 +91,8 @@ the same port: [Remove an older relay](docs/operations.md#remove-an-older-relay)
   `--purge` also deletes its data. `agent-sign-update rollback` goes back after an automatic update.
 - The install scripts check that the new relay answers. When it does not, they put the old files back.
 - `agent-sign-git-setup --undo` puts back the old git settings.
+- `agent-sign-git-setup` works with an iPhone, a Mac, a YubiKey, or any of them together. With more than one, each device
+  gets the request. Then GitHub needs the signing key of each device that you use.
 - The relay tries a failed push again. `apns.sandbox` in the config takes a second APNs key for builds from Xcode.
 - A request ends when the program that asked goes away.
 - The relay sends an ntfy message when push fails 3 times in a row, or when one user makes too many requests.
@@ -107,8 +110,19 @@ the same port: [Remove an older relay](docs/operations.md#remove-an-older-relay)
 - The updater of the relay fetches, builds, and installs with separate users.
 - The git helper sends no address of a repo in which it cannot find and remove the credentials.
 
+- `agent-sign pair` and the scripts give no secret to another program where the users of the server can read it. Only
+  the relay can read its config.
+- A relay that lies cannot write an approval into the history, or take one out. When a signature left your device
+  and the relay does not confirm it, the card, the history, and the help say so.
+- The card warns about each login to a trusted host that does not name its host key.
+- `.github/scripts/allowed-signers.sh --since-release` lists what a release installs, before you sign it.
+
 ### Fixed
 
+- Face ID closes when the time is over or when another device answers.
+- The open notification on the iPhone shows a second request.
+- The automatic updates of the relay work on Debian 13. They need the package `libnss-systemd`.
+- git 2.34 (Ubuntu 22.04) can sign after `agent-sign-git-setup`.
 - `agent-sign-mac off` puts back the `SSH_AUTH_SOCK` from before `on`.
 - The iPhone keeps the old key when it cannot make the new one.
 - The apps and the relay say so when their clocks differ too much.

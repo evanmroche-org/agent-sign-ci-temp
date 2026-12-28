@@ -14,6 +14,27 @@ final class BannerTests: XCTestCase {
 
     // MARK: Texts
 
+    /// The relay can say anything after it has the signature.
+    func testALateBannerDoesNotSayThatNothingWasSigned() throws {
+        let old = Store.testDefaults
+        defer { Store.testDefaults = old }
+        Store.testDefaults = try XCTUnwrap(MemoryDefaults(suiteName: nil))
+        var r = checks.core.request(key: "git", data: Data("x".utf8), publicKey: Data())
+        func banner() -> CardText.Banner { Banners.text(r, asked: r.id, relay: core.relay, context: core.context()) }
+        for state in ["expired", "denied", "failed"] {
+            r.state = state
+            XCTAssertFalse(banner().title.contains("signed, but not confirmed"))
+        }
+        SharedStore().signatureLeft(r, SentSignature(at: Date(), granted: nil), relay: core.relay, accessUntil: nil)
+        for state in ["expired", "denied", "failed"] {
+            r.state = state
+            XCTAssertTrue(banner().title.hasSuffix("signed, but not confirmed"), "\(state): \(banner())")
+            XCTAssertFalse(banner().body.contains("Nothing was signed"))
+        }
+        r.state = "approved"
+        XCTAssertTrue(banner().title.hasSuffix("approved on this iPhone"), "\(banner())")
+    }
+
     /// A lock screen can cut a title after about 30 characters.
     func testTheActStandsInTheFirst30Characters() throws {
         let fp = try SSHPublicKey(blob: core.hostBlob).fingerprint

@@ -847,6 +847,7 @@ public enum CardText {
         case .approved: return Banner("\(k): approved on this iPhone", nothing, quiet: true)
         case .denied: return Banner("\(k): denied on this iPhone", nothing, quiet: true)
         case .expired: return Banner("\(k): expired", "Nobody answered. Nothing was signed.", quiet: true)
+        case .notConfirmed: return Banner("\(k): signed, but not confirmed", "The signature may have been used.", quiet: true)
         default: return Banner("\(k): ended", nothing, quiet: true)
         }
     }

@@ -351,7 +351,11 @@ final class DeskQueueTests: XCTestCase {
         add("soon", to: b, subject: "soon", seconds: 20)
         add("gone", to: b, subject: "gone", seconds: 30)
         d.startPolls()
-        try await wait("the fetches") { ["late", "soon", "gone"].allSatisfy { self.calls(b, "/v1/requests/\(rid($0))").count == 1 } }
+        try await wait("the fetches") {
+            // On a slow Mac the first poll of this relay still runs, and a second one does not start.
+            d.startPolls()
+            return ["late", "soon", "gone"].allSatisfy { self.calls(b, "/v1/requests/\(rid($0))").count == 1 }
+        }
         try await Task.sleep(nanoseconds: 200_000_000)
         FakeRelays.locked { b.requests[rid("gone")]?.state = "expired" }
         hold.signal()
