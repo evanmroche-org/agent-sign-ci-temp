@@ -18,7 +18,9 @@ password. Remove names and addresses that are private from a picture before you 
 - You need an iPhone with Face ID and iOS 17 or later.
 - You need your own relay: a small program on your Linux server or your Mac. You build it from the source.
 - Your iPhone must reach the relay at an https address, for example through Tailscale.
-- Keep the app open while your agent works. With the App Store version, your relay cannot send banners.
+- For banners, you need version 1.1 or later of the app from the App Store, and a relay with `push_gateway` in its config.
+  The [guide of the relay](../relay/README.md#push-through-the-push-service) has the steps.
+- With no banners, keep the app open while your agent works. Version 1.0 from the App Store never gets banners.
 
 No server yet? Tap **Try the demo** in the app. It signs nothing and sends nothing.
 
@@ -37,7 +39,9 @@ No server yet? Tap **Try the demo** in the app. It signs nothing and sends nothi
 
 | You see | Do this |
 |---|---|
-| No banner, or **Banners: Not possible** | This is normal with the App Store version. Keep the app open while your agent works. |
+| **Banners: Not possible** | Update the app to version 1.1 or later, and update the relay. Then set [`push_gateway`](../relay/README.md#push-through-the-push-service) on the relay. Until then, keep the app open while your agent works. |
+| No banner, and banners are on | Open the app once. Then run `sudo agent-sign health` on the server. |
+| A banner says `Open Agent Sign once to keep banners on.` | Open the app once. The permission of the relay ends after 90 days, and the app then sends a new one. |
 | No request | Keep the app open. On the server, do the steps under **Set up a server** in the settings of the app again. Start your agent again after that. |
 | `Cannot reach <relay>` | Turn on Tailscale or the VPN. Run `sudo agent-sign health` on the server. |
 | `Cannot reach <relay>`, and the relay is on your own Wi-Fi | In the Settings app of the iPhone, open Agent Sign and turn on **Local Network**. |

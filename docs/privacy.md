@@ -1,13 +1,17 @@
 # Privacy policy of Agent Sign
 
-This policy covers version 1.0 of the iPhone app Agent Sign. Date: 28 December 2026.
-The push service of later versions has a section of its own:
-[Version 1.1 and later](#version-11-and-later-the-push-service).
+This policy covers versions 1.0 and 1.1 of the iPhone app Agent Sign. Date: 28 December 2026.
+
+- **Version 1.0** has no push service. We run no server for it, and it sends us no data.
+- **Version 1.1** can send banners through a push service that we run. This happens only for a relay for which you said
+  yes. [The push service](#the-push-service-version-11) says what we get then. Without that yes, we get no data.
+
+Everything else on this page is the same for both versions. The app shows its version in **Settings**.
 
 The publisher is Evan Roche. "We" on this page means the publisher. [Contact](#contact) says how to reach us.
 
-**In short.** Agent Sign has no account, no ads, no analytics, and no tracking. We run no server for the app, and
-the app sends us no data. Your requests go between your iPhone and your own relay. We cannot read them.
+**In short.** Agent Sign has no account, no ads, no analytics, and no tracking. Your requests go between your iPhone and
+your own relay. We cannot read them, also with the push service.
 
 The app has no AI in it and sends nothing to an AI service. The agents run on your own server.
 
@@ -33,19 +37,23 @@ A relay is a program that you, or somebody you trust, run on a server. When you 
 - your answers: a signature when you approve, or a denial
 - the version of the app, and the time of its last call
 
-If you turn on banners for a relay, that relay also gets the push address of the app on your iPhone. It then also gets
-a key that seals its notifications, the build of the app, and how you installed it. Version 1.0 offers banners only when
-the relay has an Apple push key for this copy of the app. A person who installs the app from the App Store does not have
-that key.
+If you turn on banners for a relay, that relay also gets a key that seals its notifications, the build of the app, and
+how you installed it. The way of the banners decides what else it gets:
+
+- **The relay has an Apple push key for this copy of the app.** It gets the push address of the app on your iPhone. In the
+  App Store version, only our own relays have that key. Version 1.0 offers only this way.
+- **The relay uses the push service, from version 1.1.** It gets a sealed ticket. It cannot read the push address in it.
+
+From version 1.1, the app warns you before it gives the push address itself to a relay.
 
 The relay keeps the pairing until you remove it. It writes a line about each request to the log of its server. The person
-who runs the server decides how long that log stays. We get no data from a relay.
+who runs the server decides how long that log stays. We get no data from a relay, except through the push service.
 
 ## What Apple gets
 
 - When you allow notifications, iOS gets a push address for the app from Apple.
 - When a relay sends a banner, Apple gets the push address, the time, and a fixed text. The relay encrypts
-  the ID of the request.
+  the ID of the request. In version 1.1, the banner can come to Apple from our push service.
 - The app asks Apple if this copy comes from the App Store or from TestFlight.
 
 Apple can give us crash reports and usage numbers, if you agreed to that in the settings of iOS. TestFlight also gives
@@ -60,13 +68,12 @@ An issue that you write there is public, and it shows the name of your GitHub ac
 to repair the app. The [privacy statement of GitHub](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement)
 covers this data.
 
-## Version 1.1 and later: the push service
+## The push service (version 1.1)
 
-This section does not apply to version 1.0. Version 1.0 has no push service.
+This section does not apply to version 1.0.
 
-From version 1.1, a relay with no Apple push key can send banners through a push service that we run. The app asks you
-for each relay, and nothing goes to the push service before you say yes. Everything else in this policy stays the same,
-but the statements that we run no server and get no data from the app are then no longer true for these banners.
+In version 1.1, a relay with no Apple push key can send banners through a push service that we run. The app asks you
+for each relay, and nothing goes to the push service before you say yes.
 
 **What we get.** Your iPhone seals its push address into a ticket and gives the ticket to the relay. With each banner,
 the relay sends the ticket to our push service. The service then sees:
@@ -88,8 +95,8 @@ memory it keeps counters for about 24 hours, under a scrambled form of the addre
 day. A company that hosts the service can see network addresses and times.
 
 **How you stop it.** Turn off banners on the page of the relay, or remove the relay. The relay then deletes the ticket.
-The push service does not hear of this. A dishonest relay could keep the ticket and still send the fixed text
-"A request is waiting. Open Agent Sign." until the ticket ends, at most 91 days after the app made it.
+The push service does not hear of this. A dishonest relay could keep it, and send banners for at most 91 days. After you
+remove the relay, such a banner says only that no paired relay sent it.
 
 ## Delete your data
 
@@ -104,8 +111,8 @@ You can edit your issues on GitHub. To remove one, ask us.
 
 ## Your rights
 
-You can ask what we have about you. You can also ask us to correct or delete it. The app sends us nothing, so we
-normally have only what you wrote on GitHub. You can also complain to the data protection office of your country.
+You can ask what we have about you. You can also ask us to correct or delete it. Normally we have only what you wrote on
+GitHub. The push service of version 1.1 keeps nothing about you for longer than about 24 hours. You can also complain to the data protection office of your country.
 
 ## Children
 
