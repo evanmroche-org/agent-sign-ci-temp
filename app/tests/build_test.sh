@@ -28,7 +28,7 @@ stub xcode-select <<'S'
 cat "$T/ctl/xcode"
 S
 stub xcodegen <<'S'
-echo "xcodegen $AGENT_SIGN_BUNDLE_ID profiles '${AGENT_SIGN_PROFILE_APP-not set}' '${AGENT_SIGN_PROFILE_SERVICE-not set}' '${AGENT_SIGN_PROFILE_CONTENT-not set}'" >> "$T/log"
+echo "xcodegen $AGENT_SIGN_BUNDLE_ID profiles '${AGENT_SIGN_PROFILE_APP-not set}' '${AGENT_SIGN_PROFILE_SERVICE-not set}' '${AGENT_SIGN_PROFILE_CONTENT-not set}' links '${AGENT_SIGN_PRIVACY_URL-not set}' '${AGENT_SIGN_SUPPORT_URL-not set}'" >> "$T/log"
 S
 stub security <<'S'
 cat "$T/ctl/identity"
@@ -54,6 +54,7 @@ fi
 while [ $# -gt 0 ]; do
   case $1 in
     archive|-exportArchive) step=$1 ;;
+    AGENT_SIGN_APNS_RIGHT=*) right=${1#*=} ;;
     -derivedDataPath) dd=$2 ;; -configuration) conf=$2 ;;
     -archivePath) archive=$2 ;; -exportPath) out=$2 ;; -exportOptionsPlist) options=$2 ;;
     MARKETING_VERSION=*) version=${1#*=} ;; CURRENT_PROJECT_VERSION=*) build=${1#*=} ;;
@@ -64,11 +65,23 @@ done
 . "$T/stand-ins.sh"
 if [ "${step:-}" = archive ]; then
   fake_app "$archive/Products/Applications/AgentSign.app" "$version" "$build" "$commit" "$release" "$built"
+  # Automatic signing: a development signature.
+  [ -z "${right:-}" ] || set_key "$archive/Products/Applications/AgentSign.app/entitlements" aps-environment "\"$right\""
   touch "$T/started"; sleep "$(cat "$T/ctl/slow" 2>/dev/null || echo 0)"
   exit 0
 elif [ "${step:-}" = -exportArchive ]; then
   cp "$options" "$T/export.plist"
   mkdir -p "$out"
+  if grep -q '<string>upload</string>' "$options"; then
+    cp -R "$archive" "$T/sent.xcarchive"
+    cat "$T/ctl/xcode-upload"
+    exit "$(cat "$T/ctl/xcode-upload-exit")"
+  fi
+  # The export signs a copy again. Automatic signing takes the push right from the App Store profile.
+  cp -R "$archive" "$out/copy"; archive=$out/copy
+  if grep -q '<string>automatic</string>' "$options" && [ ! -e "$T/ctl/keeps-development" ]; then
+    set_key "$archive/Products/Applications/AgentSign.app/entitlements" aps-environment '"production"'
+  fi
   [ ! -e "$T/ctl/bad-export" ] || touch "$archive/Products/Applications/AgentSign.app/bad"
   pack "$archive/Products/Applications/AgentSign.app" "$out/AgentSign.ipa"
   exit 0
@@ -113,7 +126,7 @@ good() {
   devices disconnected enabled
   : > "$T/ctl/install"
   printf 'Xcode 26.1\nBuild version 17B55\n' > "$T/ctl/xcode-version"
-  rm -f "$T/ctl/build-fails" "$T/ctl/bad-export" "$T/ctl/slow"
+  rm -f "$T/ctl/keeps-development" "$T/ctl/build-fails" "$T/ctl/bad-export" "$T/ctl/slow"
 }
 # devices <tunnel state> <Developer Mode>
 devices() {
@@ -195,7 +208,22 @@ good
 want 0 "" "install" install
 logged "builds for the iPhone" "platform=iOS,id=$phone"
 rm "$env"; want 0 "iphonesimulator/AgentSign.app" "sim with no settings" sim
-logged "with empty settings for XcodeGen" "profiles '' '' ''"
+logged "with empty settings for XcodeGen" "profiles '' '' '' links 'https://example.com/privacy' 'https://example.com/support'"
+good
+AGENT_SIGN_PRIVACY_URL=https://example.net want 0 "" "a build with no pages" build
+logged "with empty pages, not the ones of the environment" "links '' ''"
+# shellcheck disable=SC2016
+for v in http://example.com example.com 'https://' 'https://example.com/a b' 'https://example.com/$(HOME)' 'https://example.com/${HOME}' 'HTTPS://example.com'; do
+  good; echo "AGENT_SIGN_SUPPORT_URL=$v" >> "$env"
+  want 12 "is not an https address" "the page $v" build
+done
+good
+# The Info.plist keeps production when the push right in the signature does not.
+# shellcheck disable=SC2016
+for line in 'AgentSignAPNSEnv: $(AGENT_SIGN_APNS_ENV)' 'aps-environment: $(AGENT_SIGN_APNS_RIGHT)' 'AGENT_SIGN_APNS_RIGHT: $(AGENT_SIGN_APNS_ENV)' \
+  'AgentSignPrivacyURL: ${AGENT_SIGN_PRIVACY_URL}' 'AgentSignSupportURL: ${AGENT_SIGN_SUPPORT_URL}'; do
+  if grep -qF "  $line" "$here/project.yml"; then ok "project.yml: $line"; else bad "project.yml: $line"; fi
+done
 
 # --- For the App Store.
 no_files_left() { is "no temporary files stay after $1" "$(ls -A "$TMPDIR")" ""; }
@@ -204,6 +232,7 @@ store() {
   local name dir="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles" old="$HOME/Library/MobileDevice/Provisioning Profiles"
   good
   printf 'AGENT_SIGN_PROFILE_APP=Store\nAGENT_SIGN_PROFILE_SERVICE="0000.service"\nAGENT_SIGN_PROFILE_CONTENT=Store.content\nAGENT_SIGN_APPLE_ID=1234567890\n' >> "$env"
+  printf 'AGENT_SIGN_PRIVACY_URL=https://example.com/privacy\nAGENT_SIGN_SUPPORT_URL="https://example.com/help?a=b#c"\n' >> "$env"
   # The hash is the one of the certificate in the profiles of fake_app.
   printf '  1) %s "Apple Distribution: A Name (ABCDE12345)"\n' "$(printf certificate | shasum | cut -c1-40 | tr a-f A-F)" >> "$T/ctl/identity"
   mkdir -p "$dir" "$old"
@@ -220,6 +249,8 @@ logged "with the configuration Store" "archive|-project|AgentSign.xcodeproj|-sch
 logged "at low priority" "nice -n 10"
 logged "with every version" "MARKETING_VERSION=1.4.0|CURRENT_PROJECT_VERSION=1234.0|AGENT_SIGN_RELEASE=1.4.0|AGENT_SIGN_COMMIT=$commit|AGENT_SIGN_BUILT="
 logged "with the profiles for XcodeGen" "profiles 'Store' '0000.service' 'Store.content'"
+logged "the pages for XcodeGen" "links 'https://example.com/privacy' 'https://example.com/help?a=b#c'"
+is "manual signing overrides nothing" "$(grep -c -e CODE_SIGN_STYLE -e APNS_RIGHT "$T/log" || true)" 0
 is "it does not change the developer account" "$(grep -c allowProvisioningUpdates "$T/log" || true)" 0
 is "it calls no altool" "$(grep -c xcrun "$T/log" || true)" 0
 is "only the package and build.json are in the folder" "$(cd "$dist" && echo .[!.]* *)" ".[!.]* AgentSign.ipa build.json"
@@ -235,6 +266,32 @@ print(json.dumps(plistlib.load(open(sys.argv[1], "rb")), sort_keys=True))' "$T/e
 no_files_left "an archive"
 want 0 '"build": "1234.0"' "check a package" check "$dist/AgentSign.ipa"
 want 22 "the check failed: " "check a bad app" check "$T/other.app" --unsigned
+
+for v in AGENT_SIGN_PRIVACY_URL AGENT_SIGN_SUPPORT_URL; do
+  store; sed -i.bak "/$v/d" "$env"
+  want 12 "does not set $v" "archive with no $v" archive "$dist"
+done
+
+# Automatic signing: no distribution identity, and no profile on this Mac.
+cloud() { store; sed -i.bak /PROFILE_/d "$env"; echo "     0 valid identities found" > "$T/ctl/identity"; rm "$profile"; }
+auto="$T/my auto"
+cloud
+want 0 "built: $auto/AgentSign.ipa" "archive with automatic signing" archive "$auto"
+logged "the archive has a development signature" "|-allowProvisioningUpdates|CODE_SIGN_STYLE=Automatic|CODE_SIGN_IDENTITY=Apple Development|PROVISIONING_PROFILE_SPECIFIER=|AGENT_SIGN_APNS_RIGHT=development|"
+is "the archive and the export can make profiles" "$(grep -c -e '^archive|.*|-allowProvisioningUpdates|' -e '^-exportArchive|.*|-allowProvisioningUpdates|' "$T/log")" 2
+is "the options of automatic signing" "$(python3 -c 'import json, plistlib, sys
+print(json.dumps(plistlib.load(open(sys.argv[1], "rb")), sort_keys=True))' "$T/export.plist")" \
+  '{"destination": "export", "manageAppVersionAndBuildNumber": false, "method": "app-store-connect", "signingStyle": "automatic", "teamID": "ABCDE12345", "testFlightInternalTestingOnly": false, "uploadSymbols": true}'
+is "the archive stays" "$(cd "$auto" && echo *)" "AgentSign.ipa AgentSign.xcarchive build.json"
+no_files_left "automatic signing"
+want 0 "" "automatic signing again, in the same folder" archive "$auto"
+is "with one archive" "$(cd "$auto" && echo * AgentSign.xcarchive/*)" "AgentSign.ipa AgentSign.xcarchive build.json AgentSign.xcarchive/Products"
+touch "$T/ctl/keeps-development"
+want 22 "push environment development, not production" "an export that keeps development push" archive "$T/no-push"
+is "it gives no package" "$(ls "$T/no-push" 2>/dev/null || true)" ""
+cloud; echo "AGENT_SIGN_PROFILE_CONTENT=Store.content" >> "$env"
+want 16 "does not set AGENT_SIGN_PROFILE_APP AGENT_SIGN_PROFILE_SERVICE. Set all three" "one profile of three" archive "$dist"
+store
 
 want 2 "needs a path" "archive with no folder" archive
 want 2 "takes one path" "archive with an argument for xcodebuild" archive "$dist" -allowProvisioningUpdates
@@ -413,10 +470,17 @@ want 41 "Apple refused the key: Failed to load AuthKey file .../AuthKey_....p8 f
 if grep -E "SECRETKEYTEXT|my keys|$issuer" "$T/out"; then bad "secrets in the output"; else ok "no secrets in the output"; fi
 no_files_left "a refused upload"
 
-# A person at a terminal. typed <exit code> <text of the output> <name> <answer>
+# A person at a terminal. typed <exit code> <text of the output> <name> <answer> [command] [path]
 apple_says "$uploaded"
 typed() {
   local got=0
+  at_terminal "$4" "${5:-upload}" "${6:-$ipa}" || got=$?
+  if [ "$got" = "$1" ] && grep -qF -- "$2" "$T/out" && grep -qF "This sends the app to Apple" "$T/out" && grep -qF "1.4.0 (1234.0), commit $commit" "$T/out"; then ok "$3"; else bad "$3: exit $got"; fi
+}
+# at_terminal <answer> <arguments...>: build.sh at a terminal, with the answer to its question.
+at_terminal() {
+  local answer=$1
+  shift
   : > "$T/log"
   AGENT_SIGN_UPLOAD_SHA256="" python3 -c 'import os, pty, sys
 pid, fd = pty.fork()
@@ -435,11 +499,51 @@ while True:
         os.write(fd, sys.argv[1].encode() + b"\n")
         answered = True
 sys.stdout.write(seen.decode())
-sys.exit(os.WEXITSTATUS(os.waitpid(pid, 0)[1]))' "$4" "$T/tree/app/build.sh" upload "$ipa" > "$T/out" 2>&1 || got=$?
-  if [ "$got" = "$1" ] && grep -qF -- "$2" "$T/out" && grep -qF "This sends the app to Apple" "$T/out" && grep -qF "1.4.0 (1234.0), commit $commit" "$T/out"; then ok "$3"; else bad "$3: exit $got"; fi
+sys.exit(os.WEXITSTATUS(os.waitpid(pid, 0)[1]))' "$answer" "$T/tree/app/build.sh" "$@" > "$T/out" 2>&1
 }
 typed 0 '{"delivery_id"' "a person types the build number" 1234.0
 typed 40 "Nothing was sent" "a person types something else" yes; not_sent "something else"
+
+# The upload with the account in Xcode, and no key. xcodebuild is a stand-in.
+cloud
+unset AGENT_SIGN_ASC_KEY_ID AGENT_SIGN_ASC_ISSUER API_PRIVATE_KEYS_DIR
+xcode_says() { echo "$2" > "$T/ctl/xcode-upload"; echo "$1" > "$T/ctl/xcode-upload-exit"; rm -rf "$T/sent.xcarchive"; }
+nothing_left() { is "$1: Xcode sent nothing" "$(grep -c exportArchive "$T/log" || true)" 0; }
+xcode_says 0 "Progress 100%: Upload succeeded."
+typed 0 "uploaded: Agent Sign 1.4.0 (1234.0)" "upload-xcode" 1234.0 upload-xcode "$auto"
+logged "with the account in Xcode" "-allowProvisioningUpdates|"
+is "it sends the kept archive" "$(diff -r "$auto/AgentSign.xcarchive" "$T/sent.xcarchive" && echo same)" same
+is "the options of the upload" "$(python3 -c 'import json, plistlib, sys
+print(json.dumps(plistlib.load(open(sys.argv[1], "rb")), sort_keys=True))' "$T/export.plist")" \
+  '{"destination": "upload", "manageAppVersionAndBuildNumber": false, "method": "app-store-connect", "signingStyle": "automatic", "teamID": "ABCDE12345", "testFlightInternalTestingOnly": false, "uploadSymbols": true}'
+no_files_left "upload-xcode"
+typed 40 "Nothing was sent" "upload-xcode with another answer" yes upload-xcode "$auto"; nothing_left "another answer"
+AGENT_SIGN_UPLOAD_SHA256=$hash want 40 "at a terminal" "upload-xcode with a hash and no terminal" upload-xcode "$auto"; nothing_left "no terminal"
+CI=true want 40 "no upload in CI" "upload-xcode in CI" upload-xcode "$auto"
+xcode_says 70 "error: exportArchive No Accounts"
+typed 46 "Xcode did not finish the upload" "46: Xcode stops" 1234.0 upload-xcode "$auto"
+xcode_says 0 "** EXPORT SUCCEEDED **"
+typed 46 "did not say that the upload succeeded" "46: Xcode does not name the upload" 1234.0 upload-xcode "$auto"
+xcode_says 0 "Upload succeeded."
+# refuses <text> <name> <folder>: a stop with exit 22, before the question.
+refuses() {
+  local got=0
+  at_terminal "" upload-xcode "$3" || got=$?
+  if [ "$got" = 22 ] && grep -qF -- "$1" "$T/out" && ! grep -qF "to go on" "$T/out"; then ok "$2"; else bad "$2: exit $got"; fi
+  nothing_left "$2"
+}
+refuses "has no AgentSign.xcarchive" "a package with manual signing" "$dist"
+again() { rm -rf "$T/again"; cp -R "$auto" "$T/again"; }
+again; echo x >> "$T/again/AgentSign.xcarchive/Products/Applications/AgentSign.app/AgentSign"
+refuses "not from one build" "a changed archive" "$T/again"
+again; echo x >> "$T/again/AgentSign.ipa"
+refuses "not from one build" "a changed package beside the archive" "$T/again"
+again; sed -i.bak 's/"archive_sha256"/"other"/' "$T/again/build.json"
+refuses "not from one build" "a build.json of manual signing" "$T/again"
+again; rm "$T/again/build.json"
+refuses "cannot read the files" "no build.json" "$T/again"
+sed -i.bak s/ABCDE12345/ZZZZZ12345/ "$env"
+refuses "the check failed: " "a package that fails its check" "$auto"
 
 # A stop in the middle.
 store; echo 5 > "$T/ctl/slow"

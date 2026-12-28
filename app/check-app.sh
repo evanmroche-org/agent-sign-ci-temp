@@ -171,6 +171,7 @@ def check_signature(path, name, bid, info):
         bad(name + " has no good signature: " + " ".join(text.split()))
     text = run("codesign", "-dvv", path)[2]
     first = re.search(r"^Authority=(.*)$", text, re.M)
+    # A certificate that Apple keeps in the cloud has this name too. Only DistributionSummary.plist says "Cloud Managed".
     if not first or not first.group(1).startswith("Apple Distribution"):
         bad("%s is signed by %s, not by Apple Distribution" % (name, first.group(1) if first else "nobody"))
     if not re.search("^TeamIdentifier=%s$" % re.escape(team), text, re.M):
