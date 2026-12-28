@@ -108,6 +108,8 @@ github() {
 }
 # The repo is its own remote, so a fetch gets its branch main.
 repo() { rm -rf "$T/repo"; git init -q "$T/repo"; cd "$T/repo"; git remote add origin "$T/repo"; github; signers owner; as owner one; }
+# pin: HEAD is the first release from here on. Without it, the script takes the real first release of this project.
+pin() { AGENT_SIGN_FIRST_RELEASE=$(git rev-parse HEAD); export AGENT_SIGN_FIRST_RELEASE; }
 # verify [commit]: as the workflow does it, after a push of HEAD to main.
 verify() {
   local c=${1:-$(git rev-parse HEAD)}
@@ -125,6 +127,8 @@ want 0 "release=false" "an unsigned commit that is no release is fine" verify
 as owner "Agent Sign release: "
 want 0 "release=false" "a release subject with no text is no release" verify
 as owner "Agent Sign release: 1.4.0"
+want 1 "the first release d22e8f3849b0a7a07526c30f67cab1f99bac56b4 is not" "a release without the real first release below it fails" verify
+pin
 want 0 "This is the first release" "the first release has a notice" verify
 want 0 $'release=true\nversion=1.4.0\ncommit='"$(git rev-parse HEAD)" "a signed release gives the version and the commit" verify
 as owner "between"
@@ -238,6 +242,7 @@ git commit -q -m "restore"
 git checkout -q main
 as owner "Agent Sign release: 1.0"
 first=$(git rev-parse HEAD)
+pin
 git checkout -q pr
 git merge -q -m "merge main" main
 git checkout -q main
@@ -262,21 +267,50 @@ as owner "restore"
 git merge -q --no-ff -m "merge main" main
 git checkout -q -B main forward
 as owner "Agent Sign release: 1.2"
-released v1.1 "$(git rev-parse HEAD^^2)"
-want 1 "older than the published release v1.1" "main on a branch of another person is an error" verify
+want 1 "the first release $first is not" "main on a branch of another person is an error" verify
+# The same with a branch of the owner from before the first release. The new key never was in that release.
 repo
+git checkout -q -b work
+signers owner second
+as owner "add a key"
+git checkout -q main
 as owner "Agent Sign release: 1.0"
 first=$(git rev-parse HEAD)
+pin
+git checkout -q work
+git merge -q --no-ff -m "merge main" main
+as second "Agent Sign release: 1.0.1"
+git checkout -q main
+git merge -q --ff-only work
+want 1 "the first release $first is not" "main on a branch of the owner is no way around the first release" verify
+# A later release off the line: GitHub knows it.
+git reset -q --hard "$first"
+git checkout -q -B work
+as owner "work"
+git checkout -q main
+as owner "Agent Sign release: 1.1"
+released v1.1 "$(git rev-parse HEAD)"
+git checkout -q work
+git merge -q --no-ff -m "merge main" main
+as owner "Agent Sign release: 1.2"
+git checkout -q main
+git merge -q --ff-only work
+want 1 "older than the published release v1.1" "a published release off the line of first parents is an error" verify
+repo
+as owner "Agent Sign release: 0.9"
+as owner "Agent Sign release: 1.0"
+first=$(git rev-parse HEAD)
+pin
+want 1 "the first release $first is not" "a release before the first one fails" verify "$(git rev-parse HEAD~1)"
 signers owner stranger
 git commit -q -m "a new key with no signature"
 as stranger "Agent Sign release: 1.1"
-released v0.9 "$(git rev-parse "$first~1")"
-want 1 "no trusted release before it" "no base next to a published release is an error, not a first release" verify "$first"
 released v1.1 "$(git rev-parse HEAD)"
 want 0 "This is the first release" "the first release can be published after a newer one" verify "$first"
 
 repo
 as owner "Agent Sign release: 1.4.0"
+pin
 as owner "between"
 as owner "Agent Sign release: 1.5.0 clearer cards"
 good=$(git rev-parse HEAD)
@@ -322,6 +356,7 @@ last
 old
 NOTES
 git add . && as owner "Agent Sign release: 1.4.0"
+pin
 verify >/dev/null
 want 0 "" "the notes hold the text of this version only" cmp - "$T/notes" <<NOTES
 **First.** See [the guide](https://github.com/owner/repo/blob/$(git rev-parse HEAD)/docs/operations.md#update) and [a page](https://example.com/x).
@@ -502,6 +537,8 @@ for change in '.github.event.workflow_run.event = "pull_request"' '.github.event
   '.github.event.workflow_run.conclusion = "failure"' '.github.event_name = "workflow_dispatch" | .github.ref = "refs/heads/other"'; do
   want 1 "" "release.yml does not start with $change" starts "$change"
 done
+# Only a test names another first release.
+want 1 "" "no workflow names a first release" grep -r AGENT_SIGN_FIRST_RELEASE "$here/../workflows"
 # The attestation counts only from this workflow.
 want 0 "" "the guide names the workflow of the attestation" \
   grep -qF -- '--signer-workflow evanmroche/agent-sign/.github/workflows/release.yml' "$here/../../docs/operations.md"

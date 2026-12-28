@@ -4,7 +4,8 @@
 #   .github/scripts/allowed-signers.sh          the checks above
 #   .github/scripts/allowed-signers.sh --tip    HEAD itself must have such a signature too, because
 #                                               the updaters refuse a newest commit without one. When
-#                                               HEAD is a release, its subject must have a version
+#                                               HEAD is a release, its subject must have a version. And
+#                                               origin/main must be on the line of first parents of HEAD
 #   .github/scripts/allowed-signers.sh --since-release
 #                                               no checks: shows what the next release installs. Run it
 #                                               before you make the release commit, and take the script from
@@ -111,6 +112,19 @@ good=$(log HEAD | sed -n 's/^G //p')
 [ -n "$good" ] || { echo "no commit in the history has a signature by a key in allowed_signers" >&2; exit 1; }
 echo "newest commit signed by a key in allowed_signers: ${good%%$'\n'*}"
 if [ "${1:-}" = --tip ]; then
+  # release-verify.sh and --since-release look for earlier releases only on the line of first parents. When
+  # main moves to a branch that merged main, its releases leave that line. A commit that main has is fine.
+  main=$(git rev-parse --verify -q refs/remotes/origin/main || true)
+  line=$(git rev-list --first-parent HEAD)
+  if [ -n "$main" ] && ! grep -qxF "$main" <<<"$line" && ! git merge-base --is-ancestor HEAD "$main"; then
+    branch=$(git symbolic-ref -q --short HEAD || true)
+    case "$branch" in ''|main) branch=$(git rev-parse HEAD) ;; esac
+    echo "origin/main is not on the line of first parents of HEAD, so the release checks would miss earlier releases." >&2
+    echo "Merge your work into main, not main into your work:" >&2
+    echo "  git switch --detach origin/main && git merge --no-ff -S $branch" >&2
+    echo "When HEAD is a release commit, leave it out, and make it again on top of that merge." >&2
+    exit 1
+  fi
   tip=$(log -1 HEAD)
   [ "${tip%% *}" = G ] || { echo "the newest commit has no signature by a key in allowed_signers: ${tip#* }" >&2; exit 1; }
   # Without a version, every part reports "dev", and app/build.sh archive stops.

@@ -6,10 +6,11 @@
 #   a release that is published        exit 0, release=false
 #   a release with a problem           exit 1
 # The rules are those of agent-sign-update: is_release, verify, and check_revoked. The keys come from the
-# trusted release before this one, so a commit does not vouch for its own new key. The first release has only
-# its own keys. The version must also be higher than the last one, and the key must still be on main.
+# trusted release before this one, so a commit does not vouch for its own new key. Only the first release of
+# this project has no release before it, and this script names it. The version must also be higher than the last one, and the key must still be on main.
 # Only the line of first parents can have a release before this one. Another person can put a commit with a
 # release subject and a key of their own into a branch, and the merge brings it to main.
+# So main must keep its releases on that line: "allowed-signers.sh --tip" checks this before a push.
 # Run it in a full clone. It needs gh with a token that reads the repo, and jq.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -17,6 +18,8 @@ here=$(cd "$(dirname "$0")" && pwd)
 . "$here/release-lib.sh"
 commit=$1 notes=$2 repo=$GITHUB_REPOSITORY
 marker="Agent Sign release: "
+# Release 1.0.0. Only release_test.sh names another one.
+first=${AGENT_SIGN_FIRST_RELEASE:-d22e8f3849b0a7a07526c30f67cab1f99bac56b4}
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 
@@ -85,8 +88,11 @@ ci_passed || die "the job check of ci did not pass for the push of $commit to ma
 
 # First the release alone. So when git cannot check signatures at all, the script stops here.
 trusted "$commit" "" || die "refuse the release $commit: $why"
-base="" last="" why=""
-g rev-list --first-parent --reverse --fixed-strings --grep="$marker" "$commit" >"$T/releases"
+g rev-list --first-parent "$commit" >"$T/line"
+grep -qxF "$first" "$T/line" || die "the first release $first is not on the line of first parents of $commit"
+base="" last=""
+# The releases of the line from the first one on.
+g rev-list --first-parent --reverse --fixed-strings --grep="$marker" "$commit" | sed -n "/^$first\$/,\$p" >"$T/releases"
 while read -r c; do
   [ "$c" != "$commit" ] || continue
   is_release "$c" || continue
@@ -98,12 +104,12 @@ while read -r c; do
   v=$(version_of "$c")
   if is_version "$v"; then last=$v; fi
 done <"$T/releases"
+[ -n "$base" ] || [ "$commit" = "$first" ] || die "the first release $first has no good signature"
 # The releases on GitHub say if this script missed one. A release that came later does not matter.
 "$here/release-publish.sh" published >"$T/published" || { cat "$T/published"; exit 1; }
 while read -r v c; do
   g merge-base --is-ancestor "$c" refs/remotes/origin/main 2>/dev/null || die "the published release v$v is on $c, which is not on main"
-  if g merge-base --is-ancestor "$commit" "$c"; then continue; fi
-  [ -n "$base" ] || die "$commit has no trusted release before it, but v$v is published"
+  if [ "$commit" = "$first" ] || g merge-base --is-ancestor "$commit" "$c"; then continue; fi
   g merge-base --is-ancestor "$c" "$base" || die "the last trusted release $base is older than the published release v$v"
 done <"$T/published"
 trusted "$commit" "$base" || die "refuse the release $commit: $why"

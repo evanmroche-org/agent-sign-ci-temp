@@ -107,11 +107,12 @@ git push origin HEAD:refs/heads/land-pr-<number>
 Wait until the job `check` is green. Then push `main`:
 
 ```sh
-git push origin main
+git fetch origin
+.github/scripts/allowed-signers.sh --tip && git push origin main
 ```
 
-Never fast-forward `main` to a branch of another person, because the release checks look for earlier releases only
-on the line of first parents.
+Never fast-forward `main` to a branch that merged `main`, also not to your own. The release checks look for earlier
+releases only on the line of first parents. `--tip` refuses such a branch and says what to do.
 
 This is not a release, so nothing installs it now. The next release installs it on every part, as root on
 each relay. So read the whole change before you merge it.
@@ -145,21 +146,23 @@ what the updaters check.
    Read each change that you do not know, and each change of `allowed_signers`. The updaters check only the
    newest commit, so your signature on it stands for every commit below it.
 5. Make the signed release commit on top. It can be empty. Read the subject on the approval card
-   before you approve. The second command checks the signature and the version:
+   before you approve. `--tip` checks the signature, the version, and that `origin/main` is on the line of first
+   parents:
 
    ```sh
+   git fetch origin
    git commit --allow-empty -S -m "Agent Sign release: 1.4.0"
    .github/scripts/allowed-signers.sh --tip
    git push origin HEAD:refs/heads/release-next
    ```
 
 6. Wait until `check` is green for that commit too.
-7. Move `main` forward to the same commit. This push fails when it is not a fast-forward. Then look
-   at `main`, do not force the push:
+7. Move `main` forward to the same commit. `--tip` looks at the new `origin/main` first. The push fails when it is
+   not a fast-forward. Then look at `main`, do not force the push:
 
    ```sh
    git fetch origin
-   git merge-base --is-ancestor origin/main HEAD && git push origin HEAD:main
+   .github/scripts/allowed-signers.sh --tip && git push origin HEAD:main
    ```
 
 8. On one relay, run `sudo agent-sign-update now`, then `sudo agent-sign health`. When it is good, run

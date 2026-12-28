@@ -80,6 +80,23 @@ for subject in "clearer cards" "v1.4.0" "1.4.0-rc1"; do
   signed "Agent Sign release: $subject"
   want 1 "the release has no version" "allowed-signers.sh --tip refuses the release '$subject'" "$here/allowed-signers.sh" --tip
 done
+# main must stay on the line of first parents, or release-verify.sh misses its releases.
+signed one
+git update-ref refs/remotes/origin/main HEAD
+want 0 "" "allowed-signers.sh --tip accepts main itself" "$here/allowed-signers.sh" --tip
+git checkout -q -b work HEAD~1
+signed "on a branch"
+want 1 "git merge --no-ff -S work" "allowed-signers.sh --tip refuses a branch without main, and says what to do" "$here/allowed-signers.sh" --tip
+git -c gpg.format=ssh -c user.signingkey="$T/key" merge -q --no-ff -S -m "merge main" main
+want 1 "line of first parents" "allowed-signers.sh --tip refuses a branch that merged main" "$here/allowed-signers.sh" --tip
+git checkout -q main
+git -c gpg.format=ssh -c user.signingkey="$T/key" merge -q --no-ff -S -m "land" work
+want 0 "" "allowed-signers.sh --tip accepts main with a merge on top" "$here/allowed-signers.sh" --tip
+git update-ref refs/remotes/origin/main HEAD
+git checkout -q --detach HEAD~1
+want 0 "" "allowed-signers.sh --tip accepts a commit that main has already" "$here/allowed-signers.sh" --tip
+git checkout -q main
+git update-ref -d refs/remotes/origin/main
 signed one
 git commit -q --allow-empty -m two
 want 0 " one" "allowed-signers.sh accepts a signed commit in the history" "$here/allowed-signers.sh"
