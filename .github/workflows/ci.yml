@@ -358,15 +358,15 @@ jobs:
       fail-fast: false
       matrix:
         screens:
-          # Each part needs about 3 minutes before its first screen. The first three are long and get a Mac at once. The
-          # last two are short, because they wait for the Macs of "macos" and "apps".
-          - "card.,fit.,banner.,selftest.,icons."
-          - "detail.,phase.,refused."
+          # Each part needs about 6 minutes besides its tests. The first three have about 530 s of tests and get a Mac at
+          # once. The last two have 360 s, because they wait for the Macs of "macos" and "apps".
           # "rest": also the tests that choose their screens themselves: the room of the cards, and the notifications.
           # "motion." has recordings and no still screens, so it cannot be a part of its own.
-          - "rest,motion.,install."
-          - "home.,sheet."
-          - "pair.,setup.,demo.,stress."
+          - "rest,motion.,icons."
+          - "card.,demo.,install.,selftest."
+          - "phase.,banner.,refused.,setup.,pair."
+          - "home.,sheet.,fit."
+          - "detail.,stress."
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     steps:
@@ -396,7 +396,7 @@ jobs:
           export GALLERY_ONLY=${SCREENS#rest,}
           tests=() # every test, so a new test class runs in "rest"
           [ "$GALLERY_ONLY" != "$SCREENS" ] || tests=(-only-testing:AgentSignUITests/GalleryUITests/testEverySample)
-          # build.sh starts the app once first. It names each failed check on stderr, which "tail" does not cut.
+          # build.sh names each failed check on stderr, which "tail" does not cut.
           app/build.sh ui-test "$RUNNER_TEMP/products" ${tests[@]+"${tests[@]}"} | tail -n 200
       - name: Keep the pictures of a failed run
         if: ${{ failure() }}
