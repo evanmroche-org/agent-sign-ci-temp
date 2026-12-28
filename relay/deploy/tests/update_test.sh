@@ -976,12 +976,18 @@ test_manual_install_after_an_interruption() {
   [ ! -e "$R/etc/agent-sign/update/installing" ] || fail "the marker stays"
 }
 
+# Each test has a folder of its own, so some run at the same time. One that passes leaves a file in $top/passed.
+run() { (setup "$test_name"; "$test_name"); echo "ok: $test_name"; touch "$top/passed/$test_name"; }
+mkdir "$top/passed"
 n=0
 for test_name in $(declare -F | awk '{print $3}' | grep '^test_'); do
   [ $# = 0 ] || [ "$1" = "$test_name" ] || continue
-  (setup "$test_name"; "$test_name")
-  echo "ok: $test_name"
+  [ "$(jobs -rp | wc -l)" -lt "$(nproc)" ] || wait -n || true
+  run &
   n=$((n + 1))
 done
+wait
 [ $n -gt 0 ] || { echo "no test $1" >&2; exit 1; }
+passed=$(find "$top/passed" -type f | wc -l)
+[ "$passed" = $n ] || { echo "FAIL: $((n - passed)) of $n tests" >&2; exit 1; }
 echo "PASS: $n tests"
