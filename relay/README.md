@@ -127,9 +127,11 @@ the new relay does not answer, it puts the old files back.
 ### The git setup
 
 `agent-sign-git-setup` sets `gpg.format`, `gpg.ssh.program`, and `user.signingkey` in the user's global
-git config. git still signs only when you ask it to (`git commit -S`). When the relay lists both
-`yubikey-yk-git` and `iphone-agent-sign-git`, it also sets `agent-sign.prefer` to `yk-git,git`. Then every
-device gets the request, and the first approval wins.
+git config. git still signs only when you ask it to (`git commit -S`). One
+paired device is enough. It takes the key of the iPhone (`iphone-agent-sign-git` in `ssh-add -L`), then of the
+Mac (`mac-se-mac-git`), then of the YubiKey (`yubikey-yk-git`). When the relay lists more than one of them, it
+also sets `agent-sign.prefer`, for example to `yk-git,mac-git,git`. Then every device gets the request, and the
+first approval wins. So GitHub needs each of these keys as a signing key.
 
 The setup needs git 2.34 or later. `user.signingkey` names a file with the public key,
 `~/.local/state/agent-sign/git-setup.pub`. An older setup has the key itself there, and git 2.34 cannot sign
@@ -138,7 +140,7 @@ with that. Run the setup again to correct it. With `--env`, make the file with t
 - `--undo` puts back the settings from before the setup. They are in
   `~/.local/state/agent-sign/git-setup.saved`.
 - `--env` prints shell lines that set the same for one process tree only.
-- You can run the setup again, for example after a key change.
+- Run the setup again after a key change, and after you pair or unpair a device.
 
 ## Push
 
@@ -155,6 +157,9 @@ Without push the relay works, but a request waits in the app until you open it.
    sudo install -o root -g root -m 0600 AuthKey_ABC123DEFG.p8 /etc/agent-sign/apns.p8
    sudo ./install.sh build-vm https://signer.example.com 10.0.0.2 agent
    ```
+
+   With automatic updates on, an old folder puts its older release back. Then run
+   `sudo agent-sign-update now`.
 
 3. Add the `apns` block to `/etc/agent-sign/config.json`, with your own values. The topic is the app's
    bundle ID:
@@ -318,15 +323,15 @@ tailscale serve --bg --https=8443 http://127.0.0.1:7443
 The relay URL is then `https://<mac>.<tailnet>.ts.net:8443`. Do not serve it under a path on port
 443. The devices sign the full path, so a path prefix breaks the relay's check of each call.
 
-Install it with no sudo. You need Go 1.26.12 or later on the Mac (`brew install go`):
+Install it with no sudo, from the root of the source. You need Go 1.26.12 or later on the Mac (`brew install go`):
 
 ```sh
-deploy/macos/install.sh --dry-run https://my-mac.example-tailnet.ts.net:8443    # prints the steps
-deploy/macos/install.sh https://my-mac.example-tailnet.ts.net:8443
+relay/deploy/macos/install.sh --dry-run https://my-mac.example-tailnet.ts.net:8443    # prints the steps
+relay/deploy/macos/install.sh https://my-mac.example-tailnet.ts.net:8443
 ```
 
 - `AGENT_SIGN_NAME` sets the relay's name (default `mac`), and `AGENT_SIGN_PORT` its port.
-- `--from DIR` installs a folder that `GOOS=darwin deploy/build.sh DIR` made. The script checks its
+- `--from DIR` installs a folder that `GOOS=darwin relay/deploy/build.sh DIR` made. The script checks its
   `SHA256SUMS`.
 - `--update --from DIR` replaces the installed relay, and asks nothing. The desk uses it. The exit codes
   are in the head of the script.

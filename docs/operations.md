@@ -60,12 +60,14 @@ Do the parts in this order. Steps 1 to 7 bring you to the first approved request
    ```sh
    git clone https://github.com/evanmroche/agent-sign.git
    cd agent-sign
-   relay/deploy/build.sh
+   relay/deploy/build.sh                                    # on an ARM server: GOARCH=arm64 relay/deploy/build.sh
    sudo tailscale serve --bg --https=443 http://127.0.0.1:7443
    cd relay/dist/agent-sign-*
    sudo ./install.sh build-vm https://signer.example.com 127.0.0.1 agent
    sudo agent-sign health                                   # prints ok
    ```
+
+   Keep only one build in `relay/dist`. Else the `cd` line fails. Delete the older folder first.
 
    The four values are the name of the relay, its https address, the IP address of the proxy, and the user of
    the agent. To build on another computer, or to use Caddy, see
@@ -379,6 +381,8 @@ copy on the machine. Make a new backup after you pair or unpair a device, and af
 
 3. Point the relay's https name at the new server.
 4. Check it: `sudo agent-sign health`, then `sudo agent-sign devices`.
+   When you have `/etc/agent-sign/apns-sandbox.p8`, first do steps 2 and 4 of "A second key for the sandbox" in
+   [relay/README.md](../relay/README.md#a-second-key-for-the-sandbox). The backup does not have that file of the unit.
 5. **Compare the list with the devices that you have now.** A device that you unpaired after the
    backup is back. Unpair it again.
 6. On each device, send the keys again, because a key change after the backup is lost. On the
@@ -458,7 +462,9 @@ Do the steps in this order. The first steps stop the most.
 
 4. **Look for signs of use.** Read the journal of the relay for requests that you did not make.
 
-Then do the part for the device:
+Then do the part for the device. After that, on each machine with git, run `agent-sign-git-setup` again. It takes
+the git keys of the devices that are left, and one device is enough. On a Mac, also make `agent.env` again, if you
+use it. For SSH access, make sure that `CA_KEY` in `/etc/agent-sign/unlock.conf` does not name a lost key.
 
 **iPhone.** Mark it as lost in Apple's Find My, and erase it. The signing keys need your face for
 each use, and they do not leave the phone. A new iPhone has new keys, also after a restore from a
@@ -510,16 +516,20 @@ This is the safe way, and it needs no gap. A label makes a second key of the sam
 1. Make the new key. On the iPhone: **New key…**, then the kind and a label, for example `2027`. The
    key is `git-2027`. On the desk: **New Mac key…**, or `agent-sign-desk key new git 2027`.
 2. Add its public key to every place in "Where each key is trusted".
-3. Use it. For git, set `user.signingkey`, because `agent-sign-git-setup` takes only the key `git`:
+3. Use it. For git, set `user.signingkey`, because `agent-sign-git-setup` takes no key with a label:
 
    ```sh
+   comment=iphone-agent-sign-git-2027        # for a key of the Mac: mac-se-mac-git-2027
    key=~/.local/state/agent-sign/git-2027.pub
-   SSH_AUTH_SOCK=/run/agent-sign/agent.sock ssh-add -L | grep ' iphone-agent-sign-git-2027$' > "$key"
-   git config --global user.signingkey "$key"
+   SSH_AUTH_SOCK=/run/agent-sign/agent.sock ssh-add -L | grep " $comment\$" > "$key" &&
+     git config --global user.signingkey "$key"
    ```
 
-   When `git config agent-sign.prefer` prints a list, it wins over `user.signingkey`. Then set it too:
-   `git config --global agent-sign.prefer yk-git,git-2027`.
+   When it changes nothing, the relay does not have the key: `ssh-add -L` shows the names.
+
+   When `git config agent-sign.prefer` prints a list, it wins over `user.signingkey`. Then put the new name in the
+   place of the old one, for example `git config --global agent-sign.prefer yk-git,mac-git,git-2027`. The name of the new
+   key of the Mac is `mac-git-2027`.
 
    For certificates, set `CA_KEY=ssh-ca-2027` in `/etc/agent-sign/unlock.conf`.
 4. Test it.
@@ -603,6 +613,8 @@ these problems:
   builds from TestFlight and the App Store`.
 - The last push to a device failed, or Apple refused its token.
 - `no banners for "<device>": the app has not sent its address`. Open the app, and turn on banners for this relay.
+  This line comes only for an app from TestFlight or the App Store. For an app from Xcode, `health` prints `ok`
+  also with banners off.
 - `"<device>" runs a build from Xcode, and this relay has no sandbox key`.
 - `pairing.json` does not hold the last change.
 - The relay was renamed after a device paired.
@@ -709,7 +721,7 @@ Start with `sudo agent-sign health` and `sudo journalctl -u agent-sign -n 50`.
 | `unknown field` | A typo in `config.json` |
 | `relay.key is missing, but ... has paired devices` | See "Backup and restore" |
 | `another agent-sign is running: it holds ...` | A second relay uses the same folder. Stop one of them. |
-| `belongs to the user with uid N. Run serve as that user` | You ran `serve` as root. Use the unit, or `sudo -u agent-sign agent-sign serve` with the unit stopped. |
+| `belongs to the user with uid N. Run serve as that user` | You ran `serve` by hand as another user. Use the unit: `sudo systemctl restart agent-sign`. |
 | `status=243/CREDENTIALS` in the journal | `/etc/agent-sign/apns.p8` is missing, but the drop-in asks for it. Put the key back, or delete `/etc/systemd/system/agent-sign.service.d/apns.conf` and run `systemctl daemon-reload`. |
 | `agent-sign pair` says `the app would refuse the link` | Fix the name or the URL in the config |
 
@@ -776,7 +788,7 @@ Start with `sudo agent-sign health` and `sudo journalctl -u agent-sign -n 50`.
 |---------|---------------|
 | `No access to the relay socket` | The user is not in the group `agent-sign`, or did not log in again. Restart the service that runs the agent. |
 | `No relay socket at ...` | The relay does not run on this machine |
-| `lists no iphone-agent-sign-git key` | Pair the phone first |
+| `lists no git key` | Pair a device that has a git key: the iPhone, or the Mac. On the Mac, make a key on the page **Keys** first. |
 | `not approved (denied, expired, or failed)` | Nobody approved it in time, or somebody denied it. Run the command again. |
 | Commits are signed, but not through Agent Sign | `gpg.format` is not `ssh`, or `SSH_AUTH_SOCK` points at another agent. On a Mac: `agent-sign-mac status`. |
 | `Refused: the message has hidden control characters` | The message has characters that do not show, or joined emoji. Remove them. |
@@ -823,7 +835,8 @@ Start with `sudo agent-sign health` and `sudo journalctl -u agent-sign -n 50`.
 Make sure that your second way in works.
 
 **Linux relay.** As each user that ran the git setup, run `agent-sign-git-setup --undo`. Do it first,
-because the uninstall removes the script. Then, in the bundle folder:
+because the uninstall removes the script. Take the `SSH_AUTH_SOCK` line out of `~/.profile`, or out of the unit of the
+agent. Else ssh asks a relay that is gone. Then, in the bundle folder:
 
 ```sh
 sudo ./install.sh --uninstall            # keeps the config, relay.key, and the pairing
