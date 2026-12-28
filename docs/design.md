@@ -374,7 +374,8 @@ A pairing code stays usable after a `409`, and nothing changes.
 - `expires`: `created` plus `timeout_seconds`, rounded up.
 - `key`: the name of the paired key that `public_key` matches.
 - `device`: the paired device that holds the key.
-- `caller` comes from `SO_PEERCRED` and `/proc` at the time of the request. `chain` is the
+- `caller` comes from `SO_PEERCRED` and `/proc`. The relay reads it one time, when the client connects to the
+  agent socket. All requests of that connection have the same `caller`. `chain` is the
   `comm` names of the process and up to 8 parents. The card shows `user` in the row **From**, and the rest
   as reported details. See "The checks (the app)".
 - `binds`: every `session-bind@openssh.com` the client sent on this agent connection, in order.
