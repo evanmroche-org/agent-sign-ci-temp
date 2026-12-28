@@ -53,7 +53,9 @@ if [ "$(uname)" = Darwin ] && command -v xcrun >/dev/null 2>&1; then
   sdk() { xcrun vtool -show-build "$1" | awk '$1 == "minos" || $1 == "sdk" { print $1, $2 }' | sort -u | tr '\n' ' '; }
   xcrun vtool -set-build-version macos 14.0 14.0 -replace -output "$T/old" /usr/bin/true 2>/dev/null
   chmod 0755 "$T/old"
-  "$T/app/desk/sdk-mark.sh" "$T/old" >/dev/null; eq "the mark of the SDK: exit status" "$?" 0
+  # With the real codesign: macOS stops a binary whose signature is broken.
+  PATH="/usr/bin:$PATH" "$T/app/desk/sdk-mark.sh" "$T/old" >/dev/null; eq "the mark of the SDK: exit status" "$?" 0
+  "$T/old"; eq "it still runs" "$?" 0
   eq "the mark of the SDK" "$(sdk "$T/old")" "minos 14.0 sdk $(xcrun --sdk macosx --show-sdk-version) "
   eq "no second change" "$("$T/app/desk/sdk-mark.sh" "$T/old")" ""
 fi
