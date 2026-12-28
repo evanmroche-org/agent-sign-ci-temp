@@ -277,7 +277,8 @@ see [Know this](#know-this). No command submits the app to the App Store.
 
 1. On the Mac, install Xcode 26 or later. Make an Apple Distribution certificate, three App Store
    provisioning profiles (the app, `.service`, and `.content`), and an app record in App Store Connect.
-2. Put the three profiles and the app's number in `~/.config/agent-sign/build.env`. The keys are in
+2. Put the three profiles, the app's number, `AGENT_SIGN_PRIVACY_URL`, and `AGENT_SIGN_SUPPORT_URL` in
+   `~/.config/agent-sign/build.env`. The keys are in
    [app/README.md](../app/README.md#build-and-install-on-the-mac).
 3. Make an API key in App Store Connect and download the `.p8` file. In the settings of the desk, open
    **iPhone app**, choose **TestFlight**, and click **Add upload key…**. Or run at a terminal.
