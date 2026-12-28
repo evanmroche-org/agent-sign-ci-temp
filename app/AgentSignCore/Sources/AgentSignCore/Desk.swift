@@ -132,6 +132,9 @@ public enum YubiKeyLoader {
     /// At most this many failed PIN tries in a row, over all requests and the window
     /// (YubiKeyPINTries). A YubiKey locks its PIN after 3 wrong ones.
     public static let maxTries = 2
+    /// The PIN tries that the YubiKey has left. nil: not known, for example without ykman. Then only the count
+    /// of this process protects the PIN.
+    public static var pinTriesLeft: () -> Int? = YubiKeyManager.pinTriesLeft
     /// How long `ssh-add -e` and `ssh-add -s` may take. A stuck agent holds them for good.
     public static var removeTimeout: TimeInterval = 15
     public static var loadTimeout: TimeInterval = 60
@@ -171,7 +174,12 @@ public enum YubiKeyLoader {
         if why.hasPrefix("a YubiKey PIN has") { return .notAPIN }
         if why.hasPrefix(noLibrary) { return .noLibrary(path: String(why.dropFirst(noLibrary.count))) }
         if why.hasPrefix("another PIN try") { return .stillRunning }
-        return why == YubiKeyPINTries.limitText ? .blocked : .agentUnreachable
+        return why == YubiKeyPINTries.limitText || why == lastTryText ? .blocked : .agentUnreachable
+    }
+
+    /// The window and each command have their own count, and other programs use the PIN too. Only the YubiKey knows it all.
+    static var lastTryText: String {
+        "the YubiKey has at most 1 PIN try left. Agent Sign does not use it. Load the YubiKey yourself: run yk-load, or: ssh-add -s \(provider)"
     }
 
     /// One load at a time: two at once would undo each other.
@@ -183,6 +191,7 @@ public enum YubiKeyLoader {
         guard DeskKeyRules.isPlausiblePIN(pin) else { return notTried + "a YubiKey PIN has 6 to 8 characters" }
         loading.lock()
         defer { loading.unlock() }
+        if let left = pinTriesLeft(), left <= 1 { return notTried + lastTryText }
         var env = ProcessInfo.processInfo.environment
         env["SSH_AUTH_SOCK"] = agentSocket
         // It fails when the agent does not hold the library: that is fine.
@@ -846,8 +855,9 @@ public final class DeskKeyManager: @unchecked Sendable {
         guard pinTries.mayTry else { throw Refusal(YubiKeyPINTries.limitText, CardText.pin(.blocked), canTryAgain: false) }
         guard let err = pinTries.attempt({ loadYubiKey(pin, agentSocket) }) else { return }
         guard YubiKeyLoader.usedPIN(err) else {
+            let step = YubiKeyLoader.step(after: err)
             throw Refusal("The YubiKey did not load into the ssh-agent (\(err)). Agent Sign did not change the YubiKey or the key list.",
-                          CardText.pin(YubiKeyLoader.step(after: err)))
+                          CardText.pin(step), canTryAgain: step != .blocked)
         }
         var text = "The PIN did not load the YubiKey into the ssh-agent (\(err)). Agent Sign did not try the PIN again, and did not change the YubiKey or the key list. Check the PIN: the YubiKey locks after 3 wrong PINs."
         text += " The check unloaded the YubiKey from the ssh-agent. To load it again, run yk-load, or: ssh-add -s \(YubiKeyLoader.provider)."
@@ -2375,7 +2385,7 @@ public final class DeskSigner: @unchecked Sendable {
         case .noLibrary(let path)? where !FileManager.default.fileExists(atPath: path): return .pin(.noLibrary(path: path))
         // Long enough to be read.
         case .agentUnreachable? where inAgent == nil || Date().timeIntervalSince(last!.at) < 4: return .pin(.agentUnreachable)
-        case .noLibrary?, .agentUnreachable?, .stillRunning?, .blocked?, nil: return .pin(pinTries.failed > 0 ? .wrong : .first)
+        case .noLibrary?, .agentUnreachable?, .stillRunning?, nil: return .pin(pinTries.failed > 0 ? .wrong : .first)
         case let step?: return .pin(step)
         }
     }

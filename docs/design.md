@@ -1337,6 +1337,9 @@ client does.
   stdin, and `ssh-add` starts `agent-sign-desk` as `SSH_ASKPASS` (`SSH_ASKPASS_REQUIRE=force`), which
   inherits that stdin and prints the line. The PIN is never in arguments, the environment, a
   file, or the log.
+- Before each PIN, the desk asks the YubiKey how many tries are left (`ykman piv info`, which costs no try). It never uses
+  the last one. So wrong PINs in the window, in a command, and in other programs count together. Without `ykman`, only
+  the count of the desk applies.
 - At most 2 failed PIN tries in a row, over all requests and the window, because a YubiKey locks its
   PIN after 3 wrong ones. After that the desk takes no PIN until the owner loads the YubiKey by hand
   (`yk-load`, or `ssh-add -s <library>`). A restart of the desk also clears the count.

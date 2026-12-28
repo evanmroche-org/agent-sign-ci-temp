@@ -130,6 +130,13 @@ public enum YubiKeyManager {
         return used
     }
 
+    /// The PIN tries that the one YubiKey has left. nil: not known. Needs no PIN, and costs no try.
+    public static func pinTriesLeft() -> Int? {
+        guard let serial = try? serial() else { return nil }
+        let info = run(on: serial, ["piv", "info"], timeout: 10)
+        return info.code == 0 ? DeskKeyRules.pinTriesLeft(in: info.output) : nil
+    }
+
     /// The error for a failed write: a clear refusal for a custom management key, else ykman's last line.
     static func failure(_ step: String, _ r: (code: Int32, output: String)) -> DeskKeyRules.Refusal {
         if DeskKeyRules.needsCustomManagementKey(r.output) {

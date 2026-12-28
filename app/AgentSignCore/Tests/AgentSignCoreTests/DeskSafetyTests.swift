@@ -16,10 +16,13 @@ final class DeskSafetyTests: XCTestCase {
         dir = URL(fileURLWithPath: "/tmp/sdsafe-\(UUID().uuidString.prefix(6))")
         store = DeskStore(dir: dir)
         FakeRelays.locked { FakeRelays.hosts = [:] }
+        // Not the YubiKey of the Mac that runs the tests.
+        YubiKeyLoader.pinTriesLeft = { nil }
     }
 
     override func tearDown() {
         YubiKeyLoader.sshAdd = sshAdd
+        YubiKeyLoader.pinTriesLeft = YubiKeyManager.pinTriesLeft
         YubiKeyLoader.removeTimeout = removeTimeout
         YubiKeyLoader.loadTimeout = loadTimeout
         KnownHosts.files = knownHosts
@@ -105,6 +108,24 @@ final class DeskSafetyTests: XCTestCase {
         XCTAssertEqual(t.failed, 1)
         t.saw(yubiKeyInAgent: true, stamp: t.stamp)
         XCTAssertEqual(t.failed, 0)
+    }
+
+    /// A command has a new count, but the YubiKey remembers the wrong PINs of the window. Its last try is for the owner.
+    func testTheLastTryOfTheYubiKeyIsNotUsed() async throws {
+        try fakeSSHAdd("echo \"$1\" >> \(dir.path)/log\nexit 1\n")
+        let m = DeskKeyManager(store: store, agentSocket: "", transport: { throw KeyError("none") })
+        m.pinTries = YubiKeyPINTries()
+        (m.yubiKeySerial, m.yubiKeySlotState) = ({ "123" }, { _, _ in .unknown("") })
+        YubiKeyLoader.pinTriesLeft = { 1 }
+        do { _ = try await m.createOnYubiKey("yk-git", pin: "123456"); XCTFail("made a key") } catch let e as DeskKeyRules.Refusal {
+            XCTAssertTrue(e.description.contains("at most 1 PIN try left"), e.description)
+            XCTAssertEqual(e.words, CardText.pin(.blocked))
+            XCTAssertFalse(e.canTryAgain)
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: dir.path + "/log"), "ssh-add ran")
+        XCTAssertEqual(m.pinTries.failed, 0)
+        YubiKeyLoader.pinTriesLeft = { 2 }
+        XCTAssertTrue(YubiKeyLoader.usedPIN(try XCTUnwrap(YubiKeyLoader.load(pin: "123456", agentSocket: "/none"))))
     }
 
     /// The window's key actions share the count.

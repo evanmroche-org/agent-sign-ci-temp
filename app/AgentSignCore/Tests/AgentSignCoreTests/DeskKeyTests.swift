@@ -107,6 +107,7 @@ final class DeskKeyTests: XCTestCase {
           shift 2
         fi
         if [ "$1 $2" = "list --serials" ]; then cat \(d)/serials; exit 0; fi
+        if [ "$1 $2 $3" = "piv info " ]; then cat \(d)/info; exit 0; fi
         case "$1 $2 $3" in
         "piv keys export")
           if [ -f \(d)/export-$4.pem ]; then cat \(d)/export-$4.pem; exit 0; fi
@@ -174,6 +175,17 @@ final class DeskKeyTests: XCTestCase {
             return nil
         }
         return m
+    }
+
+    /// The YubiKey itself says how many PIN tries are left, whoever used the others.
+    func testThePINTriesThatTheYubiKeyHasLeft() throws {
+        for (says, left) in [("3/3", 3), ("1/3", 1), ("0/3", 0), ("2", 2), ("15 or more", 15), ("?", nil)] as [(String, Int?)] {
+            try "PIV version:              5.7.1\nPIN tries remaining:      \(says)\nPUK tries remaining:      9/9\n".write(to: dir.appendingPathComponent("info"), atomically: true, encoding: .utf8)
+            XCTAssertEqual(YubiKeyManager.pinTriesLeft(), left, says)
+        }
+        assertAllPinned()
+        YubiKeyManager.usbDeviceCount = { 2 }
+        XCTAssertNil(YubiKeyManager.pinTriesLeft())
     }
 
     func testMacKeyCreateAndDelete() async throws {
@@ -644,6 +656,7 @@ final class DeskKeyRulesArgsTests: XCTestCase {
     func testTheDesksOwnCommandsAreAllowed() {
         let tmp = DeskKeyRules.tempPEM().path
         XCTAssertTrue(DeskKeyRules.ykmanArgsAllowed(["list", "--serials"]))
+        XCTAssertTrue(DeskKeyRules.ykmanArgsAllowed(dev + ["piv", "info"]))
         for slot in KeyNames.yubiKeySlots {
             let s = slot.slot
             for c in [["piv", "keys", "info", s], ["piv", "keys", "export", s, "-"], ["piv", "keys", "delete", s],
@@ -684,7 +697,7 @@ final class DeskKeyRulesArgsTests: XCTestCase {
             dev + cert.map { $0 == "CN=Agent Sign yk-login" ? "CN=evil" : $0 },     // another subject
             dev + cert.map { $0 == "CN=Agent Sign yk-login" ? "CN=Agent Sign yk-git" : $0 },
             dev + cert + ["--pin", "123456"],
-            dev + ["piv", "access", "change-pin"], dev + ["piv", "info"], dev + ["oath", "reset"],
+            dev + ["piv", "access", "change-pin"], ["piv", "info"], dev + ["piv", "info", "9a"], dev + ["oath", "reset"],
             dev + ["piv", "objects", "export", "9a", "-"],
         ]
         for c in refused { XCTAssertFalse(DeskKeyRules.ykmanArgsAllowed(c), "allowed: \(c)") }

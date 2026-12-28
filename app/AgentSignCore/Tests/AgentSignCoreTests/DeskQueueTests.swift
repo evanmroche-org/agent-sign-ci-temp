@@ -750,6 +750,19 @@ final class DeskPINTests: XCTestCase {
         XCTAssertEqual(q.owner.pinSteps, [.first, .notAPIN, .notAPIN, .notAPIN])
     }
 
+    /// The YubiKey has one PIN try left: the card takes no other PIN.
+    func testTheCardStopsBeforeTheLastTry() async throws {
+        let a = try q.relay("a")
+        let d = desk()
+        d.loadYubiKey = { [self] pin, _ in loads.append(pin); return YubiKeyLoader.notTried + YubiKeyLoader.lastTryText }
+        q.owner.onPIN = { _ in .pin("123456") }
+        q.owner.onStuck = { _ in .denied }
+        q.add("one", to: a, key: "yk-git")
+        _ = await d.pollOnce()
+        XCTAssertEqual(loads.count, 1)
+        XCTAssertEqual(q.owner.phases, [.pin(.first), .pin(.blocked)])
+    }
+
     /// Deny on the PIN card is a Deny for every device. No answer posts nothing.
     func testDenyOnThePINCard() async throws {
         let a = try q.relay("a")

@@ -120,6 +120,7 @@ public enum DeskKeyRules {
     /// `--pin`, `-m`, `--management-key`).
     ///
     /// - `list --serials`: alone, with nothing else.
+    /// - `piv info`: only reads, and has no slot.
     /// - Every `piv` command starts with `--device <serial>`, so all the calls of one operation
     ///   go to the one YubiKey the desk checked.
     /// - The file of `piv keys generate` and `piv certificates generate` is a path from
@@ -128,6 +129,7 @@ public enum DeskKeyRules {
         if args == ["list", "--serials"] { return true }
         guard args.count >= 2, args[0] == "--device", isSerial(args[1]) else { return false }
         let rest = Array(args.dropFirst(2))
+        if rest == ["piv", "info"] { return true }
         // The file of the two commands that write one: the last token, and only a tempPEM() path.
         let file = rest.last.flatMap { isTempPEM($0) ? $0 : nil }
         return KeyNames.yubiKeySlots.contains { slot in
@@ -271,6 +273,13 @@ public enum DeskKeyRules {
     public static func keyDeleteUnsupported(_ output: String) -> Bool {
         let o = output.lowercased()
         return o.contains("5.7") || o.contains("not supported") || o.contains("unsupported") || o.contains("no such command")
+    }
+
+    /// From the line "PIN tries remaining: 3/3" of `ykman piv info`. An older YubiKey has no total: "3".
+    static func pinTriesLeft(in output: String) -> Int? {
+        let name = "PIN tries remaining:"
+        guard let line = output.split(whereSeparator: \.isNewline).first(where: { $0.hasPrefix(name) }) else { return nil }
+        return Int(line.dropFirst(name.count).trimmingCharacters(in: .whitespaces).prefix { ("0"..."9").contains($0) })
     }
 
     /// The last line of ykman's output: the error itself.

@@ -584,10 +584,12 @@ final class DeskTests: XCTestCase {
             .write(toFile: fake, atomically: true, encoding: .utf8)
         chmod(fake, 0o755)
         let saved = (YubiKeyLoader.sshAdd, YubiKeyLoader.askpass)
+        // Not the YubiKey of the Mac that runs the tests.
+        YubiKeyLoader.pinTriesLeft = { nil }
         YubiKeyLoader.sshAdd = fake
         YubiKeyLoader.askpass = desk
         setenv("AGENT_SIGN_PKCS11", fake, 1)
-        defer { YubiKeyLoader.sshAdd = saved.0; YubiKeyLoader.askpass = saved.1; unsetenv("AGENT_SIGN_PKCS11") }
+        defer { YubiKeyLoader.pinTriesLeft = YubiKeyManager.pinTriesLeft; YubiKeyLoader.sshAdd = saved.0; YubiKeyLoader.askpass = saved.1; unsetenv("AGENT_SIGN_PKCS11") }
         XCTAssertNotNil(YubiKeyLoader.load(pin: "wrong-1", agentSocket: sock))
         XCTAssertNil(YubiKeyLoader.load(pin: "pin-4711", agentSocket: sock))
         let (_, listed) = try sh("SSH_AUTH_SOCK=\(sock) ssh-add -L")
