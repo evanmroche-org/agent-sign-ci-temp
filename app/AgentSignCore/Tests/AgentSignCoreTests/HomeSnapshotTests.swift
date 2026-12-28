@@ -754,6 +754,18 @@ final class KeyChangerTests: XCTestCase {
         XCTAssertEqual(out, .replaced(.init(replaced: ["git"])))
     }
 
+    /// iOS can end the app between two keys. The next start then sends the list.
+    func testTheRelaysAreBehindBeforeTheFirstKeyIsReplaced() async {
+        Store.save(CoreTests().relay)
+        var stale: [Bool] = []
+        var s = KeyChanger.Services()
+        s.health = { [unowned self] in keys }
+        s.create = { _, _ in stale.append(Store.relays.allSatisfy { $0.keysStale == true }) }
+        s.confirmOwner = { _ in stale.append(Store.relays.allSatisfy { $0.keysStale == true }) }
+        _ = await KeyChanger(s).replaceAll(typed: "replace")
+        XCTAssertEqual(stale, [false, true, true, true])
+    }
+
     func testOneChangeAtATime() async {
         let c = changer()
         var inner: KeyChanger.Outcome?

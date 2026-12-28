@@ -120,6 +120,8 @@ public final class KeyChanger {
             if let stop = await ask("Replace the keys of this iPhone") { return stop }
             let now = try services.health()
             let keys = now.signing.map(\.key).filter { only?.contains($0) ?? true }
+            // First, so that a relay still counts as behind when the app ends here.
+            for r in Store.relays { Store.setKeysStale(true, rk: r.rk) }
             var result = KeyRules.replace(keys) { try services.create($0, true) }
             let dead = now.signing.filter(\.isDead).map(\.key)
             for i in result.failed.indices { result.failed[i].wasDead = dead.contains(result.failed[i].key) }
