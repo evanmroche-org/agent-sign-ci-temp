@@ -37,7 +37,7 @@ public struct ServerSetup {
                          .init("git clone https://github.com/evanmroche/agent-sign.git"), .init("cd agent-sign"), .init("relay/deploy/build.sh")),
                 HelpStep("Give it an https address", "This \(w.name) calls the relay there. With Tailscale on both, this command prints one:",
                          .init("sudo tailscale serve --bg --https=443 http://127.0.0.1:7443")),
-                HelpStep("Install it", nil, .init("cd relay/dist/agent-sign-*"),
+                HelpStep("Install it", "Keep only one build in relay/dist. Delete the older folders there first.", .init("cd relay/dist/agent-sign-*"),
                          .init("sudo ./install.sh build-vm https://signer.example.com 127.0.0.1 agent", "With your own values:"),
                          values: ["build-vm": "a name for the relay", "https://signer.example.com": "the address of step 3", "agent": user]),
                 HelpStep("Check it, then pair", nil, .init("sudo agent-sign health", "This prints ok:"),
