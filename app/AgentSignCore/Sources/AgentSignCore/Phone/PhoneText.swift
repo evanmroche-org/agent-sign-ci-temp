@@ -49,7 +49,7 @@ public enum PhoneText {
     /// Before a yes that gives the relay the push address, in a build with a push service.
     public static func directWarning(relay: String) -> CardModel.NoticeItem {
         .init(level: .notice, fact: "\(relay) asks for this iPhone’s push address",
-              sentence: "Only relays of the publisher of this app can use it. If you did not expect this, choose Not now.")
+              sentence: "Only the publisher’s own relays need it. Another relay could use it to send false banners. If you did not expect this, choose Not now.")
     }
     public static let ownRelay = "This is my own relay and my own app"
 }

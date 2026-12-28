@@ -143,7 +143,7 @@ public struct RelayPageModel: Equatable {
     /// `byService`: the relay then forgets its ticket. The push service does not hear of it, so a copy still works.
     public static func bannersOffQuestion(_ name: String, byService: Bool = false) -> Words {
         Words(.plain, "Turn off banners from \(name)?", "Requests still show while this app is open."
-              + (byService ? " \(name) forgets its permission. A dishonest relay could keep it, and send “A request is waiting” for at most 91 days." : ""))
+              + (byService ? " \(name) forgets its permission. A dishonest relay could keep it, and send banners for at most 91 days." : ""))
     }
 
     /// What is left to do after a removal. Nil: nothing.

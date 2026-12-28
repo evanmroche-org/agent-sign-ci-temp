@@ -35,7 +35,9 @@ the steps.
   key. The app does that when you turn on banners for the relay. Before that, the relay has no push address.
 - **Your push address.** A relay with `push_gateway` never gets it. The phone seals it into a ticket that only the
   push service can open. A build with the push service warns before it gives any relay the address itself, and you must
-  turn on a switch first.
+  turn on a switch first. Only the relays of the publisher need the address. Any other relay that has it can make its own
+  tickets and send false banners, for as long as the address works. When you do not expect the question, choose
+  **Not now**.
 - **Time limits.** The SSH server refuses new logins with a certificate after the time that you
   picked. With the session cap from `contrib/`, it also ends open sessions then. This holds for a
   target user with no root rights. See below for root.
@@ -95,9 +97,9 @@ the steps.
 - **A banner is only a hint.** Somebody who takes over the push service can show banners with any text. Only the card in
   the app counts, because it comes from the signed answer of your relay.
 - **Banners that you turned off.** The relay then deletes its ticket. The push service does not hear of it, because this
-  version has no way to end a ticket there. So a dishonest relay that kept the ticket can still send the fixed text
-  `A request is waiting. Open Agent Sign.` until the ticket ends. That is at most 91 days. The same holds after you
-  remove a relay.
+  version has no way to end a ticket there. So a dishonest relay that kept the ticket can still send banners until the
+  ticket ends. That is at most 91 days. While the relay is paired, such a banner can name a request, as before. After
+  you remove the relay, it says only that no paired relay sent it.
 - **A user in the relay's group can hold back updates.** An update never fails a pending request. So
   requests without a break stop it. `agent-sign-update status` says so after a day.
 - **Your Apple account is a second trust root.** Any app signed by the same team can claim the app's
