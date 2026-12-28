@@ -313,7 +313,7 @@ public enum Keys {
 
     /// Asks for the face or the finger, and blocks until the answer. A signature with `context` then needs no prompt.
     /// `invalidate` takes this prompt away. A prompt that the key opened itself can stay on the iPhone.
-    static func evaluate(_ context: LAContext, reason: String) throws {
+    static var evaluate: (_ context: LAContext, _ reason: String) throws -> Void = { context, reason in
         // No key takes the passcode in place of the face.
         context.localizedFallbackTitle = ""
         let done = DispatchSemaphore(value: 0)
@@ -330,7 +330,7 @@ public enum Keys {
     static func askOwner(_ k: PhoneKey, reason: String, context: LAContext) throws {
         guard publicKeyBlob(k) != nil else { return }
         do {
-            try evaluate(context, reason: reason)
+            try evaluate(context, reason)
         } catch {
             var e = KeyError(system: error, canceledText: "Face ID was canceled.")
             if !e.canceled { e.trouble = signTrouble(error as NSError, biometry: biometryProblem()) }

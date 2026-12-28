@@ -353,6 +353,30 @@ final class StoredDataTests: XCTestCase {
         XCTAssertEqual(Store.deadKeys(["login", "git"]), ["login", "git"])
     }
 
+    /// The record can begin after Face ID was set up again. Then only the refused signature shows it.
+    func testAKeyThatRefusedToSignIsDead() {
+        defer { Biometry.isExtension = false }
+        Biometry.read = { "new face" }
+        Store.startKeyStates(["login", "git"])
+        XCTAssertEqual(Store.deadKeys(["login", "git"]), [])
+        Biometry.isExtension = true
+        Store.noteKeyDead("git")
+        Biometry.isExtension = false
+        XCTAssertEqual(Store.deadKeys(["login", "git"]), ["git"])
+        Store.startKeyStates(["login", "git"])
+        Biometry.read = { nil }
+        XCTAssertEqual(Store.deadKeys(["login", "git"]), ["git"], "Face ID is locked now")
+        // It signed after all, in the notification card.
+        Biometry.isExtension = true
+        Store.noteKeyWorks("git")
+        Biometry.isExtension = false
+        Biometry.read = { "new face" }
+        XCTAssertEqual(Store.deadKeys(["login", "git"]), [])
+        Store.noteKeyDead("git")
+        Store.noteKeyWorks("git")
+        XCTAssertEqual(Store.deadKeys(["login", "git"]), [], "a new key")
+    }
+
     func testDeadKeys() throws {
         Biometry.read = { "a" }
         Store.noteKeyWorks("login")

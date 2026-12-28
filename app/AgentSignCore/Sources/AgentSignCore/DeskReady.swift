@@ -34,6 +34,9 @@ struct DeskReady: Equatable {
     /// Return and Esc wait a moment after the card got the keyboard.
     mutating func gotTheKeyboard(_ now: TimeInterval) { gotKeyboard = now }
 
+    /// The owner looks at the panel that has the keyboard, and does not type on for another app.
+    func isMeant(_ now: TimeInterval) -> Bool { atLeast(Self.quiet, since: max(gotKeyboard, lastPress), now) }
+
     /// `press`: when the last press was, as far as it is known now. `onCard`: it was a click on this card.
     mutating func look(_ now: TimeInterval, press: TimeInterval, onCard: Bool = false) {
         if !(isReady && onCard) { lastPress = max(lastPress, press) }

@@ -452,6 +452,8 @@ public final class PanelApprover: DeskApprover, @unchecked Sendable {
     /// The last request with a sound. One sound for each request.
     @MainActor private var rang: String?
     @MainActor var play: () -> Void = { NSSound(named: "Glass")?.play() }
+    /// The longest wait for the view of Touch ID.
+    var showLimit: TimeInterval = 2
     /// For a reader such as VoiceOver.
     @MainActor var say: (String) -> Void = {
         NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
@@ -502,13 +504,19 @@ public final class PanelApprover: DeskApprover, @unchecked Sendable {
     /// Not on the main thread.
     public func showTouchID(_ context: LAContext, for requestID: String) -> Bool {
         let ready = DispatchSemaphore(value: 0)
-        nonisolated(unsafe) var isThere = false
+        // Only the main thread uses these two.
+        nonisolated(unsafe) var isThere = false, isLate = false
         onMain {
-            let c = self.window?.controller
-            guard let c, c.requestID == requestID, c.showTouchID(context, onScreen: { isThere = true; ready.signal() }) else { ready.signal(); return }
+            guard !isLate, let c = self.window?.controller, c.requestID == requestID,
+                  c.showTouchID(context, onScreen: { isThere = true; ready.signal() }) else { ready.signal(); return }
         }
-        // With no view in time, the owner still gets the window of macOS.
-        guard ready.wait(timeout: .now() + 2) == .success, isThere else { return false }
+        _ = ready.wait(timeout: .now() + showLimit)
+        // With no view in time, the owner still gets the window of macOS. The panel then must not come beside it.
+        guard DispatchQueue.main.sync(execute: {
+            isLate = !isThere
+            if isLate, let c = self.window?.controller, c.requestID == requestID { c.hideTouchID() }
+            return isThere
+        }) else { return false }
         // The app counts as active a moment after its panel took the keyboard. When Touch ID starts before
         // that, macOS pauses it until the next click.
         for _ in 0 ..< 50 {

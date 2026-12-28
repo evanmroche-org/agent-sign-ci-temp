@@ -191,10 +191,25 @@ public enum Store {
     private static let keyStates = "keyStates"
     private static var keyBiometry: [String: String] { Self.get(keyStates, [String: String].self) ?? [:] }
 
+    /// The value of a key that refused to sign. No set of faces has it.
+    private static let dead = "dead"
+
     /// The key was made now, or it signed now, so it works with the faces that are set up now.
     public static func noteKeyWorks(_ name: String) {
-        guard let now = Biometry.state, keyBiometry[name] != now else { return }
+        guard let now = Biometry.state else {
+            // The notification card does not know the faces, but it knows that the key is not dead.
+            if keyBiometry[name] == dead { forgetKeyState(name) }
+            return
+        }
+        guard keyBiometry[name] != now else { return }
         try? update { set(keyStates, keyBiometry.merging([name: now]) { $1 }) }
+    }
+
+    /// The key refused to sign, because Face ID was set up again. A record can miss that, for example when it began
+    /// after the change.
+    public static func noteKeyDead(_ name: String) {
+        guard keyBiometry[name] != dead else { return }
+        try? update { set(keyStates, keyBiometry.merging([name: dead]) { $1 }) }
     }
 
     /// Starts the record of keys that have none. A later change then shows. It says nothing about now.
@@ -215,7 +230,7 @@ public enum Store {
         let kept = keyBiometry
         guard names.contains(where: { kept[$0] != nil }) else { return [] }
         let now = Biometry.state
-        return names.filter { Biometry.changed(kept[$0], now: now) }
+        return names.filter { kept[$0] == dead || Biometry.changed(kept[$0], now: now) }
     }
 
     // MARK: From the notification card to the app

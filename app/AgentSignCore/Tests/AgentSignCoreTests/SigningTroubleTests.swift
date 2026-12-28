@@ -48,6 +48,49 @@ final class SigningTroubleTests: XCTestCase {
         XCTAssertThrowsError(try Keys.signDER(.login, data)) { XCTAssertNil(($0 as? KeyError)?.trouble) }
     }
 
+    /// Face ID comes before the signature, with the same context, so that `invalidate` can close it. Without a yes,
+    /// nothing uses the key.
+    func testTheIPhoneAsksForTheFaceBeforeItSigns() async throws {
+        let copy = Keys.copyMatching, evaluate = Keys.evaluate
+        defer { (Keys.copyMatching, Keys.evaluate) = (copy, evaluate) }
+        let key = try XCTUnwrap(SecKeyCreateRandomKey([kSecAttrKeyType: kSecAttrKeyTypeECSECPrimeRandom, kSecAttrKeySizeInBits: 256] as CFDictionary, nil))
+        nonisolated(unsafe) var steps: [String] = [], contexts: [LAContext] = [], failure: Error?
+        Keys.copyMatching = { q, out in
+            if let c = (q as! [String: Any])[kSecUseAuthenticationContext as String] as? LAContext { steps.append("key"); contexts.append(c) }
+            out?.pointee = key
+            return errSecSuccess
+        }
+        Keys.evaluate = { c, reason in
+            steps.append("face, \(reason)"); contexts.append(c)
+            if let failure { throw failure }
+        }
+        let core = CoreTests(), r = core.request(key: "git", data: Data("x".utf8), publicKey: Data())
+        let review = Checks.content(r, relay: core.relay, context: CheckContext(keyBlobs: [:], hostPins: [:]))
+        let sign = { try await KeychainAttempt().sign(r, review: review, relay: core.relay, duration: nil) }
+        _ = try await sign()
+        XCTAssertEqual(steps.count, 2, "\(steps)")
+        XCTAssertTrue(steps[0].hasPrefix("face, "))
+        XCTAssertEqual(steps.last, "key")
+        XCTAssertTrue(contexts[0] === contexts[1])
+
+        for (error, isCancel) in [(LAError(.userCancel), true), (LAError(.appCancel), true), (LAError(.authenticationFailed), false)] {
+            (steps, failure) = ([], error)
+            do {
+                _ = try await sign()
+                XCTFail("signed after \(error)")
+            } catch let e as KeyError { XCTAssertEqual(e.canceled, isCancel) }
+            XCTAssertFalse(steps.contains("key"), "\(steps)")
+        }
+        // A missing key says so, and asks for no face.
+        (steps, failure) = ([], nil)
+        Keys.copyMatching = { _, _ in errSecItemNotFound }
+        do {
+            _ = try await sign()
+            XCTFail("signed with no key")
+        } catch let e as KeyError { XCTAssertEqual(e.trouble, .keyMissing("git")) }
+        XCTAssertEqual(steps, [])
+    }
+
     func testTheRelaysClockAndTheReasonOfNoAnswer() async throws {
         let device = FallbackTests.SoftSigner()
         let fake = try FakeRelay(device: device.key.publicKey)

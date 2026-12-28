@@ -41,8 +41,7 @@ final class NotificationViewController: UIViewController, UNNotificationContentE
         if let sample = info["sample"] as? String { return .init(notification: id, relay: SampleController.relay, rid: sample) }
         #endif
         guard case .request(let relay, let rid, let exp) = PushWire.open(info) else { return nil }
-        let cached = (info["signed"] as? Data).flatMap { try? JSONDecoder().decode(SignedResponse.self, from: $0) }
-        return .init(notification: id, relay: relay, rid: rid, exp: exp, cached: cached)
+        return .init(notification: id, relay: relay, rid: rid, exp: exp, cached: info["signed"] as? Data)
     }
 
     /// Finds the requests whose banners came before or after the card opened.
@@ -86,7 +85,8 @@ final class NotificationViewController: UIViewController, UNNotificationContentE
         #if DEBUG && targetEnvironment(simulator)
         if let kind = SampleController.Kind(rawValue: i.rid) { return SampleController.make(kind) }
         #endif
-        return RequestController(relay: i.relay, requestID: i.rid, cached: i.cached)
+        let cached = i.cached.flatMap { try? JSONDecoder().decode(SignedResponse.self, from: $0) }
+        return RequestController(relay: i.relay, requestID: i.rid, cached: cached)
     }
 
     /// iOS does not tell the app which link was used, so the card writes it down first.

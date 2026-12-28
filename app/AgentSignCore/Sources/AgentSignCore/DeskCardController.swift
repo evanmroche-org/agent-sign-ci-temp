@@ -135,6 +135,15 @@ final class DeskCardController: ObservableObject {
         return true
     }
 
+    /// macOS asks in its own window after all.
+    func hideTouchID() {
+        guard touchID != nil else { return }
+        touchID = nil
+        if borrowsKeyboard { onKeyboard(false) }
+        borrowsKeyboard = false
+        update()
+    }
+
     /// The question ended with no answer. The panel stays as it is.
     func stopAsking() {
         isAsking = false
@@ -387,6 +396,8 @@ final class DeskCardController: ObservableObject {
         case _ where isRepeat: break
         case .space:
             guard let focus else { return }
+            // The panel of Touch ID took the keyboard by itself, maybe from a text that the owner still types.
+            guard touchID == nil || ready.isMeant(senses.now()) else { ready.look(senses.now(), press: senses.now()); break }
             if case .button(let a) = focus { press(a, byKey: true) } else { actions.activate(focus, on: model) }
         case .enter: if let a = model.footer.returnKey { press(a, byKey: true) }
         case .escape: press(touchID == nil ? .deny : .cancel, byKey: true)

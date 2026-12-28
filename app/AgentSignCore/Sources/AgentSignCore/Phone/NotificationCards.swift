@@ -11,10 +11,11 @@ public final class NotificationCards: ObservableObject {
         public var relay: Relay
         public var rid: String
         public var exp: Int?
-        /// What the service extension fetched. The controller checks its signature again.
-        public var cached: SignedResponse?
+        /// What the service extension fetched, as JSON. It can hold 1 MiB, so only the card that opens reads it.
+        /// The controller checks its signature again.
+        public var cached: Data?
 
-        public init(notification: String, relay: Relay, rid: String, exp: Int? = nil, cached: SignedResponse? = nil) {
+        public init(notification: String, relay: Relay, rid: String, exp: Int? = nil, cached: Data? = nil) {
             self.notification = notification
             self.relay = relay
             self.rid = rid

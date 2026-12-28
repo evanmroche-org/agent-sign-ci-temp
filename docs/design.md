@@ -648,7 +648,8 @@ same code in `AgentSignCore`. No view decides them.
 - Approve works 1 second after the buttons are on the screen and the content is final. The second starts
   again when the content changes, the owner picks another time, another request takes the place, or the
   app or the card comes back to the front. A switch does not start it again.
-- On the iPhone, Deny works at once. The desk has more rules, see "The desk card".
+- On the iPhone, Deny works at once. When the buttons come where no button was, for example after a canceled Face
+  ID, they take no tap for 0.5 seconds, because a finger can be on its way to a row. The desk has more rules, see "The desk card".
 - One card is open at a time. A new request never replaces it. On the iPhone, the oldest one comes next.
 - While a card is open, a later answer of the relay may change only `state` and `result`. When any other
   field of the Request changes, the card refuses: **Refused: The relay changed this request**.

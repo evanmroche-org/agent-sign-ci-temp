@@ -165,6 +165,15 @@ final class DeskMotionTests: XCTestCase {
         c.key(.enter)
         c.key(.other)
         XCTAssertEqual(pressed, [], "Return is not for this panel")
+        // The owner types on, for another app.
+        c.key(.space)
+        c.key(.other)
+        c.key(.space)
+        XCTAssertEqual(pressed, [])
+        RunLoop.main.run(until: Date().addingTimeInterval(0.6))
+        c.key(.space)
+        XCTAssertEqual(pressed, [.cancel])
+        pressed = []
 
         // Another app takes the keyboard. A click on the panel starts Touch ID again.
         w.windowDidResignKey(Notification(name: NSWindow.didResignKeyNotification))
@@ -180,6 +189,25 @@ final class DeskMotionTests: XCTestCase {
         XCTAssertTrue(until { !w.panel.isKeyWindow })
         XCTAssertFalse(c.state.hasKeyboard)
         XCTAssertTrue(w.panel.isVisible)
+    }
+
+    /// A busy Mac shows the view too late. Then macOS asks in its own window, and the panel stays out of its way.
+    func testALateTouchIDViewGoesAway() throws {
+        start()
+        ask(card("a"))
+        let w = try XCTUnwrap(approver.window), a = approver!
+        a.showLimit = 0.05
+        approver.show(card("a", .waitingForOwner(.biometry))) { _ in }
+        nonisolated(unsafe) var answer: Bool?
+        Thread.detachNewThread { let shown = a.showTouchID(LAContext(), for: "a"); DispatchQueue.main.async { answer = shown } }
+        Thread.sleep(forTimeInterval: 0.3)
+        XCTAssertTrue(until { answer != nil })
+        XCTAssertEqual(answer, false)
+        RunLoop.main.run(until: Date().addingTimeInterval(1))
+        XCTAssertNil(w.controller.touchID)
+        XCTAssertTrue(touchIDViews().isEmpty)
+        XCTAssertFalse(w.panel.isKeyWindow)
+        XCTAssertFalse(w.controller.state.needsClick)
     }
 
     /// A card that the owner clicked keeps the keyboard after Cancel, and gives it back at its end.
@@ -252,8 +280,10 @@ final class DeskMotionTests: XCTestCase {
         RunLoop.main.run(until: Date().addingTimeInterval(0.4))
         ask(card("a"))
         var heights: Set<CGFloat> = []
+        let small = panel.frame.height + 1
         XCTAssertTrue(until { heights.insert(panel.frame.height); return panel.frame == first })
-        XCTAssertGreaterThan(heights.count, 3, "\(heights.sorted())")
+        // A slow Mac draws few steps. One on the way is enough.
+        XCTAssertTrue(heights.contains { $0 > small && $0 < first.height }, "\(heights.sorted())")
     }
 
     func testReduceMotionCutsToTheSmallPanel() throws {

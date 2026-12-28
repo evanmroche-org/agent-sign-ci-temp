@@ -627,9 +627,14 @@ final class KeychainAttempt: SigningAttempt {
             guard let key = PhoneKey(name: r.key), let data = Data(base64Encoded: r.data) else { throw KeyError("Agent Sign cannot read the request.") }
             let sign = { (data: Data) in
                 try Keys.askOwner(key, reason: reason, context: context)
-                let signature = try Keys.sshSign(key, data, reason: reason, context: context)
-                Store.noteKeyWorks(key.raw)
-                return signature
+                do {
+                    let signature = try Keys.sshSign(key, data, reason: reason, context: context)
+                    Store.noteKeyWorks(key.raw)
+                    return signature
+                } catch let e as KeyError {
+                    if e.trouble == .keyDead { Store.noteKeyDead(key.raw) }
+                    throw e
+                }
             }
             guard let ca = Checks.check(for: r.key) as? SSHCertCheck else { return try sign(data) }
             guard let blob = Keys.publicKeyBlob(key) else {

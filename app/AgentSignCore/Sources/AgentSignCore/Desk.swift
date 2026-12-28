@@ -522,7 +522,7 @@ public struct DeskStore {
     /// only with this call: a signature alone always opens the window of macOS.
     static func askTouchID(_ ctx: LAContext, reason: String) throws {
         do {
-            try Keys.evaluate(ctx, reason: reason)
+            try Keys.evaluate(ctx, reason)
         } catch {
             var e = KeyError(system: error)
             if !e.canceled { e.trouble = signTrouble(error as NSError, biometry: Keys.biometryProblem()) }
