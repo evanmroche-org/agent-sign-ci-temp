@@ -402,7 +402,8 @@ shows a warning. `--repin` pins the `allowed_signers` of a HEAD that you trust. 
 ~/.local/bin/agent-sign-desk update            # the version and the state of every part
 ~/.local/bin/agent-sign-desk phone             # how the iPhone gets a new version
 # on the relay's machine, to sign every commit with the YubiKey and never the phone:
-git config user.signingkey "key::$(SSH_AUTH_SOCK=/run/agent-sign/agent.sock ssh-add -L | grep ' yubikey-yk-git$')"
+SSH_AUTH_SOCK=/run/agent-sign/agent.sock ssh-add -L | grep ' yubikey-yk-git$' > ~/.local/state/agent-sign/yk-git.pub
+git config user.signingkey ~/.local/state/agent-sign/yk-git.pub
 git config --unset agent-sign.prefer
 ```
 

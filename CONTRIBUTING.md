@@ -29,8 +29,8 @@ Report a security problem in private: see [SECURITY.md](SECURITY.md).
 ## Checks
 
 CI runs all of these for each pull request, each push to `main`, and the release branches `land-pr-<number>` and
-`release-next`. The job `check` passes only when every other
-job passes. A pull request from a fork can wait until the owner allows the run.
+`release-next`. The job `check` passes only when every other job passes. A pull request from a fork can wait until the
+owner allows the run.
 
 | What | Command | Needs |
 |------|---------|-------|
@@ -59,7 +59,7 @@ real relay.
 These tests need Docker. CI runs them, and the shell tests above skip them:
 
 ```sh
-contrib/tests/containers.sh                                        # the cap and the unlock helper on two distributions
+contrib/tests/containers.sh                                        # the cap and the unlock helper on three systems
 AGENT_SIGN_TEST_DOCKER=docker relay/deploy/tests/update_systemd_test.sh    # the updater under systemd, about 6 minutes
 ```
 

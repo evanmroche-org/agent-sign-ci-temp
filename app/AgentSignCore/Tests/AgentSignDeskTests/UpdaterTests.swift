@@ -225,6 +225,8 @@ final class UpdateWorkerTests: XCTestCase {
         // that a trusted commit added.
         for revoke in ["s k1 > allowed_signers; c k1 revoke",
                        "s k1 > allowed_signers; c '' revoke; c k1 vouch",
+                       // A signed merge vouches for the unsigned commit of its branch.
+                       "git checkout -q -b topic; s k1 > allowed_signers; c '' revoke; git checkout -q -; git -c user.signingkey=\"$(cd .. && pwd)/k1\" merge -q --no-ff -S -m merge topic",
                        "s k3 >> allowed_signers; c k1 add; { s k1; s k3; } > allowed_signers; c k3 revoke"] {
             try sh("rm -rf r k1* k2* k3*; ssh-keygen -q -t ed25519 -N '' -f k3")
             let ids = try sh(repoScript + """
@@ -241,6 +243,14 @@ final class UpdateWorkerTests: XCTestCase {
             }
             XCTAssertTrue(try UpdateWorker.verify(s, newest: ids[n - 1]), "k1 is in each file")
         }
+        // A trusted commit with a link in place of the file holds no key.
+        try sh("rm -rf r k1* k2*")
+        let ids = try sh(repoScript + """
+        rm allowed_signers; ln -s f allowed_signers; c k1 link
+        rm allowed_signers; { s k1; s k2; } > allowed_signers; c k2 'Agent Sign release: again'
+        """)
+        try pin("k1", "k2")
+        XCTAssertThrowsError(try UpdateWorker.verify(source(ids[0]), newest: ids[2])) { XCTAssertTrue("\($0)".contains("revoked the key"), "\($0)") }
     }
 
     /// Anyone with push rights can make an unsigned commit. It must not stop the releases after it.
@@ -253,6 +263,15 @@ final class UpdateWorkerTests: XCTestCase {
         try pin("k1")
         XCTAssertTrue(try UpdateWorker.verify(source(ids[0]), newest: ids[3]))
         XCTAssertThrowsError(try UpdateWorker.verify(source(ids[0]), newest: ids[2]))
+        // The unsigned commit revokes another key, and the release of the good key comes right after it.
+        try sh("rm -rf r k1* k2*")
+        let next = try sh(repoScript + """
+        { s k1; s k2; } > allowed_signers; c k1 both
+        s k1 > allowed_signers; c '' revoke
+        c k1 'Agent Sign release: good'
+        """)
+        try pin("k1", "k2")
+        XCTAssertTrue(try UpdateWorker.verify(source(next[1]), newest: next[3]))
     }
 
     /// A signed commit with no marker is no failure and no candidate. A marker does not replace

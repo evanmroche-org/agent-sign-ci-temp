@@ -1,6 +1,6 @@
 # Every check of this repo. It runs for each pull request, for each push to main, and for the branches of a
-# release, with no path filter. The
-# last job, "check", passes only when every other job passes: make that one the required check.
+# release, with no path filter. The last job, "check", passes only when every other job passes: make that one the
+# required check.
 # It has no secrets, and it publishes nothing. No cache is shared between runs.
 name: ci
 on:
