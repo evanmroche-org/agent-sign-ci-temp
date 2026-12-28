@@ -29,6 +29,12 @@ since_release() {
       -c gpg.ssh.program=/usr/bin/ssh-keygen -c gpg.program=/bin/false \
       -c gpg.openpgp.program=/bin/false -c gpg.x509.program=/bin/false verify-commit "$1" >/dev/null 2>&1
   }
+  # signers <commit>: its allowed_signers. Only a plain file counts, as in agent-sign-update.
+  signers() {
+    local blob
+    blob=$(git ls-tree "$1" -- allowed_signers | sed -n 's/^100644 blob \([0-9a-f]*\).*/\1/p')
+    [ -z "$blob" ] || git cat-file blob "$blob"
+  }
   # The same rule as "is_release" in agent-sign-update.
   is_release() {
     line=$(git cat-file commit "$1" | awk 'body && !n++ { print } /^$/ { body = 1 }')
@@ -39,7 +45,7 @@ since_release() {
   git rev-list --first-parent --reverse --fixed-strings --grep="$marker" HEAD >"$tmp/list"
   while read -r c; do
     is_release "$c" || continue
-    git cat-file blob "$c:allowed_signers" >"$tmp/own" 2>/dev/null || continue
+    signers "$c" >"$tmp/own"
     signed "$c" "$tmp/own" || continue
     if [ -n "$base" ] && ! signed "$c" "$tmp/base"; then
       echo "WARNING: this does not count as a release, because no key of the release before it signed it:"
@@ -56,7 +62,7 @@ since_release() {
     show -1 --format='  %h  %an  %ad  %s' "$base"
     [ -z "$first" ] || echo "  It is the first release, so no earlier key vouches for it. Make sure that it is yours."
     # A key that was deleted since then can be a stolen one.
-    git cat-file blob HEAD:allowed_signers >"$tmp/head" 2>/dev/null || : >"$tmp/head"
+    signers HEAD >"$tmp/head"
     if ! signed "$base" "$tmp/head"; then
       echo "  WARNING: no key that is in allowed_signers now signed this release. If the key was stolen, a thief can have"
       echo "  made it, and this list leaves out what is below it. Compare it with \"Installed commit\" in"
@@ -112,6 +118,9 @@ good=$(log HEAD | sed -n 's/^G //p')
 [ -n "$good" ] || { echo "no commit in the history has a signature by a key in allowed_signers" >&2; exit 1; }
 echo "newest commit signed by a key in allowed_signers: ${good%%$'\n'*}"
 if [ "${1:-}" = --tip ]; then
+  # The updaters see no keys in a link or in a file with another mode.
+  [[ "$(git ls-tree HEAD -- allowed_signers)" == "100644 blob "* ]] ||
+    { echo "allowed_signers must be a plain file with the mode 100644. Run: chmod 644 allowed_signers" >&2; exit 1; }
   # release-verify.sh and --since-release look for earlier releases only on the line of first parents. When
   # main moves to a branch that merged main, its releases leave that line. A commit that main has is fine.
   main=$(git rev-parse --verify -q refs/remotes/origin/main || true)
