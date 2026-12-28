@@ -478,6 +478,10 @@ final class CardModelTests: XCTestCase {
         for (old, new, content, word) in words { XCTAssertEqual(line("a", old, new, content: content).word, word) }
         let l = line("a/b/c.swift", .file, .file)
         XCTAssertEqual([l.folder, l.name, l.spoken], ["a/b/", "c.swift", "Changed, a/b/c.swift"])
+        let accent = line(".github/workflows/\u{301}x.yml", nil, .file)
+        XCTAssertEqual(accent.folder, ".github/workflows/")
+        XCTAssertEqual(accent.name, "\u{301}x.yml")
+        XCTAssertEqual(accent.path, ".github/workflows/\u{301}x.yml")
         // Nothing that changes the text around it is drawn, and a cut has its mark.
         XCTAssertEqual(line("src/\u{202E}gpj.exe", nil, .file).path, "src/\u{FFFD}gpj.exe")
         XCTAssertEqual(line("a\nHost: ok", nil, .file).path, "a\u{FFFD}Host: ok")

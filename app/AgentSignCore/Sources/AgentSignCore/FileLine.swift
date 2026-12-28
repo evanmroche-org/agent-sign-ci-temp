@@ -13,7 +13,8 @@ public struct FileLine: Equatable, Sendable {
     public var spoken: String { "\(word), \(path)" }
 
     public init(_ f: ChangedFile) {
-        let path = f.shownPath, end = path.lastIndex(of: "/").map(path.index(after:)) ?? path.startIndex
+        // By scalars: an accent after a slash makes one character with it.
+        let path = f.shownPath.unicodeScalars, end = path.lastIndex(of: "/").map(path.index(after:)) ?? path.startIndex
         folder = String(path[..<end])
         name = String(path[end...])
         (word, symbol) = Self.look(f)
