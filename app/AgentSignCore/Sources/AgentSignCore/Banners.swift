@@ -60,7 +60,7 @@ public enum Banners {
         if r.id != asked { v.refuse(.anotherRequest) }
         var end = RequestPhase(endOf: r)
         // A late banner must not say "Nothing was signed" either.
-        if SharedStore().signatureSent(rk: relay.rk, id: r.id) != nil { end = end?.afterSignature }
+        if SharedStore.hasSignature(rk: relay.rk, id: r.id) { end = end?.afterSignature }
         return CardText.banner(v, ended: end)
     }
 }

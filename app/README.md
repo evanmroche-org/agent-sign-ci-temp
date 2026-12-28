@@ -410,8 +410,8 @@ git config --unset agent-sign.prefer
 The command `pair` asks for the link and does not show it. A script can give the link on stdin. Do not put it in the
 arguments: other programs can read them.
 
-`agent-sign-git-setup` on the relay's machine sets `agent-sign.prefer`, so the Mac and the phone both get
-each git request.
+`agent-sign-git-setup` on the relay's machine sets `agent-sign.prefer` to those of `yk-git,mac-git,git` that the relay
+lists, when it lists more than one. Then each of these devices gets each git request.
 
 The desk keeps its state (paired relays, keys, host pins, the transport key, the device name, the
 icons) in `~/.config/agent-sign/desk`, mode `0700`. `$AGENT_SIGN_DESK_HOME` sets another folder for tests.

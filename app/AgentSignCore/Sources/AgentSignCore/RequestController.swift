@@ -671,8 +671,8 @@ final class KeychainAttempt: SigningAttempt {
 
 struct SharedStore: RequestStore {
     private static var count = RequestCount()
-    private static let denialsKey = "recentDenials", signaturesKey = "sentSignatures"
-    private var defaults: UserDefaults { Store.testDefaults ?? UserDefaults(suiteName: Store.appGroup) ?? .standard }
+    private nonisolated static let denialsKey = "recentDenials", signaturesKey = "sentSignatures"
+    private nonisolated static var defaults: UserDefaults { Store.testDefaults ?? UserDefaults(suiteName: Store.appGroup) ?? .standard }
 
     func checkContext() -> CheckContext { Store.checkContext() }
 
@@ -680,7 +680,7 @@ struct SharedStore: RequestStore {
 
     /// The app and the notification card share it.
     private var denials: RecentDenials {
-        defaults.data(forKey: Self.denialsKey).flatMap { try? JSONDecoder().decode(RecentDenials.self, from: $0) } ?? RecentDenials()
+        Self.defaults.data(forKey: Self.denialsKey).flatMap { try? JSONDecoder().decode(RecentDenials.self, from: $0) } ?? RecentDenials()
     }
 
     func deniedMinutesAgo(_ review: Review, now: Date) -> Int? { denials.minutesAgo(review, now: now) }
@@ -688,23 +688,26 @@ struct SharedStore: RequestStore {
     func denied(_ review: Review, at now: Date) {
         var d = denials
         d.add(review, at: now)
-        defaults.set(try? JSONEncoder().encode(d), forKey: Self.denialsKey)
+        Self.defaults.set(try? JSONEncoder().encode(d), forKey: Self.denialsKey)
     }
 
     /// The app and the notification card share it, for a day.
-    private var signatures: [String: SentSignature] {
-        defaults.data(forKey: Self.signaturesKey).flatMap { try? JSONDecoder().decode([String: SentSignature].self, from: $0) } ?? [:]
+    private nonisolated static var signatures: [String: SentSignature] {
+        defaults.data(forKey: signaturesKey).flatMap { try? JSONDecoder().decode([String: SentSignature].self, from: $0) } ?? [:]
     }
 
     func signatureLeft(_ r: SignRequest, _ sent: SentSignature, relay: Relay, accessUntil: Date?) {
-        var all = signatures.filter { abs(sent.at.timeIntervalSince($0.value.at)) < 24 * 3600 }
+        var all = Self.signatures.filter { abs(sent.at.timeIntervalSince($0.value.at)) < 24 * 3600 }
         all[relay.rk + r.id] = sent
-        defaults.set(try? JSONEncoder().encode(all), forKey: Self.signaturesKey)
+        Self.defaults.set(try? JSONEncoder().encode(all), forKey: Self.signaturesKey)
         keepAccess(r, relay, accessUntil)
     }
 
+    /// Whether a signature left for this request. The notification service asks it outside of the main actor.
+    nonisolated static func hasSignature(rk: String, id: String) -> Bool { signatures[rk + id] != nil }
+
     func signatureSent(rk: String, id: String) -> SentSignature? {
-        var s = signatures[rk + id]
+        var s = Self.signatures[rk + id]
         if s != nil { s?.isLogged = Store.entries.contains { $0.request?.id == id && $0.request?.rk == rk && $0.request?.result == .notConfirmed } }
         return s
     }

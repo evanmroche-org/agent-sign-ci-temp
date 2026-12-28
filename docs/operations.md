@@ -224,6 +224,8 @@ The updaters look only at the newest commit of the branch. All of these must be 
 - A key in the pinned `allowed_signers` signed it with SSH. The updaters never use the file of the
   clone for this.
 - No later commit removed that key. So a revoked key cannot sign a release.
+  A merged branch that started before you added the key, and that changed `allowed_signers`, also counts as such a
+  removal. Then sign the release with an older key.
 
 A signed newest commit with another subject is `not a release`. That is no error. It hides an older
 release below it, so keep the release as the newest commit until every part has it. An unsigned newest

@@ -15,11 +15,12 @@ final class BannerTests: XCTestCase {
     // MARK: Texts
 
     /// The relay can say anything after it has the signature.
-    func testALateBannerDoesNotSayThatNothingWasSigned() throws {
+    @MainActor func testALateBannerDoesNotSayThatNothingWasSigned() throws {
         let old = Store.testDefaults
         defer { Store.testDefaults = old }
         Store.testDefaults = try XCTUnwrap(MemoryDefaults(suiteName: nil))
-        var r = checks.core.request(key: "git", data: Data("x".utf8), publicKey: Data())
+        var r = core.request(key: "login", data: core.userAuth(session: checks.session, hostbound: core.hostBlob), publicKey: core.loginBlob,
+                             binds: [core.bind(session: checks.session)])
         func banner() -> CardText.Banner { Banners.text(r, asked: r.id, relay: core.relay, context: core.context()) }
         for state in ["expired", "denied", "failed"] {
             r.state = state
