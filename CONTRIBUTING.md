@@ -28,7 +28,7 @@ Report a security problem in private: see [SECURITY.md](SECURITY.md).
 
 ## Checks
 
-CI runs all of these for each push and pull request. The job `check` passes only when every other
+CI runs all of these for each pull request and each push to `main`. The job `check` passes only when every other
 job passes. A pull request from a fork can wait until the owner allows the run.
 
 | What | Command | Needs |

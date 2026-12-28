@@ -1,11 +1,12 @@
-# Every check of this repo. It runs for each push and each pull request, with no path filter. The
+# Every check of this repo. It runs for each pull request and each push to main, with no path filter. The
 # last job, "check", passes only when every other job passes: make that one the required check.
 # It has no secrets, and it publishes nothing. No cache is shared between runs.
 name: ci
 on:
   push:
-    # Dependabot's branches get the pull request run.
-    branches-ignore: ["dependabot/**"]
+    # A branch gets the run of its pull request. A run for the push too would do the same work twice, and GitHub
+    # runs only a few macOS jobs at a time.
+    branches: [main]
   pull_request:
   schedule:
     # Once a week: new advisories, new base images for the end to end test, and longer fuzzing.
