@@ -137,11 +137,12 @@ has no download.
 
 ```sh
 gh release download v1.4.0 --repo evanmroche/agent-sign --pattern '*-linux-amd64.tar.gz' --pattern SHA256SUMS
-gh attestation verify agent-sign-1.4.0-linux-amd64.tar.gz --repo evanmroche/agent-sign
+gh attestation verify agent-sign-1.4.0-linux-amd64.tar.gz --repo evanmroche/agent-sign \
+  --signer-workflow evanmroche/agent-sign/.github/workflows/release.yml
 sha256sum --ignore-missing -c SHA256SUMS
 ```
 
-The second command proves that a workflow of this repo on GitHub built the file. `SHA256SUMS` alone finds only a
+The second command proves that the workflow `release` of this repo on GitHub built the file. `SHA256SUMS` alone finds only a
 damaged download, because it comes from the same place. Neither one checks the signature of the owner. The
 workflow checked it before the build. The updaters check it themselves.
 
