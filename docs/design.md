@@ -918,6 +918,99 @@ the relay took the new one, for pushes that are on their way.
   the app (when it comes to the front) and the service extension (on each new push) also remove
   every banner whose `exp` has passed.
 
+### The push service
+
+Only the publisher of the app has the APNs key, so a relay of another person cannot push by itself. The
+push service (`agent-sign-gateway`) passes on its banners. It is optional: a relay with an `apns` block
+sends direct, and a build of the app with no push service never offers it.
+
+```
+pairing:  relay -> phone:    the host of the service, and a push key for this phone
+          phone -> relay:    after a yes: a ticket and a notification key
+request:  relay -> service:  ticket, blob, and expiry, signed with the push key
+          service -> Apple:  the push address from the ticket, the fixed text, and the blob
+```
+
+**Ticket.** `key ID (1 byte) || HPKE enc (32) || ciphertext`, always 561 bytes. HPKE base mode with
+DHKEM(X25519, HKDF-SHA256), HKDF-SHA256, and ChaCha20-Poly1305, no additional data. The info is
+`agent-sign-push-ticket-v1\n<host>`. Spaces fill the text to 512 bytes:
+
+```json
+{"v":1,"tok":"<push address, 64 to 200 lower-case hex>","pk":"<push key, b64>","id":"<b64url of 16 bytes>",
+ "exp":1805241600,"rev":"<b64 of SHA-256 of a 32-byte secret>"}
+```
+
+- The phone makes a ticket for 90 days. It makes a new one after 30 days, and when the push address, the
+  push key, or the key of the service changes. The service refuses an `exp` more than 91 days ahead.
+- `id` and the secret stay the same in each new ticket for one relay, so one revoke ends all of them.
+  After a revoke, the phone makes new ones.
+- The relay cannot read a ticket. It checks only the length.
+- The push key is an Ed25519 key, one for each paired phone. `pairing.json` holds its seed.
+
+**Push.** `POST https://<host>/v1/push`, at most 2048 bytes:
+`{"ticket":"<b64>","blob":"<b64 of 156 bytes>","expires":<Unix>}`. The headers are `Agent-Sign-Time`,
+`Agent-Sign-Nonce` (b64url of 16 bytes), and `Agent-Sign-Auth`: the b64 signature by the push key over
+
+```
+agent-sign-push-v1\n<host>\nPOST\n/v1/push\n<time>\n<nonce>\n<hex SHA-256 of the body>
+```
+
+**Revoke.** `POST /v1/revoke`, from the phone: `{"ticket":"<b64>","secret":"<b64 of 32 bytes>"}`. The
+service then refuses every ticket with this `id`. `GET /healthz` answers `ok`.
+
+An answer is `{"ok":true}` or `{"ok":false,"error":"<error>"}`:
+
+| Status | `error` | The relay |
+|--------|---------|-----------|
+| 200 | | The push went to Apple |
+| 400 | `bad_request` | `failing` |
+| 401 | `bad_auth`, or `clock` with `time` | `failing`. Health names the clock |
+| 403 | `revoked` | Drops the ticket: `no_address` |
+| 410 | `token_dead`, `ticket_ended`, `unknown_key` | Drops the ticket: `no_address`. The app sends a new one |
+| 429 | `slow_down`, with `Retry-After` | `failing`. No other try for this request |
+| 502, 503 | `apple`, `off` | Up to 3 tries while the request lives |
+
+The checks go in this order: size, limit of the address, JSON, ticket, end, revoked, signature, time
+(120 seconds), nonce, limits of the ticket and the phone, then Apple. The service sets each visible word,
+the topic, the priority, and the collapse ID, and cuts `expires` to 75 seconds from now. It sends only
+alerts, and only to production. So the relay sends it no `end` blob, and an answered banner stays until
+the app or the extension runs again.
+
+| Limit | Value |
+|-------|-------|
+| Pushes for each ticket `id` | 20 in 10 minutes, 200 a day |
+| Pushes for each phone | 40 in 10 minutes, 400 a day |
+| Calls from each address (IPv6: /48) | 600 an hour, 60 failures an hour |
+| Revokes | 10 an hour for each address, 5 a day for each phone |
+| Dead push addresses, all callers | 200 an hour. After that, new addresses wait |
+| All pushes | A daily cap from the config |
+
+The service keeps no push address. In memory it holds nonces for 5 minutes, and counters under a keyed
+hash for at most 24 hours. The hash key is new at each start. On disk it has its config, its keys, the
+revoked IDs with their end, and totals for each day. Its log never has an address, a token, a ticket, a
+blob, or a line for one push.
+
+**The relay's side.** `"push_gateway": "https://push.example.com"` in the config turns it on. It has no
+path, query, user, or port, and it cannot be there together with `apns`. The relay follows no redirect.
+In the status, `push` is then
+
+```json
+{"mode": "gateway", "host": "push.example.com", "push_key": "<b64>", "state": "no_address", "ends": 0, "error": ""}
+```
+
+`ends` is when the ticket ends. The phone answers with `POST /v1/token`:
+
+| Choice | Body |
+|--------|------|
+| Banners through the service | `{"apns_token":"","apns_env":"production","ticket":"<b64>","ticket_ends":1805241600,"notify_key":"<b64>"}` |
+| None | `{"apns_token":"","apns_env":"production"}` |
+
+- A relay with a push service answers `409` to a token, and a relay with none answers `409` to a ticket.
+- The relay drops a ticket whose `ticket_ends` is over. Health warns from 14 days before that.
+- The app offers the service only when the build has one, its host is the same as `host`, and the build
+  uses the production push environment. Any other relay cannot send banners to it.
+- `ticket_ends` is a claim of the phone, for display. Only the ticket counts at the service.
+
 ## The relay's files
 
 `relay/README.md` lists the paths and modes on Linux and macOS, and every field of `config.json`.
