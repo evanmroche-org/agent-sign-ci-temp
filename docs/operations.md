@@ -44,8 +44,9 @@ Do the parts in this order. Steps 1 to 7 bring you to the first approved request
 
 1. **Tools.** On the Mac, install Xcode and XcodeGen. On the server, install git, Go, the OpenSSH client, curl,
    and `qrencode`. With `qrencode`, the relay shows a code that the iPhone can scan. On Debian 13,
-   Ubuntu 24.04, or newer: `sudo apt install git golang-go openssh-client curl qrencode`. On an older system,
-   leave out `golang-go`, and install Go from [go.dev/dl](https://go.dev/dl/).
+   Ubuntu 24.04, or newer: `sudo apt install git golang-go openssh-client curl qrencode libnss-systemd`. The
+   automatic updates need `libnss-systemd`. On an older system, leave out `golang-go`, and install Go from
+   [go.dev/dl](https://go.dev/dl/).
 2. **iPhone app.** Copy `app/build.env.example` to `~/.config/agent-sign/build.env` and put in your values. Run
    `./install.sh --phone`. Open the app. Its setup has four steps: **Make your keys**,
    **Connect your server**, **Choose banners**, and **Connect your agent**. Make the keys now.

@@ -60,7 +60,7 @@ The server needs systemd. The clients use `git`, `ssh-add`, and `ssh-keygen`. `q
 `agent-sign pair` shows a code that the iPhone can scan. On Debian 13, Ubuntu 24.04, or newer:
 
 ```sh
-sudo apt install git golang-go openssh-client curl qrencode     # golang-go only to build here
+sudo apt install git golang-go openssh-client curl qrencode libnss-systemd   # golang-go only to build here
 ```
 
 On an older system, leave out `golang-go`, and install Go from [go.dev/dl](https://go.dev/dl/).

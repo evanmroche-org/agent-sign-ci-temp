@@ -251,6 +251,16 @@ test_enable_keeps_the_source() {
   has "fetch main from https://github.com/"
 }
 
+# A dynamic user has no name without libnss-systemd. The message must not blame the key.
+test_no_name_for_the_user_of_the_check() {
+  mkdir "$T/stubs"
+  printf '#!/bin/bash\n[ "$1" != -un ] || exit 1\nexec /usr/bin/id "$@"\n' > "$T/stubs/id"; chmod 755 "$T/stubs/id"
+  local p=$T/stubs:$PATH
+  if PATH=$p AGENT_SIGN_UPDATE_PATH=$p upd enable "$A" > "$T/out" 2>&1; then fail "enable with no user name"; fi
+  has "Install libnss-systemd first"
+  if grep -q "no key in" "$T/out"; then fail "it blames the key"; fi
+}
+
 # All users can read the source, so it must not hold a password.
 test_enable_refuses_a_secret() {
   local u before

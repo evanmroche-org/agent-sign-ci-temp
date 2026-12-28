@@ -104,6 +104,12 @@ verify() {
     verify-commit "$2"
 }
 
+# need_name: ssh-keygen stops when its user has no name. The name of a dynamic user comes from libnss-systemd.
+need_name() {
+  id -un >/dev/null 2>&1 ||
+    die "ssh-keygen cannot check signatures here: the user of the check has no name. Install libnss-systemd first."
+}
+
 # remote_head <repo> <branch>: the newest commit of the branch. Empty when there is no such branch.
 remote_head() {
   heads=$(g ls-remote "$1" "refs/heads/$2") || return 1
@@ -305,6 +311,7 @@ is_release() {
 # --- check: runs in the sandbox. Leaves $checks/export, or nothing. The last line is the result.
 cmd_check() {
   read_conf
+  need_name
   cd "$checks"
   newest=$(remote_head "$repo" "$branch") || die "cannot read $branch of $repo"
   is_commit "$newest" || die "no branch $branch in $repo"
@@ -359,6 +366,7 @@ cmd_check() {
 
 # check-enable <commit> <repo> <branch>: runs in the sandbox. Leaves export/allowed_signers.
 cmd_check_enable() {
+  need_name
   cd "$checks"
   # The build does not use the PATH of root, or its rights. Look for go like the build does.
   goversion=$(PATH=$unit_path GOTOOLCHAIN=local go version 2>/dev/null) ||
