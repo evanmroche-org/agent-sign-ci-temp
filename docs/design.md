@@ -1253,8 +1253,9 @@ it asks, and when each one gets its push. See "Signing with whichever device ans
 A git signature can go to every device at once, and the first answer decides. Any of the keys may
 sign, because the sshsig blob does not name the key. So every candidate must be a signing key on
 GitHub, and in `allowed_signers` wherever signatures are verified. `agent-sign-git-setup` sets
-`agent-sign.prefer` to `yk-git,git` when the relay lists both keys. "The git wrapper" says what the
-client does.
+`agent-sign.prefer` to those of `yk-git,mac-git,git` that the relay lists, when it lists more than one. So
+every paired device gets the request, and a desk whose YubiKey is out signs with `mac-git`. "The git
+wrapper" says what the client does.
 
 ### The request
 

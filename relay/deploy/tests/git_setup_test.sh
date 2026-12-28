@@ -17,6 +17,7 @@ unset SSH_AUTH_SOCK
 export AGENT_SIGN_SOCK="$T/agent.sock" AGENT_SIGN_GIT="$T/agent-sign-git"
 ssh-keygen -q -t ecdsa -N '' -C iphone-agent-sign-git -f "$T/git"
 ssh-keygen -q -t ecdsa -N '' -C yubikey-yk-git -f "$T/yk"
+ssh-keygen -q -t ecdsa -N '' -C mac-se-mac-git -f "$T/mac"
 agent() { SSH_AUTH_SOCK=$AGENT_SIGN_SOCK ssh-add -q "$@" 2>/dev/null; }
 
 fails=0
@@ -40,7 +41,7 @@ eq "none of them changes the config" "$(config)" "$before"
 
 echo "== clear errors"
 out=$(setup); eq "no key: exit status" "$?" 1
-has "no key" "$out" "Pair the phone first"
+has "no key" "$out" "Pair a device"
 out=$(AGENT_SIGN_SOCK=$T/none setup)
 has "no socket" "$out" "No relay socket"
 if [ "$(id -u)" != 0 ]; then
@@ -92,6 +93,40 @@ signed() {
   [ "$fails" = 0 ]
 ) || fails=$((fails + 1))
 fresh
+
+echo "== each set of paired devices"
+state=$HOME/.local/state/agent-sign
+only() { SSH_AUTH_SOCK=$AGENT_SIGN_SOCK ssh-add -q -D 2>/dev/null; for k; do agent "$T/$k"; done; }
+# devices NAME KEY PREFER [KEY...]: what the setup and --env take when the relay lists these keys.
+devices() {
+  name=$1 want=$2 prefer=$3; shift 3
+  fresh; gpg_user; before=$(config); only "$@"
+  setup >/dev/null; eq "$name: exit status" "$?" 0
+  eq "$name: the key" "$(cat "$(git config --global user.signingkey)")" "$(cat "$T/$want.pub")"
+  eq "$name: the list" "$(git config --global agent-sign.prefer)" "$prefer"
+  # shellcheck disable=SC2016  # the inner shell expands it
+  eq "$name: --env" "$(setup --env >"$T/env"; HOME=$T sh -c '. "$1"; cat "$(git config user.signingkey)"; git config agent-sign.prefer' sh "$T/env")" "$(cat "$T/$want.pub")${prefer:+
+$prefer}"
+  # The list is ours in a second run, also after a change of the program.
+  git config --global gpg.ssh.program /opt/new; setup >/dev/null; setup >/dev/null
+  setup --undo >/dev/null; git config --global gpg.ssh.program '/opt/op ssh/sign'
+  eq "$name: undo" "$(config)" "$before"
+}
+devices "only the phone" git "" git
+devices "only the Mac" mac "" mac
+devices "only the YubiKey" yk "" yk
+devices "the Mac and its YubiKey" mac yk-git,mac-git yk mac
+devices "the phone and the Mac" git mac-git,git git mac
+devices "the phone and the YubiKey" git yk-git,git git yk
+devices "all three" git yk-git,mac-git,git git yk mac
+fresh; only; out=$(setup); eq "none: exit status" "$?" 1
+has "none: the reason" "$out" "lists no git key"
+eq "none: no change" "$(config)$(ls "$state" 2>/dev/null)" ""
+# The phone goes, and the Mac stays: the second run takes the key of the Mac.
+only git mac; setup >/dev/null; only mac; setup >/dev/null
+eq "the phone is gone: the key" "$(cat "$(git config --global user.signingkey)")" "$(cat "$T/mac.pub")"
+eq "the phone is gone: no list" "$(git config --global agent-sign.prefer)" ""
+only git yk; fresh
 
 echo "== undo after a change by hand"
 gpg_user; setup >/dev/null
@@ -149,7 +184,7 @@ SSH_AUTH_SOCK=$AGENT_SIGN_SOCK ssh-add -q -D 2>/dev/null
 ssh-keygen -q -t ecdsa -N '' -C "x'; touch $T/PWNED; : ' iphone-agent-sign-git" -f "$T/evil"
 agent "$T/evil"
 out=$(setup --env); eq "only that key: exit status" "$?" 1
-has "only that key: the reason" "$out" "Pair the phone first"
+has "only that key: the reason" "$out" "Pair a device"
 agent "$T/git"
 setup --env >"$T/env"
 sh -c '. "$1"' sh "$T/env"

@@ -1,6 +1,5 @@
 #!/bin/sh
-# Sets git, for the user who runs it, to sign with the phone's git key through Agent Sign when asked
-# (git commit -S). Signing stays off by default: git signs only when asked.
+# Sets git, for the user who runs it, to sign through Agent Sign when asked (git commit -S). Signing stays off by default: git signs only when asked.
 #   agent-sign-git-setup            set it up in the global git config
 #   agent-sign-git-setup --undo     put back the settings that it changed
 #   agent-sign-git-setup --env      print shell lines that set the same for one process tree only
@@ -10,9 +9,9 @@
 # The first setup saves the old git settings in ~/.local/state/agent-sign/git-setup.saved for --undo.
 # The public key is in ~/.local/state/agent-sign/git-setup.pub, or git-env.pub for --env. After a change
 # of the key, run the same command again.
-# When the relay lists both the YubiKey's yk-git and the phone's git key, it also sets
-# agent-sign.prefer to yk-git,git, so agent-sign-git signs with the YubiKey while the desk is active
-# and with the phone otherwise.
+# It takes the git key of the phone. Without one, it takes the key of the Mac, and then the YubiKey's.
+# When the relay lists more than one of them, it also sets agent-sign.prefer to all of them, for example
+# yk-git,mac-git,git. Then every paired device gets each request, and the first approval wins.
 # AGENT_SIGN_SOCK and AGENT_SIGN_GIT override the socket and the agent-sign-git path.
 # Only POSIX sh, git, ssh-add, grep, sed, and head. It works on Linux and macOS.
 set -eu
@@ -48,10 +47,12 @@ saved=$state/git-setup.saved
 keyfile=$state/git-setup.pub
 envkey=$state/git-env.pub
 cur() { git config --global --get "$1" || true; }
-# True for a value that Agent Sign writes: the wrapper as the program, the phone's key as the key.
+# True for a value that Agent Sign writes: the wrapper as the program, the key file as the key.
 our_prog() { case "$1" in '') return 1 ;; "$PROG"|agent-sign-git|*/agent-sign-git) return 0 ;; *) return 1 ;; esac; }
 # An older setup set the key itself, with key::.
 our_key() { case "$1" in "$keyfile" | "key::"*" iphone-agent-sign-git") return 0 ;; *) return 1 ;; esac; }
+
+our_prefer() { case "$1" in yk-git,git | yk-git,mac-git | mac-git,git | yk-git,mac-git,git) return 0 ;; *) return 1 ;; esac; }
 
 old() { [ ! -e "$saved" ] || sed -n "s/^$1=//p" "$saved"; }
 
@@ -80,8 +81,8 @@ save_old() {
       user.signingkey) if [ "$our_k" = yes ]; then v=$(old "$k"); fi ;;
       gpg.ssh.program) if [ "$our_p" = yes ]; then v=$(old "$k"); fi ;;
       agent-sign.prefer)
-        # After a setup, yk-git,git is ours even when somebody changed the program.
-        if [ "$our_p" = yes ] || { [ -e "$saved" ] && [ "$v" = yk-git,git ]; }; then v=$(old "$k"); fi ;;
+        # After a setup, our list is ours even when somebody changed the program.
+        if [ "$our_p" = yes ] || { [ -e "$saved" ] && our_prefer "$v"; }; then v=$(old "$k"); fi ;;
     esac
     [ -z "$v" ] || printf '%s=%s\n' "$k" "$v"
   done > "$saved.tmp"
@@ -140,13 +141,17 @@ keys=$(SSH_AUTH_SOCK=$SOCK ssh-add -L 2>&1) || rc=$?
 [ "$rc" -le 1 ] || { echo "The relay at $SOCK does not answer: $keys" >&2; exit 1; }
 # A paired device writes its key's comment. Take only a line with exactly this comment, because
 # the line goes into the key file.
-key=$(printf '%s\n' "$keys" | LC_ALL=C grep '^ecdsa-sha2-nistp256 [A-Za-z0-9+/=]* iphone-agent-sign-git$' | head -1 || true)
-[ -n "$key" ] || { echo "The relay at $SOCK lists no iphone-agent-sign-git key. Pair the phone first." >&2; exit 1; }
-# The YubiKey's git key comes from the desk signer, with the comment yubikey-yk-git.
+key='' names='' count=0
+# The last one that is there gives the key file. The relay asks a device once, for its first key in the
+# list that it can use. So the Mac's own key signs when the YubiKey is out.
+for k in yk-git:yubikey-yk-git mac-git:mac-se-mac-git git:iphone-agent-sign-git; do
+  line=$(printf '%s\n' "$keys" | LC_ALL=C grep "^ecdsa-sha2-nistp256 [A-Za-z0-9+/=]* ${k#*:}\$" | head -1 || true)
+  [ -n "$line" ] || continue
+  key=$line names=${names:+$names,}${k%%:*} count=$((count + 1))
+done
+[ -n "$key" ] || { echo "The relay at $SOCK lists no git key. Pair a device that has one first: the iPhone, or the Mac." >&2; exit 1; }
 prefer=
-if printf '%s\n' "$keys" | grep -q ' yubikey-yk-git$'; then
-  prefer=yk-git,git
-fi
+[ "$count" = 1 ] || prefer=$names
 # write_key FILE puts the public key there, with a rename.
 write_key() {
   mkdir -p "$state"
@@ -178,9 +183,10 @@ git config --global gpg.ssh.program "$PROG"
 git config --global user.signingkey "$keyfile"
 if [ -n "$prefer" ]; then
   git config --global agent-sign.prefer "$prefer"
-  echo "git signs with the YubiKey at an active desk, else the phone, when asked: git commit -S"
+  echo "git signs when asked: git commit -S. Every device with one of these keys gets the request: $prefer"
+  echo "The first approval wins. So GitHub, and each allowed_signers file, needs all of these keys."
 else
   git config --global --unset agent-sign.prefer || true
-  echo "git signs with the phone when asked: git commit -S"
+  echo "git signs with the key $names when asked: git commit -S"
 fi
 echo "SSH_AUTH_SOCK must be $SOCK in the shell or the agent's service."

@@ -150,7 +150,9 @@ for old in "/opt/op" "/opt/op mine" ""; do
   done
 done
 start /opt/op
-mac on >/dev/null; gitsetup >/dev/null; mac off >/dev/null
+mac on >/dev/null
+eq "the route asks the phone, the Mac, and the YubiKey" "$(git config --global agent-sign.prefer)" yk-git,mac-git,git
+gitsetup >/dev/null; mac off >/dev/null
 eq "off keeps the program that the git setup needs" "$(git config --global gpg.ssh.program)" "$bin/agent-sign-git"
 gitsetup --undo >/dev/null
 mac on >/dev/null; gitsetup >/dev/null; gitsetup --undo >/dev/null

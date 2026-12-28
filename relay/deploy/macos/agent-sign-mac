@@ -10,7 +10,7 @@
 #   - launchctl setenv SSH_AUTH_SOCK <relay socket>: apps and shells started after this use
 #     the relay. A running app keeps its old value until it restarts.
 #   - git config --global gpg.ssh.program agent-sign-git, and agent-sign.prefer (AGENT_SIGN_PREFER,
-#     default yk-git,git). The old values are saved and put back by "off".
+#     default yk-git,mac-git,git). The old values are saved and put back by "off".
 #     git uses the program only with gpg.format=ssh. "on" does not change gpg.format, because
 #     that breaks an OpenPGP setup. It tells you when git does not sign through Agent Sign.
 #   - a LaunchAgent (agent-sign.route) that runs "agent-sign-mac login" at each login, because
@@ -28,7 +28,7 @@ setup_saved=$state/git-setup.saved   # what "agent-sign-git-setup --undo" puts b
 label=agent-sign.route
 plist=$HOME/Library/LaunchAgents/$label.plist
 domain=gui/$(id -u)
-prefer=${AGENT_SIGN_PREFER:-yk-git,git}
+prefer=${AGENT_SIGN_PREFER:-yk-git,mac-git,git}
 self=$(cd "$(dirname "$0")" && pwd)/$(basename "$0")
 if [ -n "${AGENT_SIGN_GIT:-}" ]; then
   prog=$AGENT_SIGN_GIT
