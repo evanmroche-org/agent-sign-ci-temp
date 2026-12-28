@@ -4,8 +4,8 @@
 # binary), and a LaunchAgent that runs the app. Run without sudo, from anywhere.
 #   app/desk/install.sh            build, install, and start
 #   app/desk/install.sh --dry-run  print the steps, change nothing
-#   app/desk/install.sh --remove   stop and remove the LaunchAgent, the app, the command, and
-#                                  the files of a failed install
+#   app/desk/install.sh --remove   stop and remove the LaunchAgent, the app, the command, the
+#                                  versions that the updater keeps, and the files of a failed install
 #   (--dry-run works with --remove too, in either order)
 #   app/desk/install.sh --stage <dir> [--commit <sha>]
 #                                  build, then write only <dir>/Agent Sign Desk.app (signed ad hoc).
@@ -66,6 +66,9 @@ if [ "$REMOVE" = 1 ]; then
   step "$lsregister -u '$app' || true"
   step "rm -f '$plist' '$bin/agent-sign-desk'"
   step "rm -rf '$app' '$new' '$app.old' '$staging'"
+  # What the updater keeps next to the app: the previous version, and versions that it prepared or replaced.
+  # The names are in Updater.swift.
+  step "rm -rf '$HOME/Applications/.agent-sign-desk-previous.app' '$HOME/Applications/.agent-sign-desk-staged-'* '$HOME/Applications/.agent-sign-desk-old-'*.app"
   echo "removed. The pairing files stay in $state."
   exit 0
 fi

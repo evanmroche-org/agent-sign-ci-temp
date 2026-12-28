@@ -70,8 +70,14 @@ if command -v git >/dev/null 2>&1; then
     eq "a checkout, by a path in capital letters" "$(info "$T/stage/Agent Sign Desk.app")" "1.5.0 1 1.5.0 $(g rev-parse HEAD)"
   fi
 fi
+# What the updater leaves there, and names that are not its own.
+A=$HOME/Applications
+mkdir -p "$A/.agent-sign-desk-previous.app/Contents" "$A/.agent-sign-desk-staged-0A1B/Agent Sign Desk.app" "$A/.agent-sign-desk-old-0A1B.app" \
+  "$A/Other.app" "$A/.agent-sign-desk-notes"
+desk --remove --dry-run; eq "--remove --dry-run removes nothing" "$(find "$A" -maxdepth 1 -name '.agent-sign-desk-*' | wc -l | tr -d ' ')" 4
 desk --remove; eq "remove: exit status" "$?" 0
-eq "the app is gone" "$(ls "$HOME/Applications")" ""
+eq "the app and the files of the updater are gone, and other files stay" "$(ls -A "$A" | tr '\n' ' ')" ".agent-sign-desk-notes Other.app "
+desk --remove; eq "a second remove: exit status" "$?" 0
 
 [ "$fails" = 0 ] || { cat "$T/out"; echo "$fails check(s) failed"; exit 1; }
 echo PASS
