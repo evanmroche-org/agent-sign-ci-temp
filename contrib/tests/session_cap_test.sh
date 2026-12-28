@@ -181,18 +181,20 @@ if command -v systemd-socket-activate >/dev/null; then
   echo "== a real dual-stack listener"
   first=$port
   port=$((first + 1))
-  sed -e '/^ListenAddress/d' -e "s/^Port .*/Port $port/" -e "s|^PidFile.*|PidFile $T/sshd2.pid|" "$T/sshd_config" >"$T/sshd2_config"
-  systemd-socket-activate -l "[::]:$port" "$SSHD" -D -e -f "$T/sshd2_config" 2>&1 |
+  sed -e '/^ListenAddress/d' -e "s/^Port .*/Port $port/" "$T/sshd_config" >"$T/sshd2_config"
+  # One sshd for each connection. The sshd of Ubuntu 22.04 cannot take over the listener.
+  systemd-socket-activate --accept --inetd -l "[::]:$port" "$SSHD" -i -e -f "$T/sshd2_config" 2>&1 |
     while IFS= read -r l; do printf '%s host sshd[1]: %s\n' "$EPOCHREALTIME" "$l" >>"$T/sshd.log"; done &
   sleep 1
   echo "[127.0.0.1]:$port $(cat "$T/hostkey.pub")" >>"$T/known_hosts"
   sed "s/^PORT=.*/PORT=$port/" "$T/cap.conf" >"$T/cap4.conf"
   newkey dual; cert "$T/dual" 3 reqDual
   connect z "$T/dual"
+  open "the connection is there" "$pid_z"
+  has "the listener is dual-stack" "$(PATH=$PATH:/usr/sbin ss -tnH state established "( sport = :$port )")" "::ffff:127\.0\.0\.1\]:$port_z"
   sleep 3
   has "ends its connections" "$(CONF=$T/cap4.conf cap)" "^ending: 127\.0\.0\.1:$port_z "
   closed "it is gone" "$pid_z"
-  [ ! -s "$T/sshd2.pid" ] || kill "$(cat "$T/sshd2.pid")" 2>/dev/null
   port=$first
 fi
 
