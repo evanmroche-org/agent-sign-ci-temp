@@ -564,14 +564,25 @@ public struct DeskStore {
     public var data: DeskData { load("desk-state.json", DeskData.self) ?? DeskData() }
     public var history: HistoryFile { HistoryFile(dir.appendingPathComponent("history.json")) }
 
+    /// nil only when the file does not exist. One that cannot be read throws: a new key over it would end every pairing.
+    private func keyFile(_ url: URL) throws -> Data? {
+        do {
+            return try Data(contentsOf: url)
+        } catch let e as CocoaError where e.code == .fileReadNoSuchFile {
+            return nil
+        } catch {
+            throw KeyError("\(url.path) cannot be read (\(error.localizedDescription)). Agent Sign does not write over it, because every pairing needs it. Correct its owner and its permissions, then try again.")
+        }
+    }
+
     /// The desk's transport key: a Secure Enclave key on the Mac, kept as its encrypted
     /// dataRepresentation, which only this Mac's Secure Enclave can load. It signs API calls only.
     public func transport() throws -> TransportSigner {
         if ProcessInfo.processInfo.environment["AGENT_SIGN_DESK_SOFTWARE_TRANSPORT"] == "1" {
             // Tests only: a software key in the test's own folder.
             let url = dir.appendingPathComponent("transport.soft")
-            if let d = try? Data(contentsOf: url), let k = try? P256.Signing.PrivateKey(rawRepresentation: d) {
-                return SoftwareTransport(key: k)
+            if let d = try keyFile(url) {
+                return SoftwareTransport(key: try P256.Signing.PrivateKey(rawRepresentation: d))
             }
             let k = P256.Signing.PrivateKey()
             try k.rawRepresentation.write(to: url, options: .atomic)
@@ -579,7 +590,7 @@ public struct DeskStore {
         }
         guard SecureEnclave.isAvailable else { throw KeyError("This Mac has no Secure Enclave.") }
         let url = dir.appendingPathComponent("transport.se")
-        if let d = try? Data(contentsOf: url) {
+        if let d = try keyFile(url) {
             return EnclaveDeskTransport(key: try SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: d))
         }
         let k = try SecureEnclave.P256.Signing.PrivateKey()

@@ -28,6 +28,18 @@ final class DeskSafetyTests: XCTestCase {
         try? FileManager.default.removeItem(at: dir)
     }
 
+    // MARK: The transport key
+
+    /// Every pairing needs this key, so only a file that is not there gives a new one.
+    func testATransportKeyThatCannotBeReadStays() throws {
+        guard SecureEnclave.isAvailable else { throw XCTSkip("no Secure Enclave") }
+        let point = try store.transport().publicPoint, file = dir.appendingPathComponent("transport.se").path
+        chmod(file, 0)
+        XCTAssertThrowsError(try store.transport()) { XCTAssertTrue("\($0)".contains(file), "\($0)") }
+        chmod(file, 0o600)
+        XCTAssertEqual(try store.transport().publicPoint, point)
+    }
+
     // MARK: PIN tries
 
     func testPINTriesStopAtTheLimitAndAfterTwoAtOnce() {
