@@ -25,8 +25,9 @@ public struct SSHLoginCheck: RequestCheck {
         var j = i + 1
         while j < t.count, t[j].hasPrefix("-") {
             if t[j] == "--" { j += 1; break }
-            let flags = t[j].dropFirst()
-            j += (flags.count == 1 && withValue.contains(flags.first!)) ? 2 : 1
+            // Options can stand in one word, such as "-tp". The first one with a value takes the rest of the word, or the next word.
+            let flags = t[j].dropFirst(), first = flags.firstIndex(where: withValue.contains)
+            j += first.map { flags.index(after: $0) == flags.endIndex } == true ? 2 : 1
         }
         guard j < t.count else { return nil }
         var d = String(t[j])
