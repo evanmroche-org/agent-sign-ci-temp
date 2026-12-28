@@ -42,12 +42,9 @@ from 1.21, downloads that version by itself. On Debian 13, Ubuntu 24.04, or newe
 `sudo apt install git golang-go` is enough. The Go of an older system is too old. There, install Go from
 [go.dev/dl](https://go.dev/dl/).
 
-From the root of the source:
-
-```sh
-relay/deploy/build.sh                  # makes relay/dist/agent-sign-<release>-<commit>-linux-amd64/
-GOARCH=arm64 relay/deploy/build.sh     # for an ARM server
-```
+From the root of the source, `relay/deploy/build.sh` makes the folder
+`relay/dist/agent-sign-<release>-<commit>-linux-amd64/`. For an ARM server, use
+`GOARCH=arm64 relay/deploy/build.sh`.
 
 `build.sh` refuses a tree with changes, unless `AGENT_SIGN_ALLOW_DIRTY=1`. The release is the
 version in the subject of the newest release commit, or `dev`. `AGENT_SIGN_RELEASE` and
@@ -60,8 +57,10 @@ The server needs systemd. The clients use `git`, `ssh-add`, and `ssh-keygen`. `q
 `agent-sign pair` shows a code that the iPhone can scan. On Debian 13, Ubuntu 24.04, or newer:
 
 ```sh
-sudo apt install git golang-go openssh-client curl qrencode libnss-systemd   # golang-go only to build here
+sudo apt install git golang-go openssh-client curl qrencode libnss-systemd
 ```
+
+`golang-go` is necessary only to build on this machine.
 
 On an older system, leave out `golang-go`, and install Go from [go.dev/dl](https://go.dev/dl/).
 
@@ -173,8 +172,10 @@ Without push the relay works, but a request waits in the app until you open it.
    ```sh
    sudo systemctl restart agent-sign && sleep 2
    sudo agent-sign health
-   sudo journalctl -u agent-sign -n 5 | grep apns     # no line means that push is on
+   sudo journalctl -u agent-sign -n 5 | grep apns
    ```
+
+   When the last command prints no line, push is on.
 
 5. Make a request with the app closed. The phone must show a notification.
 
@@ -323,10 +324,11 @@ tailscale serve --bg --https=8443 http://127.0.0.1:7443
 The relay URL is then `https://<mac>.<tailnet>.ts.net:8443`. Do not serve it under a path on port
 443. The devices sign the full path, so a path prefix breaks the relay's check of each call.
 
-Install it with no sudo, from the root of the source. You need Go 1.26.12 or later on the Mac (`brew install go`):
+Install it with no sudo, from the root of the source. You need Go 1.26.12 or later on the Mac (`brew install go`).
+The first command only prints the steps:
 
 ```sh
-relay/deploy/macos/install.sh --dry-run https://my-mac.example-tailnet.ts.net:8443    # prints the steps
+relay/deploy/macos/install.sh --dry-run https://my-mac.example-tailnet.ts.net:8443
 relay/deploy/macos/install.sh https://my-mac.example-tailnet.ts.net:8443
 ```
 

@@ -56,11 +56,12 @@ pictures for 7 days.
 Tests need no signing key of yours and no running relay. Unset `SSH_AUTH_SOCK` when it points at a
 real relay.
 
-These tests need Docker. CI runs them, and the shell tests above skip them:
+These tests need Docker. CI runs them, and the shell tests above skip them. The first one tests the cap and the
+unlock helper on three systems. The second one tests the updater under systemd, and takes about 6 minutes:
 
 ```sh
-contrib/tests/containers.sh                                        # the cap and the unlock helper on three systems
-AGENT_SIGN_TEST_DOCKER=docker relay/deploy/tests/update_systemd_test.sh    # the updater under systemd, about 6 minutes
+contrib/tests/containers.sh
+AGENT_SIGN_TEST_DOCKER=docker relay/deploy/tests/update_systemd_test.sh
 ```
 
 ## Rules for a change
@@ -100,7 +101,12 @@ git fetch origin pull/<number>/head:pr-<number>
 git switch main && git pull --ff-only
 git merge --no-ff -S pr-<number>
 .github/scripts/allowed-signers.sh --tip
-git push origin HEAD:refs/heads/land-pr-<number>      # wait until "check" is green
+git push origin HEAD:refs/heads/land-pr-<number>
+```
+
+Wait until the job `check` is green. Then push `main`:
+
+```sh
 git push origin main
 ```
 
@@ -123,20 +129,24 @@ what the updaters check.
    ```
 
 3. Wait until the job `check` is green.
-4. Look at what the release installs:
+4. Look at what the release installs. Use the script of a commit that you trust, because a commit of another person
+   can change the script. `sudo agent-sign-update status` on a relay shows such a commit as `Installed commit`:
 
    ```sh
-   .github/scripts/allowed-signers.sh --since-release
+   git show <installed commit>:.github/scripts/allowed-signers.sh | bash -s -- --since-release
    ```
+
+   Before the first release, no installed commit has this option. Then read `.github/scripts/allowed-signers.sh`
+   first, and run it with `--since-release`.
 
    Read each change that you do not know, and each change of `allowed_signers`. The updaters check only the
    newest commit, so your signature on it stands for every commit below it.
 5. Make the signed release commit on top. It can be empty. Read the subject on the approval card
-   before you approve:
+   before you approve. The second command checks the signature and the version:
 
    ```sh
    git commit --allow-empty -S -m "Agent Sign release: 1.4.0"
-   .github/scripts/allowed-signers.sh --tip      # checks the signature and the version
+   .github/scripts/allowed-signers.sh --tip
    git push origin HEAD:refs/heads/release-next
    ```
 

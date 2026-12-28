@@ -102,7 +102,7 @@ want 0 "There is no earlier release. Nothing checked these commits:" "--since-re
 want 0 "  stranger" "--since-release lists all commits without a release" since
 as key "Agent Sign release: 1.4.0"
 want 0 "It is the first release" "--since-release says that nothing vouches for the first release" since
-want 0 $'that release:\n  none' "--since-release has nothing to list right after a release" since
+want 0 $'then and now:\n  none' "--since-release has nothing to list right after a release" since
 want 0 "" "--since-release leaves out what is below the last release" lacks stranger
 want 0 "" "--since-release is quiet about the same keys" lacks "allowed_signers CHANGED"
 as key "signed by the owner"
@@ -123,7 +123,23 @@ as key "Agent Sign release: 1.5.1"
 want 0 "" "--since-release starts at the next release of the owner" lacks "?[2Ksubject"
 want 0 "" "--since-release calls only one release the first" lacks "It is the first release"
 as other "with the new key"
-want 0 $'that release:\n  none' "--since-release takes a key of the last release" since
+want 0 $'then and now:\n  none' "--since-release takes a key of the last release" since
+# The owner deletes a stolen key. What the thief signed before that is in the list.
+as other "signed by the thief"
+echo "owner namespaces=\"git\" $(cat "$T/key.pub")" > allowed_signers
+git add . && as key "revoke"
+want 0 "  signed by the thief" "--since-release lists what a deleted key signed" since
+# The form in CONTRIBUTING.md: the script of a trusted commit.
+from_stdin() { bash -s -- --since-release <"$here/allowed-signers.sh"; }
+want 0 "  signed by the thief" "--since-release works from the stdin" from_stdin
+
+# zsh, the shell of a Mac, gives a comment behind a command to the command.
+# shellcheck disable=SC2016  # The backticks are the fence of a block, for awk.
+comments=$(cd "$here/../.." && git ls-files -z '*.md' | xargs -0 awk '
+  FNR == 1 { code = 0 }
+  /^ *```/ { code = !code && /```(sh|bash|zsh|console)?$/; next }
+  code && /(^|[[:space:]])#([[:space:]]|$)/ { print FILENAME ":" FNR }')
+want 0 "" "no command in a guide has a comment: $comments" [ -z "$comments" ]
 
 # The last job of ci.yml must wait for every other job.
 jobs=$(sed -n '/^jobs:/,$s/^  \([a-z0-9-]*\):$/\1/p' "$here/../workflows/ci.yml" | grep -vx check | sort | tr '\n' ' ')

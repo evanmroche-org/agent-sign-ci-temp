@@ -130,8 +130,10 @@ Take the key from `ssh-add -L`: `iphone-agent-sign-login`, `mac-se-mac-login`, o
    install -m 0755 vm/agent-sign-unlock vm/agent-sign-lock /usr/local/bin/
    install -m 0644 vm/50-agent-sign.conf /etc/ssh/ssh_config.d/
    ssh-keyscan -t ed25519 10.0.0.1 > /etc/ssh/agent-sign_known_hosts
-   ssh-keygen -lf /etc/ssh/agent-sign_known_hosts   # compare it with the same command on the server's own key file
+   ssh-keygen -lf /etc/ssh/agent-sign_known_hosts
    ```
+
+   Compare the last line with the output of the same command on the server's own key file.
 
 3. Optional: `install -m 0644 vm/unlock.conf.example /etc/agent-sign/unlock.conf` and change it.
    With no `CA_KEY`, the unlock asks for `ssh-ca`, or for `yk-ca` when the relay lists only that one. With

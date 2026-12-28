@@ -7,7 +7,8 @@
 #                                               HEAD is a release, its subject must have a version
 #   .github/scripts/allowed-signers.sh --since-release
 #                                               no checks: shows what the next release installs. Run it
-#                                               before you make the release commit
+#                                               before you make the release commit, and take the script from
+#                                               a commit that you trust: a new commit can change it
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
@@ -54,10 +55,12 @@ since_release() {
     show -1 --format='  %h  %an  %ad  %s' "$base"
     [ -z "$first" ] || echo "  It is the first release, so no earlier key vouches for it. Make sure that it is yours."
     echo
-    echo "Commits since then with no signature by a key of that release:"
+    # A key that was deleted since then can be a stolen one.
+    git cat-file blob HEAD:allowed_signers >"$tmp/head" 2>/dev/null || : >"$tmp/head"
+    echo "Commits since then with no signature by a key that is in allowed_signers then and now:"
     git rev-list --topo-order "$base..HEAD" >"$tmp/list"
     while read -r c; do
-      if signed "$c" "$tmp/base"; then continue; fi
+      if signed "$c" "$tmp/base" && signed "$c" "$tmp/head"; then continue; fi
       n=$((n + 1))
       show -1 --format='  %h  %an  %ad  %s' "$c"
     done <"$tmp/list"

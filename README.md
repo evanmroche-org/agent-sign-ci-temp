@@ -65,18 +65,20 @@ No server yet? The iPhone app has a demo, and the Mac app shows a sample request
 
 4. **Install the relay on the server**, in the copied folder. The four values are a name for the relay, its
    https address, the IP address of the proxy, and the user that the agent runs as.
+   The last command prints `ok`:
 
    ```sh
    sudo ./install.sh build-vm https://signer.example.com 10.0.0.2 agent
-   sudo agent-sign health      # prints ok
+   sudo agent-sign health
    ```
 
 5. **Pair.** `sudo agent-sign pair` prints a link. It also shows a code to scan when the package `qrencode` is
    installed. Follow the setup in the app.
-6. **Connect your agent, and approve your first request.** On the server:
+6. **Connect your agent, and approve your first request.** On the server, start with a new login as the user of the
+   agent, here `agent`:
 
    ```sh
-   sudo -iu agent             # the user of the agent, with a new login
+   sudo -iu agent
    echo 'export SSH_AUTH_SOCK=/run/agent-sign/agent.sock' >> ~/.profile
    . ~/.profile
    agent-sign-git-setup

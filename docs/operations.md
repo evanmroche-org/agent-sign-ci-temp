@@ -60,12 +60,15 @@ Do the parts in this order. Steps 1 to 7 bring you to the first approved request
    ```sh
    git clone https://github.com/evanmroche/agent-sign.git
    cd agent-sign
-   relay/deploy/build.sh                                    # on an ARM server: GOARCH=arm64 relay/deploy/build.sh
+   relay/deploy/build.sh
    sudo tailscale serve --bg --https=443 http://127.0.0.1:7443
    cd relay/dist/agent-sign-*
    sudo ./install.sh build-vm https://signer.example.com 127.0.0.1 agent
-   sudo agent-sign health                                   # prints ok
+   sudo agent-sign health
    ```
+
+   The last command prints `ok`. To build for an ARM server on another machine, use
+   `GOARCH=arm64 relay/deploy/build.sh`.
 
    Keep only one build in `relay/dist`. Else the `cd` line fails. Delete the older folder first.
 
@@ -121,12 +124,13 @@ runs. Before you begin, make sure that you have a second way in.
 
 1. As each user that ran its git setup, run that old script again with `--undo`. Take the old `SSH_AUTH_SOCK` line out of
    `~/.profile`.
-2. Find the old relay and its unit:
+2. Find the old relay and its unit. The first command shows the program and its pid. The first line of the second one
+   shows the unit. The third one shows the timer of its updater, if it has one:
 
    ```sh
-   sudo ss -ltnp 'sport = :7443'      # shows the program and its pid
-   systemctl status <pid>             # the first line shows the unit
-   systemctl list-timers --all        # shows the timer of its updater, if it has one
+   sudo ss -ltnp 'sport = :7443'
+   systemctl status <pid>
+   systemctl list-timers --all
    ```
 
 3. Stop both, and keep them off after a restart: `sudo systemctl disable --now <unit> <timer>`.
@@ -150,11 +154,11 @@ before it. Read [CHANGELOG.md](../CHANGELOG.md) before each update.
 
 Agent Sign Desk keeps each relay, itself, and the iPhone app on the same release:
 
-```sh
-agent-sign-desk update                 # one line for the system, and one row for each part
-agent-sign-desk update now             # look for a release, and update every part
-agent-sign-desk update retry <part>    # try one part again: a relay's name, desk, or iphone
-```
+| Command | What it does |
+|---|---|
+| `agent-sign-desk update` | Shows one line for the system, and one row for each part |
+| `agent-sign-desk update now` | Looks for a release, and updates every part |
+| `agent-sign-desk update retry <part>` | Tries one part again: the name of a relay, `desk`, or `iphone` |
 
 - The desk must run. When it does not, it takes the request at its next start.
 - Two switches are in the settings of the desk, under **General**, **Updates**. With **Check for updates
@@ -207,11 +211,11 @@ before that. For a profile of a free account, it does so after half of its life.
 
 Check each relay (with no `sudo` on a Mac):
 
-```sh
-agent-sign version            # the new release and commit
-sudo agent-sign health        # ok
-sudo agent-sign devices       # the same devices and keys as before
-```
+| Command | What it must show |
+|---|---|
+| `agent-sign version` | The new release and commit |
+| `sudo agent-sign health` | `ok` |
+| `sudo agent-sign devices` | The same devices and keys as before |
 
 Then lock the phone and make a request. The notification must come, and **Approve** must work.
 
@@ -232,9 +236,11 @@ release below it, so keep the release as the newest commit until every part has 
 commit is a failed check.
 
 So a release installs every change since the last release, as root on each relay. The commits below it can
-have no signature. They can come from other people. Before you sign a release, run
-`.github/scripts/allowed-signers.sh --since-release` in the source. It lists the commits that no key of the
-last release signed, the changed files, and each change of `allowed_signers`.
+have no signature. They can come from other people. Before you sign a release, list
+them with `allowed-signers.sh --since-release`. Take the script from a commit that you trust, as step 4 of
+"Make a release" in [CONTRIBUTING.md](../CONTRIBUTING.md#make-a-release) says. It lists each commit that has no
+signature by a key that is in `allowed_signers` at the last release and also now. It also lists the changed files,
+and each change of `allowed_signers`.
 
 After an install, the `allowed_signers` of the release becomes the pinned file. So the keys change only
 through a release that a trusted key signed, or by your hand (see "Replace a key").
@@ -274,10 +280,11 @@ see [Know this](#know-this). No command submits the app to the App Store.
 2. Put the three profiles and the app's number in `~/.config/agent-sign/build.env`. The keys are in
    [app/README.md](../app/README.md#build-and-install-on-the-mac).
 3. Make an API key in App Store Connect and download the `.p8` file. In the settings of the desk, open
-   **iPhone app**, choose **TestFlight**, and click **Add upload key…**. Or run at a terminal:
+   **iPhone app**, choose **TestFlight**, and click **Add upload key…**. Or run at a terminal.
+   The first command asks for the issuer ID:
 
    ```sh
-   agent-sign-desk phone key AuthKey_ABC123DEFG.p8    # asks for the issuer ID
+   agent-sign-desk phone key AuthKey_ABC123DEFG.p8
    agent-sign-desk phone channel testflight
    ```
 
@@ -518,10 +525,11 @@ This is the safe way, and it needs no gap. A label makes a second key of the sam
 1. Make the new key. On the iPhone: **New key…**, then the kind and a label, for example `2027`. The
    key is `git-2027`. On the desk: **New Mac key…**, or `agent-sign-desk key new git 2027`.
 2. Add its public key to every place in "Where each key is trusted".
-3. Use it. For git, set `user.signingkey`, because `agent-sign-git-setup` takes no key with a label:
+3. Use it. For git, set `user.signingkey`, because `agent-sign-git-setup` takes no key with a label.
+   For a key of the Mac, the comment is `mac-se-mac-git-2027`:
 
    ```sh
-   comment=iphone-agent-sign-git-2027        # for a key of the Mac: mac-se-mac-git-2027
+   comment=iphone-agent-sign-git-2027
    key=~/.local/state/agent-sign/git-2027.pub
    SSH_AUTH_SOCK=/run/agent-sign/agent.sock ssh-add -L | grep " $comment\$" > "$key" &&
      git config --global user.signingkey "$key"
@@ -566,10 +574,8 @@ release.
 **All old keys are gone:** pin again by hand, for a commit that you trust and that the new key
 signed:
 
-```sh
-sudo agent-sign-update enable <commit>      # each Linux relay
-./install.sh --mac --repin               # the Mac, with that commit checked out
-```
+- On each Linux relay, run `sudo agent-sign-update enable <commit>`.
+- On the Mac, check out that commit, and run `./install.sh --mac --repin`.
 
 ### The APNs key
 
@@ -840,10 +846,8 @@ Make sure that your second way in works.
 because the uninstall removes the script. Take the `SSH_AUTH_SOCK` line out of `~/.profile`, or out of the unit of the
 agent. Else ssh asks a relay that is gone. Then, in the bundle folder:
 
-```sh
-sudo ./install.sh --uninstall            # keeps the config, relay.key, and the pairing
-sudo ./install.sh --uninstall --purge    # deletes them too, and the user agent-sign
-```
+- `sudo ./install.sh --uninstall` keeps the config, `relay.key`, and the pairing.
+- `sudo ./install.sh --uninstall --purge` deletes them too, and the user `agent-sign`.
 
 `--purge` cannot be undone. It keeps `unlock.conf`, `session-cap.conf`, and `ca.fp`, and it lists
 them. It also removes the sandbox key and its drop-in. The line `userdel: group agent-sign not removed because it has other members` is harmless. The

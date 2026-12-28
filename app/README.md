@@ -287,27 +287,29 @@ off until the name matches exactly. A delete from the YubiKey then asks for the 
 
 The same from the command line (the PIN comes from the terminal or stdin, never an argument):
 
-```bash
-agent-sign-desk key new git oss                         # mac-git-oss (--allow-password: the login password works too)
-agent-sign-desk key delete mac-git-oss --confirm mac-git-oss
-agent-sign-desk key add yk-ca                           # the agent shows 9d, Agent Sign does not
-agent-sign-desk key remove yk-git --confirm yk-git      # stays on the YubiKey
-agent-sign-desk key create yk-ca                        # empty slot 9d only, asks for the PIN
-agent-sign-desk key delete yk-ca --confirm yk-ca --from-yubikey --allow-yubikey-delete   # shows the serial and fingerprint, then asks for the PIN
-agent-sign-desk key sync                                # send the key set to every relay again
-```
+| Command | What it does |
+|---|---|
+| `agent-sign-desk key new git oss` | Makes `mac-git-oss`. With `--allow-password`, the login password works too |
+| `agent-sign-desk key delete mac-git-oss --confirm mac-git-oss` | Deletes the key |
+| `agent-sign-desk key add yk-ca` | Registers a key that the agent shows and Agent Sign does not |
+| `agent-sign-desk key remove yk-git --confirm yk-git` | Removes the key from Agent Sign. It stays on the YubiKey |
+| `agent-sign-desk key create yk-ca` | Makes a key in slot 9d, only when the slot is empty. Asks for the PIN |
+| `agent-sign-desk key delete yk-ca --confirm yk-ca --from-yubikey --allow-yubikey-delete` | Shows the serial and the fingerprint, asks for the PIN, and deletes the key from the YubiKey |
+| `agent-sign-desk key sync` | Sends the key set to every relay again |
 
 ### The YubiKey as a certificate authority
 
 Use **Make key…** for the SSH access key on the page **Keys**, or `agent-sign-desk key create yk-ca`. Or make
-the key by hand. This replaces any key that is already in 9d, so check `ykman piv info` first:
+the key by hand. This replaces any key that is already in 9d, so check `ykman piv info` first.
+The certificate is necessary, because PKCS#11 lists only slots with one. `yk-load` loads the YubiKey into the agent
+again. The last command prints the line for the `cert-authority` entry of the server:
 
 ```bash
 ykman piv keys generate --algorithm ECCP256 --pin-policy ONCE --touch-policy ALWAYS 9d yk-ca.pem
-ykman piv certificates generate --subject "CN=Agent Sign CA" 9d yk-ca.pem   # PKCS#11 lists only slots with a certificate
-yk-load                                                                    # load the YubiKey into the agent again
-agent-sign-desk key add yk-ca                                                 # register it, and send it to every relay
-ssh-keygen -i -m PKCS8 -f yk-ca.pem                                        # the line for the server's cert-authority entry
+ykman piv certificates generate --subject "CN=Agent Sign CA" 9d yk-ca.pem
+yk-load
+agent-sign-desk key add yk-ca
+ssh-keygen -i -m PKCS8 -f yk-ca.pem
 ```
 
 On the server, add a second `cert-authority` line with that key, and its fingerprint as a second
@@ -391,17 +393,23 @@ shows a warning. `--repin` pins the `allowed_signers` of a HEAD that you trust. 
 
 ### The command line
 
+From the root of the source, `./install.sh --mac` builds and installs the app, and starts the LaunchAgent
+`agent-sign.desk`. The program is then `~/.local/bin/agent-sign-desk`. To get the link for `pair`, run
+`sudo agent-sign pair` on the relay's machine.
+
+| Command | What it does |
+|---|---|
+| `agent-sign-desk pair` | Asks for the link, registers the keys as device `mac-desk`, and makes the Mac keys that are missing |
+| `agent-sign-desk list` | Lists the paired relays and the keys |
+| `agent-sign-desk try` | Opens the approval window with a sample, and signs nothing |
+| `agent-sign-desk show` | Shows the window of the running desk |
+| `agent-sign-desk trust SHA256:<fp> <name>` | Names a host key |
+| `agent-sign-desk update` | Shows the version and the state of every part |
+| `agent-sign-desk phone` | Shows how the iPhone gets a new version |
+
+To sign every commit with the YubiKey and never the phone, run this on the relay's machine:
+
 ```bash
-./install.sh --mac                          # from the repo root: builds and installs the app, starts the LaunchAgent agent-sign.desk
-# on the relay's machine: sudo agent-sign pair   (copy the link)
-~/.local/bin/agent-sign-desk pair            # asks for the link, registers the keys as device mac-desk, and makes the Mac keys that are missing
-~/.local/bin/agent-sign-desk list
-~/.local/bin/agent-sign-desk try               # opens the approval window with a sample, signs nothing
-~/.local/bin/agent-sign-desk show              # shows the window of the running desk
-~/.local/bin/agent-sign-desk trust SHA256:<fp> <name>    # names a host key
-~/.local/bin/agent-sign-desk update            # the version and the state of every part
-~/.local/bin/agent-sign-desk phone             # how the iPhone gets a new version
-# on the relay's machine, to sign every commit with the YubiKey and never the phone:
 SSH_AUTH_SOCK=/run/agent-sign/agent.sock ssh-add -L | grep ' yubikey-yk-git$' > ~/.local/state/agent-sign/yk-git.pub
 git config user.signingkey ~/.local/state/agent-sign/yk-git.pub
 git config --unset agent-sign.prefer
@@ -445,12 +453,15 @@ Each developer's settings live in one file, `~/.config/agent-sign/build.env` (or
 | `AGENT_SIGN_APPLE_ID` | for TestFlight | | The number of the app in App Store Connect (App Information, Apple ID) |
 
 None of these is a secret. Never put a key, an issuer ID, or a password in this file.
+Make the file, and put your own values in it:
 
 ```bash
 mkdir -p ~/.config/agent-sign
-cp app/build.env.example ~/.config/agent-sign/build.env   # then put in your own values
-./install.sh --phone    # from the repo root: checks the tools, builds, and installs on AGENT_SIGN_DEVICE
+cp app/build.env.example ~/.config/agent-sign/build.env
 ```
+
+Then run `./install.sh --phone` from the root of the source. It checks the tools, builds, and installs on
+`AGENT_SIGN_DEVICE`.
 
 `./install.sh --phone` runs `app/build.sh install`. All commands of `build.sh`:
 
@@ -527,11 +538,11 @@ A sample is one state of a screen with invented data. Only debug builds have the
 iPhone only the simulator build. `SampleState.swift` lists every state, and says if the state may show
 Approve. To add a sample, make a subclass of `SampleSet` in a file of its own: no list must change.
 
-```bash
-app/ui/check.sh quick desk.              # the Mac states that start with "desk.", as PNG files, with checks
-agent-sign-desk gallery desk.ready          # one sample on the screen (debug build)
-app/build.sh ui                          # the iPhone samples: pictures, buttons, accessibility audit
-```
+| Command | What it does |
+|---|---|
+| `app/ui/check.sh quick desk.` | Checks the Mac states that start with `desk.`, and writes them as PNG files |
+| `agent-sign-desk gallery desk.ready` | Shows one sample on the screen (debug build) |
+| `app/build.sh ui` | Opens the iPhone samples: pictures, buttons, and the accessibility audit |
 
 The checks fail for a wrong Approve or Deny button, for an empty picture, and for a long text whose end is
 not on the picture. They do not say that a screen looks good: open the pictures.
