@@ -282,10 +282,10 @@ if [ "$mac" = 1 ]; then
 - Agent Sign Desk: ~/Applications/Agent Sign Desk.app, the command ~/.local/bin/agent-sign-desk, and its state in $desk_state"
   if [ "$relay" = 1 ]; then
     next="$next
-- Pair the desk: run ~/.local/bin/agent-sign pair here, then: ~/.local/bin/agent-sign-desk pair '<link>'"
+- Pair the desk: run ~/.local/bin/agent-sign pair here. Then open Agent Sign Desk, choose Relays, Pair a relay, and paste the link."
   else
     next="$next
-- Pair the desk: run 'sudo agent-sign pair' on the relay host, then: ~/.local/bin/agent-sign-desk pair '<link>'"
+- Pair the desk: run 'sudo agent-sign pair' on the relay host. Then open Agent Sign Desk, choose Relays, Pair a relay, and paste the link."
   fi
 fi
 

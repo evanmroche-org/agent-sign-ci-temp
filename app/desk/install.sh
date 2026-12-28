@@ -14,8 +14,8 @@
 #                                  bundle.sh reads the commit from git.
 # The root ./install.sh --mac calls this script. Use that one.
 # The desk keeps its pairing state in ~/.config/agent-sign/desk.
-# Pairing is separate: on the relay host run `sudo agent-sign pair`, then here
-#   ~/.local/bin/agent-sign-desk pair '<link>'
+# Pairing is separate: on the relay host run `sudo agent-sign pair`, then paste the link in the app, on the
+# page Relays. The link is a secret, so do not give it to a command: other programs can read arguments.
 set -eu
 DRY=0
 REMOVE=0
@@ -135,4 +135,4 @@ if [ "$DRY" = 0 ] && [ -f "$log" ] && [ "$(wc -c < "$log")" -gt 5000000 ]; then
 fi
 step "launchctl bootstrap 'gui/$uid' '$plist' || { sleep 2; launchctl bootstrap 'gui/$uid' '$plist'; }"
 echo "installed: $app (menu bar). State: $state. Logs: ~/Library/Logs/agent-sign-desk.log"
-echo "Pair: on the relay host 'sudo agent-sign pair', then: $bin/agent-sign-desk pair '<link>'"
+echo "Pair: run 'sudo agent-sign pair' on the relay host. Then open Agent Sign Desk, choose Relays, Pair a relay, and paste the link."
