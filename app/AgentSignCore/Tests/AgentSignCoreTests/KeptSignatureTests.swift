@@ -136,4 +136,93 @@ final class KeptSignatureTests: XCTestCase {
         XCTAssertEqual(b.phase, .approved)
         XCTAssertEqual(Store.entries.count, 1)
     }
+
+    /// The reply to the first signature comes late. Meanwhile the same ID asks for something else.
+    func testLateReplyAndSameID() async {
+        w.answerReply = nil
+        let a = await open(w.login())
+        a.approve(); await w.attempts[0].finish(.success(sig), w)
+        XCTAssertEqual(a.phase, .sending(.approve))
+        a.disappeared()
+        // The second card has a relay object of its own, so that the first call stays open.
+        let w2 = World(); w2.trustHost(); w2.tenths = w.tenths
+        defer { w2.stopped = true }
+        var r = w.access()
+        w2.reply = .success(r)
+        let b = RequestController(relay: w.core.relay, requestID: r.id, services: RequestServices(
+            relay: w2, newAttempt: { let x = RequestControllerTests.Attempt(); w2.attempts.append(x); return x }, store: Store2(w: w, w2: w2),
+            now: { w2.now }, sleep: { try await w2.sleep($0) }), words: .iPhone)
+        b.appeared(); await w2.pass(1.4)
+        XCTAssertEqual(b.phase, .ready)
+        r.state = "failed"; r.result = "client went away"
+        w2.answerReply = .failure(RelayError("HTTP 409", status: 409, current: r))
+        b.approve(); await w2.attempts[0].finish(.success(sig), w2)
+        XCTAssertEqual(b.phase, .notConfirmed(timeOver: true))
+        w.tenths = w2.tenths
+        w.answerReply = .failure(RelayError("HTTP 409", status: 409, current: w.ended("expired")))
+        await w.run()
+        XCTAssertEqual(a.phase, .notConfirmed(timeOver: true))
+        XCTAssertEqual(Store.entries.count, 2, "each signature has a line")
+    }
+    /// The checks of the first world: its keys belong to the requests.
+    struct Store2: RequestStore {
+        let w: World, w2: World, s = SharedStore()
+        func checkContext() -> CheckContext { w.checkContext() }
+        func requestNumber(rk: String, id: String, now: Date) -> Int { 1 }
+        func deniedMinutesAgo(_ review: Review, now: Date) -> Int? { nil }
+        func denied(_ review: Review, at now: Date) {}
+        func signatureLeft(_ r: SignRequest, _ x: SentSignature, relay: Relay, accessUntil: Date?) { s.signatureLeft(r, x, relay: relay, accessUntil: accessUntil) }
+        func signatureSent(_ r: SignRequest, relay: Relay) -> SentSignature? { s.signatureSent(r, relay: relay) }
+        func approved(_ r: SignRequest, _ review: Review, relay: Relay, accessUntil: Date?) {}
+        func log(_ entry: HistoryEntry) { s.log(entry) }
+    }
+
+    /// Another card signed. The relay gives the open card other data in its last answer.
+    func testOpenCardAndChangedData() async {
+        w.answerReply = refused
+        let app = await open(w.login()), note = await open(w.login())
+        note.approve(); await w.attempts[0].finish(.success(sig), w)
+        w.reply = .success(w.login { $0.remote = "x"; $0.state = "expired" }); await w.pass(4)
+        XCTAssertFalse(Store.entries.contains { $0.request?.result == .refused }, "the page says: Nothing was signed")
+    }
+
+    /// 8 hours left. The owner then picks 15 minutes, and the relay says approved before a second signature.
+    func testPickedAfterTheSignature() async throws {
+        w.answerReply = refused
+        let c = await open(w.access())
+        let all = try XCTUnwrap(c.review?.durations), long = try XCTUnwrap(all.filter { Danger.access($0) == nil }.max())
+        c.pick(long); await w.pass(1.4)
+        c.approve(); await w.attempts[0].finish(.success(sig), w)
+        XCTAssertEqual(w.attempts[0].duration, long)
+        XCTAssertEqual(c.phase, .signFailed(.notAccepted))
+        c.perform(.tryAgain); await w.run(); c.cancel(); c.pick(all.min()!)
+        XCTAssertEqual(c.choices.time, all.min()!)
+        var r = w.access(); r.state = "approved"
+        w.reply = .success(r); await w.pass(4)
+        XCTAssertEqual(Store.entries.first?.request?.granted, long)
+    }
+
+    /// Two cards sign the same request, the longer time first.
+    func testTwoCardsSignTwoTimes() async throws {
+        w.answerReply = refused
+        let a = await open(w.access()), b = await open(w.access())
+        let long = try XCTUnwrap(a.review?.durations.filter { Danger.access($0) == nil }.max())
+        a.pick(long); await w.pass(1.4)
+        a.approve(); await w.attempts[0].finish(.success(sig), w)
+        await w.pass(1)
+        b.approve(); await w.attempts[1].finish(.success(sig), w)
+        b.disappeared(); a.disappeared()
+        XCTAssertTrue(Store.entries.contains { $0.request?.granted == long })
+    }
+
+    func testOldFile() throws {
+        let v = Checks.content(w.login(), relay: w.core.relay, context: w.checkContext())
+        let e = HistoryEntry(date: Date(), v, request: w.login(), relay: w.core.relay, result: .approved, asked: Date(), signedHere: true, words: .iPhone)
+        var t = String(decoding: try JSONEncoder().encode(e), as: UTF8.self)
+        t = t.replacingOccurrences(of: #""signedHere":true,"#, with: "").replacingOccurrences(of: #","signedHere":true"#, with: "")
+        XCTAssertFalse(t.contains("signedHere"))
+        let old = try JSONDecoder().decode(HistoryEntry.self, from: Data(t.utf8))
+        XCTAssertNil(old.request?.signedHere); XCTAssertTrue(old.hasSignature)
+        XCTAssertNoThrow(try JSONDecoder().decode([String: SentSignature].self, from: Data(#"{"a":{"at":1,"granted":900,"isLogged":true}}"#.utf8)))
+    }
 }

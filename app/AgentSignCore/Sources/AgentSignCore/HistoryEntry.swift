@@ -1,4 +1,10 @@
+import CryptoKit
 import Foundation
+
+extension SignRequest {
+    /// Names what a device signs. A relay can use an ID again for other content.
+    var contentHash: String { Data(SHA256.hash(data: Data("\(key)\n\(data)".utf8))).base64EncodedString() }
+}
 
 /// One line of the history, as a device stores it. The words come from `CardText` rules, so a stored
 /// entry holds only what the card showed, and which of it was a claim.
@@ -64,6 +70,8 @@ public struct HistoryEntry: Codable, Equatable, Identifiable, Sendable {
         public var count: Int?
         /// A signature for the request left this device, whatever the relay says about the end. Nil: no.
         public var signedHere: Bool?
+        /// SHA-256 of the key and the data, for a line with `signedHere`.
+        public var content: String?
 
         /// The act in the history. After an approval of SSH access, the time is the main fact.
         public var done: String { kind == .access ? granted.map { "Let \(relay) log in for \(CardText.time($0))" } ?? act : act }
@@ -139,7 +147,7 @@ public struct HistoryEntry: Codable, Equatable, Identifiable, Sendable {
             id: r.id, act: CardText.oneLine(v), kind: v.kind, level: RiskLevel.of(v, picked: granted), result: result,
             reason: reason ?? why, relay: relay.name, rk: relay.rk, device: relay.device, key: r.key,
             granted: result == .approved || result == .notConfirmed ? granted : nil, signedID: result == .approved ? signedID ?? state?.signedID : nil, asked: asked, from: from, checkedTitle: card.checkedTitle,
-            checked: checked, claims: claims, unknownHostKey: v.refusal == nil ? v.unknownHostKey : nil, signedHere: signedHere ? true : nil)))
+            checked: checked, claims: claims, unknownHostKey: v.refusal == nil ? v.unknownHostKey : nil, signedHere: signedHere ? true : nil, content: signedHere ? r.contentHash : nil)))
     }
 
     /// The result for the phase in which a card ended. Nil: the request is still open.
