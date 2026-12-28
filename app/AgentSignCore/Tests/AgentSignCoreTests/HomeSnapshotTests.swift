@@ -607,6 +607,37 @@ final class HomeSnapshotTests: XCTestCase {
         XCTAssertEqual(q.sheet?.id, "pair")
     }
 
+    /// iOS drops a sheet that opens over an alert of a page, so a question that comes by itself waits.
+    func testWhenAQuestionMayOpenByItself() {
+        var q = ScreenQueue<Sheet, String>()
+        XCTAssertTrue(q.isFree(pages: 0))
+        XCTAssertFalse(q.isFree(pages: 1), "a page can show an alert")
+        q.show(Sheet(id: "a"))
+        XCTAssertFalse(q.isFree(pages: 0))
+        q.close("a")
+        XCTAssertFalse(q.isFree(pages: 0), "the sheet still moves away")
+        q.closed()
+        XCTAssertTrue(q.isFree(pages: 0))
+        q.say("done")
+        XCTAssertFalse(q.isFree(pages: 0))
+    }
+
+    /// A key change can end after the owner closed its sheet and opened another one.
+    func testAKeyChangeClosesOnlyItsOwnSheet() {
+        var q = ScreenQueue<Sheet, String>()
+        q.show(Sheet(id: "card"))
+        XCTAssertNil(q.end("newKey", after: .made([])))
+        XCTAssertEqual(q.sheet?.id, "card")
+        q.close("card")
+        q.closed()
+        q.show(Sheet(id: "newKey"))
+        XCTAssertNil(q.end("newKey", after: .canceled))
+        XCTAssertEqual(q.end("newKey", after: .refused("why")), "why")
+        XCTAssertEqual(q.sheet?.id, "newKey")
+        XCTAssertNil(q.end("newKey", after: .deleted))
+        XCTAssertNil(q.sheet)
+    }
+
     func testLinksAndObstacles() {
         func why(_ link: String) -> String? { do { _ = try PairingLink(link); return nil } catch { return PhoneText.badLink(error).fact } }
         XCTAssertEqual(why("https://example.com"), "This is not an Agent Sign pairing link.")
