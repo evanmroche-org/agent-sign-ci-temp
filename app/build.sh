@@ -85,10 +85,17 @@ ui_options() {
 if [ "$cmd" = ui-test ]; then
   runs=("$target"/*.xctestrun)
   { [ ${#runs[@]} = 1 ] && [ -f "${runs[0]}" ]; } || die 2 "$target must have one .xctestrun file"
-  ui_options
-  xcodebuild test-without-building -xctestrun "${runs[0]}" -destination "$simulator" "${more[@]}" "$@" </dev/null ||
-    die 20 "the UI tests failed"
-  exit 0
+  log=$(mktemp "${TMPDIR:-/tmp}/agent-sign-ui.XXXXXX")
+  trap 'rm -f "$log"' EXIT
+  for try in 1 2; do
+    ui_options
+    if xcodebuild test-without-building -xctestrun "${runs[0]}" -destination "$simulator" "${more[@]}" "$@" </dev/null 2>&1 | tee "$log"; then exit 0; fi
+    # On a busy machine, the test service of a new simulator can stop. Then no test gave a result, and one more try is
+    # fair. A check that failed gets no second try.
+    if [ "$try" = 2 ] || grep -q ': error: -\[' "$log" || ! grep -qE 'Restarting after unexpected exit|Lost connection to testmanagerd' "$log"; then break; fi
+    echo "build.sh: the simulator lost its test service. One more try" >&2
+  done
+  die 20 "the UI tests failed"
 fi
 
 tmp=""

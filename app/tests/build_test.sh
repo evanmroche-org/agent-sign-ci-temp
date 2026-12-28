@@ -45,6 +45,12 @@ stub xcodebuild <<'S'
 printf '%s|' "$@" >> "$T/log"; echo >> "$T/log"
 [ ! -t 0 ] && [ -z "$(cat)" ] || exit 1
 [ ! -e "$T/ctl/build-fails" ] || { echo "error: no"; exit 65; }
+if [ "$1" = test-without-building ]; then
+  # Each line of the file is the output of one failed run.
+  [ -s "$T/ctl/ui" ] || exit 0
+  head -n 1 "$T/ctl/ui"; sed 1d "$T/ctl/ui" > "$T/ctl/ui.new"; mv "$T/ctl/ui.new" "$T/ctl/ui"
+  exit 65
+fi
 while [ $# -gt 0 ]; do
   case $1 in
     archive|-exportArchive) step=$1 ;;
@@ -126,6 +132,29 @@ logged "the argument" "-configuration|Release|"
 want 0 "installed: $out/AgentSign.app" "deploy" deploy "$out/AgentSign.app"
 logged "on the iPhone of the settings" "device install app --device $phone"
 (cd "$T" && want 0 "" "deploy with a relative path" deploy "my out/AgentSign.app")
+
+# The UI tests from a finished build. Only a lost test service gives one more try.
+mkdir "$T/products"
+runs() { is "$1" "$(grep -c '^test-without-building|' "$T/log")" "$2"; }
+lost="Restarting after unexpected exit, crash, or test timeout; summary will include totals"
+want 2 "must have one .xctestrun file" "ui-test with no build" ui-test "$T/products"
+touch "$T/products/a.xctestrun"
+want 0 "" "ui-test" ui-test "$T/products" -only-testing:A
+logged "ui-test gives the build and the arguments" "-xctestrun|$T/products/a.xctestrun|-destination|platform=iOS Simulator,name=iPhone 17|-parallel-testing-enabled|NO|-only-testing:A|"
+runs "one run" 1
+echo "$lost" > "$T/ctl/ui"
+want 0 "" "ui-test after a lost test service" ui-test "$T/products"
+runs "one more run" 2
+printf '%s\n' "$lost" "$lost" "$lost" > "$T/ctl/ui"
+want 20 "the UI tests failed" "ui-test with the service lost twice" ui-test "$T/products"
+runs "not a third run" 2
+echo "A.swift:3: error: -[A.B c] : XCTAssert failed. $lost" > "$T/ctl/ui"
+want 20 "the UI tests failed" "ui-test with a check that failed" ui-test "$T/products"
+runs "no second run after a check that failed" 1
+echo "xcodebuild: error: Unable to find a device" > "$T/ctl/ui"
+want 20 "the UI tests failed" "ui-test with another error" ui-test "$T/products"
+runs "no second run after another error" 1
+is "ui-test leaves no file" "$(ls -A "$TMPDIR")" ""
 
 want 2 "needs a path" "package with no folder" package
 want 2 "one app" "deploy with two apps" deploy a b
