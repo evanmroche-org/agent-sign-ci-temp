@@ -197,11 +197,13 @@ jobs:
       - name: The session cap and the unlock helper with two versions of OpenSSH
         run: contrib/tests/containers.sh
 
+  # GitHub runs 5 macOS jobs at a time, and all other runs of the account count too. So the work is in jobs of about
+  # the same length, the app for the UI tests has one build, and the long parts of "ui" come first.
   macos:
     runs-on: macos-26
-    timeout-minutes: 60
+    timeout-minutes: 45
     env:
-      # Apple takes uploads from Xcode 26 or later only. The same version as in the job "ui".
+      # The same version as in the jobs "ui" and "apps".
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -217,8 +219,6 @@ jobs:
       - name: Test the relay with the race detector
         working-directory: relay
         run: go test -race ./...
-      - name: Shell tests
-        run: .github/scripts/shell-tests.sh
       - name: Test the core package against this relay
         timeout-minutes: 20 # A test that waits for a person must not use the time of the whole job.
         working-directory: app/AgentSignCore
@@ -234,6 +234,24 @@ jobs:
             exit 1
           fi
           grep -E "RelayIntegrationTests testGitSignatureEndToEnd.* passed" "$RUNNER_TEMP/swift.log"
+
+  apps:
+    # The Mac app and the iPhone app as people get them, and the shell tests on a Mac.
+    runs-on: macos-26
+    timeout-minutes: 45
+    env:
+      # Apple takes uploads from Xcode 26 or later only.
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: relay/go.mod
+          cache: false
+      - name: Shell tests
+        run: .github/scripts/shell-tests.sh
       - name: Build the desk app as its updater does
         # From here on, each step runs after a failure too, so one run shows every failure.
         if: ${{ !cancelled() }}
@@ -252,30 +270,16 @@ jobs:
           echo "$XCODEGEN_SHA256  xcodegen.zip" | shasum -a 256 -c
           unzip -q xcodegen.zip
           echo "$PWD/xcodegen/bin" >> "$GITHUB_PATH"
-      - name: Build the iPhone app for the simulator, unsigned
-        if: ${{ !cancelled() }}
-        # No dotfile in CI, so build.sh uses the values in app/build.env.example.
-        run: app/build.sh sim | tail -n 60
       - name: Archive the iPhone app as for the App Store, unsigned
         if: ${{ !cancelled() }}
         run: app/build.sh archive-check | tail -n 80
 
-  ui:
-    # The iPhone screens in the simulator: the buttons, and Apple's accessibility audit. In parts,
-    # because each screen takes a few seconds. A new group of screens needs a place in one of them.
+  ui-build:
+    # Builds the iPhone app for the simulator with its UI tests, once for all parts of the job "ui".
     runs-on: macos-26
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        screens:
-          - "card.,selftest.,icons."
-          - "phase.,refused.,fit.,stress.,motion."
-          - "home.,setup.,install.,pair."
-          - "sheet.,demo.,banner."
-          - "detail."
-          # The tests that choose their screens themselves: the room of the cards, and the notifications.
-          - "rest"
+    timeout-minutes: 30
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -287,11 +291,51 @@ jobs:
           echo "$XCODEGEN_SHA256  xcodegen.zip" | shasum -a 256 -c
           unzip -q xcodegen.zip
           echo "$PWD/xcodegen/bin" >> "$GITHUB_PATH"
+      - name: Build
+        # No dotfile in CI, so build.sh uses the values in app/build.env.example.
+        run: app/build.sh ui-build ARCHS=arm64 | tail -n 60
+      - name: Pack
+        # A plain artifact loses the right to run a file.
+        run: tar -czf "$RUNNER_TEMP/ui-products.tgz" -C app/build/dd/Build/Products .
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ui-products
+          path: ${{ runner.temp }}/ui-products.tgz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  ui:
+    # The iPhone screens in the simulator: the buttons, and Apple's accessibility audit. In parts,
+    # because each screen takes a few seconds. A new group of screens needs a place in one of them.
+    needs: ui-build
+    runs-on: macos-26
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        screens:
+          - "card.,selftest.,icons."
+          - "sheet.,demo.,banner.,phase."
+          # "rest": also the tests that choose their screens themselves: the room of the cards, and the notifications.
+          - "rest,refused.,fit.,stress."
+          - "detail.,motion."
+          - "home.,setup.,install.,pair."
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ui-products
+          path: ${{ runner.temp }}
       - name: Start the simulator
         # A new machine can need some minutes before it knows its simulators.
-        env:
-          DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
         run: |
+          mkdir "$RUNNER_TEMP/products"
+          tar -xzf "$RUNNER_TEMP/ui-products.tgz" -C "$RUNNER_TEMP/products"
           for _ in $(seq 20); do
             if xcrun simctl boot "iPhone 17" || xcrun simctl list devices booted | grep -F "iPhone 17 ("; then break; fi
             sleep 15
@@ -299,16 +343,14 @@ jobs:
           xcrun simctl bootstatus "iPhone 17"
       - name: UI tests
         env:
-          DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
           AGENT_SIGN_SIMULATOR: iPhone 17
           AGENT_SIGN_UI_RESULT: ${{ runner.temp }}/ui.xcresult
-          GALLERY_ONLY: ${{ matrix.screens }}
+          SCREENS: ${{ matrix.screens }}
         run: |
-          tests=-only-testing:AgentSignUITests/GalleryUITests/testEverySample
-          if [ "$GALLERY_ONLY" = rest ]; then
-            GALLERY_ONLY="" tests=-skip-testing:AgentSignUITests/GalleryUITests/testEverySample
-          fi
-          app/build.sh ui "$tests" | tail -n 200
+          export GALLERY_ONLY=${SCREENS#rest,}
+          tests=()
+          [ "$GALLERY_ONLY" != "$SCREENS" ] || tests=(-only-testing:AgentSignUITests/GalleryUITests/testEverySample)
+          app/build.sh ui-test "$RUNNER_TEMP/products" ${tests[@]+"${tests[@]}"} | tail -n 200
       - name: Keep the pictures of a failed run
         if: ${{ failure() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -319,7 +361,7 @@ jobs:
 
   check:
     if: always()
-    needs: [go, vulnerabilities, fuzz, shell, bundle, e2e, containers, macos, ui]
+    needs: [go, vulnerabilities, fuzz, shell, bundle, e2e, containers, macos, apps, ui-build, ui]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}

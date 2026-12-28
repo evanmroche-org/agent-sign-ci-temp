@@ -472,6 +472,7 @@ Then run `./install.sh --phone` from the root of the source. It checks the tools
 | `app/build.sh sim` | Unsigned simulator build. With no settings file, it uses `build.env.example`. |
 | `app/build.sh ui` | The UI tests in the simulator `AGENT_SIGN_SIMULATOR` (default `iPhone 17`) |
 | `app/build.sh ui-build` | Only builds the UI tests |
+| `app/build.sh ui-test <dir>` | Runs the UI tests from the products folder of `ui-build`, without a build |
 | `app/build.sh package <dir>` | Signed build at low priority. Writes `<dir>/AgentSign.app`. The desk uses it. |
 | `app/build.sh deploy <app>` | Installs a built app on `AGENT_SIGN_DEVICE` |
 | `app/build.sh archive <dir>` | Build for the App Store. Writes `<dir>/AgentSign.ipa` and `<dir>/build.json`. It sends nothing. |

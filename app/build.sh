@@ -8,6 +8,8 @@
 #                                $AGENT_SIGN_UI_RESULT is the path of the result bundle. GALLERY_ONLY,
 #                                GALLERY_LOOKS, GALLERY_SIZE, and GALLERY_STRICT: see app/UITests.
 #   app/build.sh ui-build        only builds the UI tests
+#   app/build.sh ui-test <dir>   the UI tests from the products folder of ui-build, without a build. CI builds once,
+#                                and runs the parts on several machines.
 #   app/build.sh package <dir>   signed build of the tree that this script is in, at low priority.
 #                                It writes <dir>/AgentSign.app. The desk's updater uses it.
 #   app/build.sh deploy <app>    install a built AgentSign.app on $AGENT_SIGN_DEVICE
@@ -22,7 +24,7 @@
 #                                AuthKey_<key ID>.p8 in $API_PRIVATE_KEYS_DIR. It prints {"delivery_id":"..."}.
 # The build number is <commits>.<rebuild>. $AGENT_SIGN_BUILD sets it for a tree with no history, and
 # $AGENT_SIGN_REBUILD sets the part after the period.
-# Extra arguments of build, install, sim, ui, ui-build, and package go to xcodebuild, for example:
+# Extra arguments of build, install, sim, ui, ui-build, ui-test, and package go to xcodebuild, for example:
 #   app/build.sh build -configuration Release
 # Settings: ~/.config/agent-sign/build.env, or the file in $AGENT_SIGN_BUILD_ENV. See build.env.example.
 # Only an upload at a terminal asks a question. After a failure, the last line of stderr is "build.sh: <reason>". Exit codes:
@@ -47,13 +49,13 @@ cmd=${1:-build}
 target=""
 case "$cmd" in
   build|install|sim|ui|ui-build|archive-check) ;;
-  package|deploy|archive|check|upload)
+  package|deploy|archive|check|upload|ui-test)
     [ -n "${1:-}" ] || die 2 "$cmd needs a path"
     target=$1
     shift
     case "$target" in /*) ;; *) target=$PWD/$target ;; esac ;;
-  -h|--help|help) sed -n '2,41p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-  *) die 2 "unknown command '$cmd' (use build, install, sim, ui, ui-build, package, deploy, archive, archive-check, check, or upload)" ;;
+  -h|--help|help) sed -n '2,43p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+  *) die 2 "unknown command '$cmd' (use build, install, sim, ui, ui-build, ui-test, package, deploy, archive, archive-check, check, or upload)" ;;
 esac
 case "$cmd" in
   deploy) [ $# = 0 ] || die 2 "deploy takes one app" ;;
@@ -63,6 +65,31 @@ case "$cmd" in
 esac
 # An upload needs a person or the desk, so it never runs in CI.
 [ "$cmd" != upload ] || [ -z "${CI+x}" ] || die 40 "no upload in CI"
+
+# ui_options: sets `more`, and gives the settings of the gallery to the test.
+simulator="platform=iOS Simulator,name=${AGENT_SIGN_SIMULATOR:-iPhone 17}"
+ui_options() {
+  local v
+  # Not parallel: Xcode then uses a copy of the simulator.
+  more=(-parallel-testing-enabled NO)
+  if [ -n "${AGENT_SIGN_UI_RESULT:-}" ]; then
+    rm -rf "$AGENT_SIGN_UI_RESULT"
+    more+=(-resultBundlePath "$AGENT_SIGN_UI_RESULT")
+  fi
+  for v in GALLERY_ONLY GALLERY_LOOKS GALLERY_SIZE GALLERY_STRICT; do
+    # xcodebuild gives the test each variable with this prefix.
+    [ -z "${!v:-}" ] || export "TEST_RUNNER_$v=${!v}"
+  done
+}
+# It needs no settings and no XcodeGen: the products have everything.
+if [ "$cmd" = ui-test ]; then
+  runs=("$target"/*.xctestrun)
+  { [ ${#runs[@]} = 1 ] && [ -f "${runs[0]}" ]; } || die 2 "$target must have one .xctestrun file"
+  ui_options
+  xcodebuild test-without-building -xctestrun "${runs[0]}" -destination "$simulator" "${more[@]}" "$@" </dev/null ||
+    die 20 "the UI tests failed"
+  exit 0
+fi
 
 tmp=""
 trap '[ -z "$tmp" ] || rm -rf "$tmp"' EXIT
@@ -394,17 +421,8 @@ case "$cmd" in
     scheme=AgentSignUITests action=build-for-testing destination='generic/platform=iOS Simulator'
     more=()
     if [ "$cmd" = ui ]; then
-      action=test destination="platform=iOS Simulator,name=${AGENT_SIGN_SIMULATOR:-iPhone 17}"
-      # Not parallel: Xcode then uses a copy of the simulator.
-      more=(-parallel-testing-enabled NO)
-      if [ -n "${AGENT_SIGN_UI_RESULT:-}" ]; then
-        rm -rf "$AGENT_SIGN_UI_RESULT"
-        more+=(-resultBundlePath "$AGENT_SIGN_UI_RESULT")
-      fi
-      for v in GALLERY_ONLY GALLERY_LOOKS GALLERY_SIZE GALLERY_STRICT; do
-        # xcodebuild gives the test each variable with this prefix.
-        [ -z "${!v:-}" ] || export "TEST_RUNNER_$v=${!v}"
-      done
+      action=test destination=$simulator
+      ui_options
     fi
     xcb "$destination" ${more[@]+"${more[@]}"} CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= "$@"
     ;;

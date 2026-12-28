@@ -272,11 +272,11 @@ final class GalleryUITests: XCTestCase {
     /// The card finds its height in steps. A slow Mac can show one of them, so this waits until two looks are equal.
     private static func waitUntilStill(_ card: XCUIElement) {
         var last = CGRect.null
-        for _ in 0..<20 {
+        for _ in 0..<50 {
             let now = card.frame
             if now == last { return }
             last = now
-            Thread.sleep(forTimeInterval: 0.25)
+            Thread.sleep(forTimeInterval: 0.1)
         }
     }
 
@@ -293,11 +293,7 @@ final class GalleryUITests: XCTestCase {
         XCTAssertTrue(marker.waitForExistence(timeout: 60), "the gallery did not start")
         var last = ""
         while true {
-            let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-                let now = marker.value as? String ?? ""
-                return !now.isEmpty && now != last
-            }, object: nil)
-            guard XCTWaiter.wait(for: [ready], timeout: 90) == .completed, let name = marker.value as? String else {
+            guard let name = Self.next(marker, after: last) else {
                 XCTFail("the gallery stopped after '\(last)'")
                 return app
             }
@@ -308,6 +304,17 @@ final class GalleryUITests: XCTestCase {
             try visit(app, state, name)
             CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFNotificationName("agent-sign.gallery.next" as CFString), nil, nil, true)
         }
+    }
+
+    /// The next state that the gallery shows. An expectation of XCTest looks only once in a second, and there are
+    /// hundreds of states.
+    private static func next(_ marker: XCUIElement, after last: String) -> String? {
+        let end = Date().addingTimeInterval(90)
+        while Date() < end {
+            if let now = marker.value as? String, !now.isEmpty, now != last { return now }
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+        return nil
     }
 
     private static func buttonProblems(_ app: XCUIApplication, _ state: SampleState) -> [String] {
