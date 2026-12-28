@@ -341,6 +341,9 @@ public enum Store {
     static func setPushSent(_ s: PushSent?, _ rk: String, mark: Int? = nil) {
         pushLock.withLock {
             if let mark, mark != pushMarks[rk] ?? 0 { return }
+            // A relay that had the address before there was a question has only that as its yes. The new record can be
+            // without it, for example while the relay tries the push service.
+            if s != nil, bannerChoices(.direct)[rk] == nil, banners(rk) == true { setBanners(true, rk) }
             // An older app that comes back must send its token again: that takes the key off the relay.
             if olderTokenSent[rk] != nil { olderTokenSent[rk] = nil }
             if let s {
