@@ -183,6 +183,14 @@ A key that this release removes from `allowed_signers` cannot sign it. See "Repl
 A failed run leaves at most a draft. Run its failed jobs again on GitHub. The next run replaces the draft, and never
 changes a published release.
 
+The workflow needs a green job `check` in the `ci` run for the push of that commit to `main`. A green run for
+`release-next` does not count. When that run is red, run its failed jobs again first:
+
+```sh
+gh run list --workflow ci.yml --branch main --event push --commit <commit>
+gh run rerun <id> --failed
+```
+
 For a release from before the workflow, start it by hand. GitHub does not let a workflow tag a commit with other
 workflow files than `main` has, so push the tag yourself first:
 
