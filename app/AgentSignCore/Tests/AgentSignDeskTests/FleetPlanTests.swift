@@ -104,11 +104,10 @@ final class FleetPlanTests: XCTestCase {
         check("desk", .waiting, "No relay answers")
         check("iphone", .waiting, "No relay answers")
         XCTAssertEqual(step(relay(answer: .away), relay(.current, id: "rk2"), desk(), phone()), [.installDesk], "one relay is enough")
-        // A relay that answers with an error did not show that it works.
+        // An error is an answer too. A relay that is newer than this desk needs the update of the desk.
         r = .init()
-        XCTAssertEqual(step(relay(answer: .error("x")), relay(answer: .away, id: "rk2"), desk(), phone()), [])
-        check("desk", .waiting, "No relay answers")
-        XCTAssertEqual(step(relay(answer: .error("x")), relay(.current, id: "rk2"), desk(), phone()), [.installDesk])
+        XCTAssertEqual(step(relay(answer: .error("x")), relay(answer: .away, id: "rk2"), desk(), phone()), [.installDesk])
+        check("rk1", .needsYou, "answered with an error")
     }
 
     /// An old target can be from a key that the owner has revoked. Relays check that themselves.

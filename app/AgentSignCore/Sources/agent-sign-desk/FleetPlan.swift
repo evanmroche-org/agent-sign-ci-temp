@@ -222,6 +222,13 @@ enum FleetPlan {
         case away
         /// The relay itself answered with an error.
         case error(String)
+
+        var isSigned: Bool {
+            switch self {
+            case .yes, .error: return true
+            case .none, .away: return false
+            }
+        }
     }
 
     /// A relay in the desk's store.
@@ -376,7 +383,7 @@ enum FleetPlan {
                 } else if before.contains(where: { unsettled(r.parts[$0], seen[$0], now) }) {
                     hold = (.queued, kind == .phone && !before.contains { seen[$0].kind.isRelay && unsettled(r.parts[$0], seen[$0], now) }
                         ? "Waits for Agent Sign Desk" : "Waits for the relays")
-                } else if !kind.isRelay, !relays.isEmpty, !relays.contains(where: { seen[$0].answer == .yes }) {
+                } else if !kind.isRelay, !relays.isEmpty, !relays.contains(where: { seen[$0].answer.isSigned }) {
                     hold = (.noRelay, "No relay answers, so the update stops here")
                 } else if busy {
                     hold = (.queued, "Waits for another step on this Mac")

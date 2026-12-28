@@ -986,7 +986,7 @@ the relay on its own Mac, then itself, then the iPhone app.
 - A part is up to date when it runs the release or a newer commit. It is also up to date when nothing
   that it is built from changed since its commit.
 - A part that fails or is away does not stop the others. When no relay gives a signed answer, the desk
-  and the iPhone wait.
+  and the iPhone wait. A signed error is an answer.
 - A Linux relay is done when it reports the release and answers for 60 seconds. It has 45 minutes.
 - An open request, an open card, or a key change goes first. After 45 minutes the other parts go on.
 - The versions that other parts report decide only what to show and what to ask. They never skip a
