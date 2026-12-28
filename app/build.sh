@@ -93,6 +93,15 @@ if [ "$cmd" = ui-test ]; then
   { [ ${#runs[@]} = 1 ] && [ -f "${runs[0]}" ]; } || die 2 "$target must have one .xctestrun file"
   log=$(mktemp "${TMPDIR:-/tmp}/agent-sign-ui.XXXXXX")
   trap 'rm -f "$log"' EXIT
+  # The first start of an app on a new simulator can take more than a minute, and XCTest gives it one. So the app
+  # starts here once, with no limit. A test still fails when the app does not start for it.
+  for app in "$target"/*-iphonesimulator/AgentSign.app; do
+    [ -d "$app" ] || continue
+    device=${AGENT_SIGN_SIMULATOR:-iPhone 17} id=$(plutil -extract CFBundleIdentifier raw -o - "$app/Info.plist")
+    if xcrun simctl install "$device" "$app" && xcrun simctl launch "$device" "$id" -gallery phase.sending; then
+      xcrun simctl terminate "$device" "$id" || true
+    fi
+  done
   for try in 1 2; do
     ui_options
     if xcodebuild test-without-building -xctestrun "${runs[0]}" -destination "$simulator" "${more[@]}" "$@" </dev/null 2>&1 | tee "$log"; then exit 0; fi
