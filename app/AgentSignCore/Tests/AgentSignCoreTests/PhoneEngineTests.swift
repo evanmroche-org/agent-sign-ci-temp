@@ -208,6 +208,25 @@ final class PhoneEngineTests: XCTestCase {
         XCTAssertEqual(e.waiting.items, [])
     }
 
+    /// The card that sent the signature stopped before its history line, and the relay lies.
+    func testARowWithASignatureIsNotDenied() async throws {
+        let f = try relay("a"), r = request("one")
+        var list = [r]
+        answer(f, list: { list }, other: { c in
+            guard c.path == "/v1/requests/\(r.id)" else { return nil }
+            var d = r
+            d.state = "denied"
+            return .json(200, String(decoding: try! JSONEncoder().encode(d), as: UTF8.self))
+        })
+        let e = engine()
+        await e.refresh()
+        SharedStore().signatureLeft(r, SentSignature(at: clock.now, granted: nil), relay: f.relay, accessUntil: nil)
+        list = []
+        await e.refresh()
+        await until("the end") { e.waiting.items.first?.end != nil }
+        XCTAssertEqual(e.waiting.items.map(\.end?.result), [.notConfirmed])
+    }
+
     /// A relay that stops to answer keeps its rows until their time is over.
     func testRowsOfASilentRelay() async throws {
         let f = try relay("a"), r = request("one")

@@ -68,7 +68,7 @@ final class RequestControllerTests: XCTestCase {
         /// What a card before this one sent, and the ends of the certificates.
         var left: SentSignature?, ends: [Date?] = []
         func signatureLeft(_ r: SignRequest, _ sent: SentSignature, relay: Relay, accessUntil: Date?) { left = sent; ends.append(accessUntil) }
-        func signatureSent(rk: String, id: String) -> SentSignature? { left }
+        func signatureSent(_ r: SignRequest, relay: Relay) -> SentSignature? { left }
         var approvals: [(id: String, until: Date?)] = []
         func approved(_ r: SignRequest, _ review: Review, relay: Relay, accessUntil: Date?) { approvals.append((r.id, accessUntil)) }
 
@@ -908,7 +908,7 @@ final class RequestControllerTests: XCTestCase {
         let first = await refusedOnce(world)
         first.disappeared()
         XCTAssertEqual(world.results, [.notConfirmed], "the line is there when the card goes")
-        world.left?.isLogged = true
+        world.left?.logged = .notConfirmed
         world.answerReply = .success(world.ended("denied"))
         let c = await world.ready()
         c.deny()
@@ -1074,12 +1074,14 @@ final class RequestControllerTests: XCTestCase {
         Store.testDefaults = try XCTUnwrap(MemoryDefaults(suiteName: nil))
         defer { Store.testDefaults = nil }
         let r = world.access(), relay = world.core.relay, now = Date(), s = SharedStore()
-        XCTAssertNil(s.signatureSent(rk: relay.rk, id: r.id))
+        XCTAssertNil(s.signatureSent(r, relay: relay))
         let first = SentSignature(at: now, granted: 3600)
         s.signatureLeft(r, first, relay: relay, accessUntil: now + 3600)
         s.signatureLeft(r, SentSignature(at: now, granted: 900, after: first), relay: relay, accessUntil: now + 900)
-        XCTAssertEqual(s.signatureSent(rk: relay.rk, id: r.id)?.granted, 3600)
-        XCTAssertNil(s.signatureSent(rk: "other", id: r.id))
+        XCTAssertEqual(s.signatureSent(r, relay: relay)?.granted, 3600)
+        let other = Relay(name: relay.name, url: relay.url, key: Data(repeating: 7, count: 32).base64URL)
+        XCTAssertNil(s.signatureSent(r, relay: other))
+        XCTAssertFalse(SharedStore.hasSignature(r, relay: other))
         XCTAssertEqual(Store.openAccess().map(\.until), [now + 3600])
     }
 }

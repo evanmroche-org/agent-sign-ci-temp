@@ -685,6 +685,10 @@ Only the signed answer of the relay says how a request ended. The clock of the d
 - **A signature that left stays in memory** for the whole life of the request, also after a refusal, a Deny, or a new
   card on the iPhone. The relay has the signature then, and it can lie. So every end is "Signed, but not confirmed",
   except an approval here or on another device. The history says the same.
+- **Each signature that left has a history line of its own.** The line never counts on the line of another request. The
+  iPhone keeps the signature for the exact content of the request, so a relay cannot use the ID again to hide it. When
+  the card stops before it writes the line, the next card for the request writes it. The Mac keeps the signature only
+  while the desk runs.
 - **A certificate that left** stands in the list of open access from that moment until its end time, whatever the
   relay answers. When two certificates left for one request, the later end counts.
 - **Another device answered.** The card names that device.

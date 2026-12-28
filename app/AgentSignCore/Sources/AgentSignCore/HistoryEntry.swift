@@ -62,6 +62,8 @@ public struct HistoryEntry: Codable, Equatable, Identifiable, Sendable {
         public var unknownHostKey: String?
         /// How many requests this line stands for. Nil: one.
         public var count: Int?
+        /// A signature for the request left this device, whatever the relay says about the end. Nil: no.
+        public var signedHere: Bool?
 
         /// The act in the history. After an approval of SSH access, the time is the main fact.
         public var done: String { kind == .access ? granted.map { "Let \(relay) log in for \(CardText.time($0))" } ?? act : act }
@@ -77,13 +79,14 @@ public struct HistoryEntry: Codable, Equatable, Identifiable, Sendable {
 
     /// The approval of this device, and a signature that can have arrived. The relay makes neither alone.
     var hasSignature: Bool {
-        if case .request(let r) = content { return r.result == .approved || r.result == .notConfirmed }
+        if case .request(let r) = content { return r.result == .approved || r.result == .notConfirmed || r.signedHere == true }
         return false
     }
 
-    /// A line that a relay can write as often as it likes, with nobody at this device.
+    /// A line that a relay can write as often as it likes, with nobody at this device. A line for a signature
+    /// always stands alone, so that it names what was signed.
     private var canRepeat: Request? {
-        guard case .request(let r) = content else { return nil }
+        guard case .request(let r) = content, r.signedHere != true else { return nil }
         switch r.result {
         case .refused, .expired, .noAnswer, .notFetched, .ended, .approvedOn, .deniedOn, .leftTo: return r
         default: return nil
@@ -117,7 +120,7 @@ public struct HistoryEntry: Codable, Equatable, Identifiable, Sendable {
 
     /// An entry for a request that ended. `refused` keeps its reason by itself.
     public init(id: UUID = UUID(), date: Date, _ v: Review, request r: SignRequest, relay: Relay, result: Result,
-                asked: Date, granted: Int? = nil, reason: String? = nil, signedID: String? = nil, words: DeviceWords, state: CardState? = nil) {
+                asked: Date, granted: Int? = nil, reason: String? = nil, signedID: String? = nil, signedHere: Bool = false, words: DeviceWords, state: CardState? = nil) {
         var s = state ?? CardState(phase: .ready, timeLeft: 0, now: date)
         s.choices.showDetails = true
         let card = CardModel(v, relay: relay.name, state: s, words: words)
@@ -136,7 +139,7 @@ public struct HistoryEntry: Codable, Equatable, Identifiable, Sendable {
             id: r.id, act: CardText.oneLine(v), kind: v.kind, level: RiskLevel.of(v, picked: granted), result: result,
             reason: reason ?? why, relay: relay.name, rk: relay.rk, device: relay.device, key: r.key,
             granted: result == .approved || result == .notConfirmed ? granted : nil, signedID: result == .approved ? signedID ?? state?.signedID : nil, asked: asked, from: from, checkedTitle: card.checkedTitle,
-            checked: checked, claims: claims, unknownHostKey: v.refusal == nil ? v.unknownHostKey : nil)))
+            checked: checked, claims: claims, unknownHostKey: v.refusal == nil ? v.unknownHostKey : nil, signedHere: signedHere ? true : nil)))
     }
 
     /// The result for the phase in which a card ended. Nil: the request is still open.

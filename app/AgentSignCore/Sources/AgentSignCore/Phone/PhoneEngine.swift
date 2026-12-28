@@ -165,7 +165,8 @@ public final class PhoneEngine: ObservableObject {
             let answer = try? await within(limit, relay: r.relay.name) { try await client.fetch(id, within: limit).request() }
             // The relay's list says that it is over. Only its signed answer says how.
             guard let answer, answer.id == id, let phase = RequestPhase(endOf: answer) else { return }
-            result = HistoryEntry.result(phase)
+            // The card that sent a signature can have stopped before its line.
+            result = HistoryEntry.result(SharedStore.hasSignature(r.request, relay: r.relay) ? phase.afterSignature : phase)
         }
         guard let result, Store.relay(rk: r.relay.rk) != nil else { return }
         waiting.ended(r, result, at: services.now())

@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import LocalAuthentication
 
@@ -31,7 +32,7 @@ public protocol RequestStore {
     /// A signature for this request leaves this device now. `accessUntil`: as in `approved`.
     func signatureLeft(_ r: SignRequest, _ sent: SentSignature, relay: Relay, accessUntil: Date?)
     /// The signature that left this device for this request, also from another card.
-    func signatureSent(rk: String, id: String) -> SentSignature?
+    func signatureSent(_ r: SignRequest, relay: Relay) -> SentSignature?
     /// The relay confirmed the approval. `accessUntil`: the end of new logins, for SSH access.
     func approved(_ r: SignRequest, _ review: Review, relay: Relay, accessUntil: Date?)
     func log(_ entry: HistoryEntry)
@@ -127,6 +128,8 @@ public final class RequestController: ObservableObject {
     private var sent: RequestPhase.Answer?
     /// A signature left this device. Nothing that the relay says later clears it.
     private var signed: SentSignature?
+    /// This card sent `signed`. Else it comes from the store, and another card can have sent it.
+    private var didSign = false
     private var unconfirmedSince = Date.distantPast
 
     /// `cached`: a checked answer of the relay, to show at once.
@@ -313,6 +316,7 @@ public final class RequestController: ObservableObject {
         if review?.kind == .access { state.accessUntil = SSHCertificate.end(of: signature) }
         let left = SentSignature(at: services.now(), granted: review?.time(picked: state.choices.time), after: signed)
         signed = left
+        didSign = true
         if let request { services.store.signatureLeft(request, left, relay: relay, accessUntil: state.accessUntil) }
         state.signedID = request.flatMap { GitObjectID.of($0, signature: signature) }
         state.phase = .sending(.approve)
@@ -508,7 +512,7 @@ public final class RequestController: ObservableObject {
         firstSeen = now
         request = r
         review = v
-        signed = services.store.signatureSent(rk: relay.rk, id: r.id)
+        signed = services.store.signatureSent(r, relay: relay)
         if let p = RequestPhase(endOf: r) { return end(p) }
         state.requestNumber = services.store.requestNumber(rk: relay.rk, id: r.id, now: now)
         state.deniedMinutesAgo = services.store.deniedMinutesAgo(v, now: now)
@@ -542,12 +546,16 @@ public final class RequestController: ObservableObject {
     // MARK: The end
 
     private func end(_ said: RequestPhase) {
+        // The notification card and the app can show the same request, and the other one can have signed it.
+        if !didSign, let request { signed = services.store.signatureSent(request, relay: relay) ?? signed }
         let p = signed == nil ? said : said.afterSignature
         dropAttempt()
         endedAt = services.now()
         state.phase = p
-        guard wasOpen else { return }
+        // The card that sent the signature can have stopped before its line.
+        guard wasOpen || (signed != nil && signed?.logged == nil) else { return }
         if let r = HistoryEntry.result(p) { log(r) }
+        guard wasOpen else { return }
         switch p {
         case .approved:
             services.haptic(.success)
@@ -567,14 +575,14 @@ public final class RequestController: ObservableObject {
     private func log(_ result: HistoryEntry.Result) {
         guard let review, let request else { return }
         let result = signed == nil ? result : result.afterSignature
-        if result == .notConfirmed {
-            guard signed?.isLogged != true else { return }
-            signed?.isLogged = true
-        }
+        // Another card for this request can have written the line.
+        if signed != nil, let line = services.store.signatureSent(request, relay: relay)?.logged { signed?.logged = line }
+        if signed?.says(result) == true { return }
+        signed?.logged = result
         services.store.log(HistoryEntry(
             date: services.now(), review, request: request, relay: relay, result: result, asked: firstSeen,
-            granted: result == .approved ? review.time(picked: state.choices.time) : signed?.granted,
-            reason: result == .ended ? card.footer.result?.words.fact : nil, words: words, state: state))
+            granted: result == .approved && didSign ? review.time(picked: state.choices.time) : signed?.granted,
+            reason: result == .ended ? card.footer.result?.words.fact : nil, signedHere: signed != nil, words: words, state: state))
     }
 
     private func finish() {
@@ -698,17 +706,23 @@ struct SharedStore: RequestStore {
 
     func signatureLeft(_ r: SignRequest, _ sent: SentSignature, relay: Relay, accessUntil: Date?) {
         var all = Self.signatures.filter { abs(sent.at.timeIntervalSince($0.value.at)) < 24 * 3600 }
-        all[relay.rk + r.id] = sent
+        all[Self.place(r, relay)] = sent
         Self.defaults.set(try? JSONEncoder().encode(all), forKey: Self.signaturesKey)
         keepAccess(r, relay, accessUntil)
     }
 
     /// Whether a signature left for this request. The notification service asks it outside of the main actor.
-    nonisolated static func hasSignature(rk: String, id: String) -> Bool { signatures[rk + id] != nil }
+    nonisolated static func hasSignature(_ r: SignRequest, relay: Relay) -> Bool { signatures[place(r, relay)] != nil }
 
-    func signatureSent(rk: String, id: String) -> SentSignature? {
-        var s = Self.signatures[rk + id]
-        if s != nil { s?.isLogged = Store.entries.contains { $0.request?.id == id && $0.request?.rk == rk && $0.request?.result == .notConfirmed } }
+    /// A relay can use an ID again for other content, and that is another request.
+    private nonisolated static func place(_ r: SignRequest, _ relay: Relay) -> String {
+        relay.rk + r.id + Data(SHA256.hash(data: Data("\(r.key)\n\(r.data)".utf8))).base64EncodedString()
+    }
+
+    func signatureSent(_ r: SignRequest, relay: Relay) -> SentSignature? {
+        guard var s = Self.signatures[Self.place(r, relay)] else { return nil }
+        // The newest line is the first one.
+        s.logged = Store.entries.first { $0.request?.id == r.id && $0.request?.rk == relay.rk && $0.hasSignature && $0.date >= s.at }?.request?.result
         return s
     }
 

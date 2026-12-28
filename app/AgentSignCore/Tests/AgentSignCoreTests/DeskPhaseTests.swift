@@ -257,6 +257,7 @@ final class DeskPhaseTests: XCTestCase {
             let r = try XCTUnwrap(q.store.history.entries().first?.request)
             XCTAssertEqual(r.id, rid(id))
             XCTAssertEqual(r.result, id == "yes" ? .approved : .notConfirmed, id)
+            XCTAssertEqual(r.signedHere, true, id)
             XCTAssertEqual(q.owner.shown.last, id == "yes" ? .approved : .notConfirmed(timeOver: true), id)
             XCTAssertEqual(r.granted, SSHCertCheck(keyName: "mac-ssh-ca").durations.first, id)
             XCTAssertTrue(q.store.data.access.contains { $0.id == rid(id) }, id)

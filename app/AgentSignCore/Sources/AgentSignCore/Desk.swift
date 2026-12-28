@@ -1917,7 +1917,7 @@ public final class DeskSigner: @unchecked Sendable {
         let signed = signed(relay.rk + r.id)
         return HistoryEntry(date: Date(), v, request: r, relay: relay, result: signed == nil ? result : result.afterSignature, asked: seen.first,
                      granted: granted ?? signed?.granted,
-                     reason: reason.map { ShownText.oneLine($0) }, signedID: signedID, words: .mac)
+                     reason: reason.map { ShownText.oneLine($0) }, signedID: signedID, signedHere: signed != nil, words: .mac)
     }
 
     private func signed(_ id: String) -> SentSignature? { locked { $0.seen[id]?.signed } }

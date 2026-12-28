@@ -101,15 +101,17 @@ public struct SentSignature: Codable, Equatable, Sendable {
     public var at: Date
     /// The longest time of SSH access in a certificate that left, in seconds.
     public var granted: Int?
-    /// The history already has a line that says "Signed, not confirmed".
-    public var isLogged = false
+    /// The result of the last history line that stands for this signature. Nil: there is none yet.
+    public var logged: HistoryEntry.Result?
 
-    /// `before`: an earlier signature for the same request.
+    /// `before`: an earlier signature for the same request. A new signature needs a line of its own.
     init(at: Date, granted: Int?, after before: SentSignature? = nil) {
         self.at = at
         self.granted = [granted, before?.granted].compactMap { $0 }.max()
-        isLogged = before?.isLogged ?? false
     }
+
+    /// Whether a line with this result says nothing new.
+    func says(_ r: HistoryEntry.Result) -> Bool { logged == .approved || logged == r }
 }
 
 /// The time that is left, in whole seconds. 0 means that the time is over here, and no more: only
