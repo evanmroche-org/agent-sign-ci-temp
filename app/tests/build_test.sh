@@ -253,7 +253,7 @@ store() {
   local name dir="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles" old="$HOME/Library/MobileDevice/Provisioning Profiles"
   good
   printf 'AGENT_SIGN_PROFILE_APP=Store\nAGENT_SIGN_PROFILE_SERVICE="0000.service"\nAGENT_SIGN_PROFILE_CONTENT=Store.content\nAGENT_SIGN_APPLE_ID=1234567890\n' >> "$env"
-  printf 'AGENT_SIGN_PRIVACY_URL=https://example.com/privacy\nAGENT_SIGN_SUPPORT_URL="https://example.com/help?a=b#c"\n' >> "$env"
+  printf 'AGENT_SIGN_PRIVACY_URL=https://pages.test/privacy\nAGENT_SIGN_SUPPORT_URL="https://pages.test/help?a=b#c"\n' >> "$env"
   # The hash is the one of the certificate in the profiles of fake_app.
   printf '  1) %s "Apple Distribution: A Name (ABCDE12345)"\n' "$(printf certificate | shasum | cut -c1-40 | tr a-f A-F)" >> "$T/ctl/identity"
   mkdir -p "$dir" "$old"
@@ -270,7 +270,7 @@ logged "with the configuration Store" "archive|-project|AgentSign.xcodeproj|-sch
 logged "at low priority" "nice -n 10"
 logged "with every version" "MARKETING_VERSION=1.4.0|CURRENT_PROJECT_VERSION=1234.0|AGENT_SIGN_RELEASE=1.4.0|AGENT_SIGN_COMMIT=$commit|AGENT_SIGN_BUILT="
 logged "with the profiles for XcodeGen" "profiles 'Store' '0000.service' 'Store.content'"
-logged "the pages for XcodeGen" "links 'https://example.com/privacy' 'https://example.com/help?a=b#c'"
+logged "the pages for XcodeGen" "links 'https://pages.test/privacy' 'https://pages.test/help?a=b#c'"
 is "manual signing overrides nothing" "$(grep -c -e CODE_SIGN_STYLE -e APNS_RIGHT "$T/log" || true)" 0
 is "it does not change the developer account" "$(grep -c allowProvisioningUpdates "$T/log" || true)" 0
 is "it calls no altool" "$(grep -c xcrun "$T/log" || true)" 0
@@ -297,6 +297,8 @@ done
 cloud() { store; sed -i.bak /PROFILE_/d "$env"; echo "     0 valid identities found" > "$T/ctl/identity"; rm "$profile"; }
 auto="$T/my auto"
 cloud
+want 12 "set AGENT_SIGN_BUILD_ENV" "automatic signing with the file of the daily app" archive "$auto"
+export AGENT_SIGN_BUILD_ENV=$env
 want 0 "built: $auto/AgentSign.ipa" "archive with automatic signing" archive "$auto"
 logged "the archive has a development signature" "|-allowProvisioningUpdates|CODE_SIGN_STYLE=Automatic|CODE_SIGN_IDENTITY=Apple Development|PROVISIONING_PROFILE_SPECIFIER=|AGENT_SIGN_APNS_RIGHT=development|"
 is "the archive and the export can make profiles" "$(grep -c -e '^archive|.*|-allowProvisioningUpdates|' -e '^-exportArchive|.*|-allowProvisioningUpdates|' "$T/log")" 2
@@ -306,10 +308,16 @@ print(json.dumps(plistlib.load(open(sys.argv[1], "rb")), sort_keys=True))' "$T/e
 is "the archive stays" "$(cd "$auto" && echo *)" "AgentSign.ipa AgentSign.xcarchive build.json"
 no_files_left "automatic signing"
 want 0 "" "automatic signing again, in the same folder" archive "$auto"
+AGENT_SIGN_RELEASE=1.4.0 want 0 "" "a release by hand" archive "$auto"
+is "it says so" "$(grep -c "(release set by hand)" "$T/out")" 1
+sed -i.bak 's|https://pages.test/privacy|https://example.com/privacy|' "$env"
+want 12 "is still the example" "the example page" archive "$auto"
+mv "$env.bak" "$env"
 is "with one archive" "$(cd "$auto" && echo * AgentSign.xcarchive/*)" "AgentSign.ipa AgentSign.xcarchive build.json AgentSign.xcarchive/Products"
 touch "$T/ctl/keeps-development"
 want 22 "push environment development, not production" "an export that keeps development push" archive "$T/no-push"
 is "it gives no package" "$(ls "$T/no-push" 2>/dev/null || true)" ""
+unset AGENT_SIGN_BUILD_ENV
 cloud; echo "AGENT_SIGN_PROFILE_CONTENT=Store.content" >> "$env"
 want 16 "does not set AGENT_SIGN_PROFILE_APP AGENT_SIGN_PROFILE_SERVICE. Set all three" "one profile of three" archive "$dist"
 store
@@ -532,6 +540,7 @@ xcode_says() { echo "$2" > "$T/ctl/xcode-upload"; echo "$1" > "$T/ctl/xcode-uplo
 nothing_left() { is "$1: Xcode sent nothing" "$(grep -c exportArchive "$T/log" || true)" 0; }
 xcode_says 0 "Progress 100%: Upload succeeded."
 typed 0 "uploaded: Agent Sign 1.4.0 (1234.0)" "upload-xcode" 1234.0 upload-xcode "$auto"
+is "the question names the app" "$(grep -c "Bundle ID: com.example.agentsign, from $env" "$T/out")" 1
 logged "with the account in Xcode" "-allowProvisioningUpdates|"
 is "it sends the kept archive" "$(diff -r "$auto/AgentSign.xcarchive" "$T/sent.xcarchive" && echo same)" same
 is "the options of the upload" "$(python3 -c 'import json, plistlib, sys

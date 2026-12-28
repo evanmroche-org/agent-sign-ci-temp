@@ -114,8 +114,8 @@ func TestOpenTicketRefuses(t *testing.T) {
 		"short":          {good[:len(good)-1], ErrTicket},
 		"long":           {append(append([]byte(nil), good...), 0), ErrTicket},
 		"other key ID":   {flip(0), ErrUnknownKey},
-		"changed enc":    {flip(5), ErrTicket},
-		"changed text":   {flip(100), ErrTicket},
+		"changed enc":    {flip(5), ErrUnknownKey},
+		"changed text":   {flip(100), ErrUnknownKey},
 		"ended":          {seal(func(x *Ticket) { x.Exp = now.Unix() }), ErrTicketEnded},
 		"in 10 years":    {seal(func(x *Ticket) { x.Exp = now.AddDate(10, 0, 0).Unix() }), ErrTicket},
 		"token slash":    {seal(func(x *Ticket) { x.Token = strings.Repeat("0a", 31) + "/a" }), ErrTicket},
@@ -136,7 +136,7 @@ func TestOpenTicketRefuses(t *testing.T) {
 			t.Errorf("%s: %v, want %v", name, err, c.want)
 		}
 	}
-	if _, err := OpenTicket(keys, "other.example.com", good, now); !errors.Is(err, ErrTicket) {
+	if _, err := OpenTicket(keys, "other.example.com", good, now); !errors.Is(err, ErrUnknownKey) {
 		t.Errorf("another host: %v", err)
 	}
 	if _, err := OpenTicket(keys, "push.example.com", good, now); err != nil {

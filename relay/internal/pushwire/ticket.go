@@ -32,7 +32,7 @@ const (
 var (
 	ErrTicket      = errors.New("pushwire: bad ticket")
 	ErrTicketEnded = errors.New("pushwire: the ticket has ended")
-	ErrUnknownKey  = errors.New("pushwire: the ticket is for a key that this service does not have")
+	ErrUnknownKey  = errors.New("pushwire: no key of this service opens the ticket")
 )
 
 // Ticket is the text in a ticket.
@@ -105,7 +105,8 @@ func OpenTicket(keys map[byte]*ecdh.PrivateKey, host string, raw []byte, now tim
 	}
 	text, err := hpke.Open(pk, hpke.HKDFSHA256(), hpke.ChaCha20Poly1305(), []byte(ticketInfo+host), raw[1:])
 	if err != nil {
-		return nil, ErrTicket
+		// The ticket can be for an old key with the same ID. The relay must then get a new ticket.
+		return nil, ErrUnknownKey
 	}
 	var t Ticket
 	if StrictJSON(text, &t) != nil {

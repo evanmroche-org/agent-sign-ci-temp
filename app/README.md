@@ -501,10 +501,18 @@ You make no certificate, no profile, and no key. Use a second settings file, so 
 1. In Xcode, open Settings, Accounts, and sign in to your team.
 2. Copy `app/build.env.example` to `~/.config/agent-sign/store.env`.
 3. In that file, set the team, the bundle ID of the store app, and the two pages. Set no `AGENT_SIGN_PROFILE_*`.
-4. In App Store Connect, make the app record for that bundle ID. The upload needs it.
-5. Build the app: `AGENT_SIGN_BUILD_ENV=~/.config/agent-sign/store.env app/build.sh archive ~/agent-sign-store`.
+4. Build the app: `AGENT_SIGN_BUILD_ENV=~/.config/agent-sign/store.env app/build.sh archive ~/agent-sign-store`.
+   The first time, this also registers the bundle IDs.
+5. In App Store Connect, make the app record for that bundle ID. The upload needs it.
 6. Send it: `AGENT_SIGN_BUILD_ENV=~/.config/agent-sign/store.env app/build.sh upload-xcode ~/agent-sign-store`.
-   Type the build number to agree.
+   The question names the bundle ID. Type the build number to agree.
+
+Before the signed release commit, put `AGENT_SIGN_RELEASE=1.0.0` in front of `archive` to set the version by hand.
+Apple wants a higher build number for each upload of a version. When the history got shorter, set `AGENT_SIGN_BUILD`.
+
+**Not tested yet:** no real upload to Apple used these two steps. The tests use stand-ins for Xcode.
+
+With two copies of the app on one iPhone, scan the pairing code inside the app. A pairing link can open the other copy.
 
 `archive` needs Xcode 26, a release version, and a clean checkout with its whole history. It can make bundle
 IDs, the App Group, certificates, and profiles in your developer account. It writes three things:

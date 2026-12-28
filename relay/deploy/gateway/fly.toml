@@ -28,8 +28,10 @@ kill_timeout = 15
 
   [http_service.concurrency]
     type = "requests"
-    soft_limit = 200
-    hard_limit = 250
+    # The service itself refuses a call above 200 open ones. The proxy must let more through, so
+    # that the service can answer them at once.
+    soft_limit = 400
+    hard_limit = 500
 
   [[http_service.checks]]
     method = "GET"

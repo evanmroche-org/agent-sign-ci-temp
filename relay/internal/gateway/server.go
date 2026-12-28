@@ -22,6 +22,10 @@ import (
 const (
 	// atApple is the most pushes on their way to Apple at one time.
 	atApple = 100
+	// bodyTime is the longest time to read a body.
+	bodyTime = 2 * time.Second
+	// leftTime is the longest wait for a body that nobody reads. net/http waits for it before it answers.
+	leftTime = 50 * time.Millisecond
 	// appleTime is shorter than one try of a relay, so the relay still gets an answer.
 	appleTime = 4 * time.Second
 	// keepTime is the longest time that Apple keeps a banner for a phone that is off.
@@ -117,21 +121,25 @@ type result struct {
 	status int
 	err    string
 	wait   time.Duration
+	fault  bool // it counts as a failure of the address
+	dead   bool // Apple does not take the push address
 }
 
 func slowDown(wait time.Duration) result {
-	return result{http.StatusTooManyRequests, pushwire.ErrorSlowDown, wait}
+	return result{status: http.StatusTooManyRequests, err: pushwire.ErrorSlowDown, wait: wait}
 }
 
 var (
-	badRequest = result{status: http.StatusBadRequest, err: pushwire.ErrorBadRequest}
-	badAuth    = result{status: http.StatusUnauthorized, err: pushwire.ErrorBadAuth}
+	badRequest = result{status: http.StatusBadRequest, err: pushwire.ErrorBadRequest, fault: true}
+	badAuth    = result{status: http.StatusUnauthorized, err: pushwire.ErrorBadAuth, fault: true}
 	badClock   = result{status: http.StatusUnauthorized, err: pushwire.ErrorClock}
-	unknownKey = result{status: http.StatusGone, err: pushwire.ErrorUnknownKey}
-	ended      = result{status: http.StatusGone, err: pushwire.ErrorTicketEnded}
+	unknownKey = result{status: http.StatusGone, err: pushwire.ErrorUnknownKey, fault: true}
+	ended      = result{status: http.StatusGone, err: pushwire.ErrorTicketEnded, fault: true}
 	off        = result{status: http.StatusServiceUnavailable, err: pushwire.ErrorOff}
 	apple      = result{status: http.StatusBadGateway, err: pushwire.ErrorApple}
-	tokenDead  = result{status: http.StatusGone, err: pushwire.ErrorTokenDead}
+	tokenDead  = result{status: http.StatusGone, err: pushwire.ErrorTokenDead, fault: true, dead: true}
+	// wrongTopic is not token_dead: when our topic is wrong, every relay would drop its ticket.
+	wrongTopic = result{status: http.StatusBadGateway, err: pushwire.ErrorApple, fault: true, dead: true}
 )
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -140,6 +148,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if recover() != nil { // the value can hold parts of the call
 			s.warn("a call crashed")
 			res = off
+		}
+		if r.Body != http.NoBody {
+			http.NewResponseController(w).SetReadDeadline(time.Now().Add(leftTime))
 		}
 		s.answer(w, res)
 	}()
@@ -198,34 +209,58 @@ func (s *Server) client(r *http.Request) (netip.Addr, bool) {
 	return a, err == nil
 }
 
-// handle does the checks up to the address, and counts a failure against the address.
-func (s *Server) handle(w http.ResponseWriter, r *http.Request) result {
-	if r.ContentLength > pushwire.MaxBody {
-		return badRequest
-	}
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, pushwire.MaxBody))
-	if err != nil {
-		return badRequest
-	}
+// handle counts the address, reads the body, and counts a failure against the address.
+func (s *Server) handle(w http.ResponseWriter, r *http.Request) (res result) {
 	addr, ok := s.client(r)
 	if !ok {
 		s.warn("a call has no client address: look at GATEWAY_CLIENT_HEADER and the proxy")
 		return badRequest
 	}
-	from := s.limits.addressKey(addr)
-	if wait := s.limits.call(from, s.now()); wait > 0 {
-		return slowDown(wait)
+	from, v := s.limits.begin(addr, s.now())
+	if from == nil {
+		if v.full {
+			s.warn("too many open calls")
+		}
+		return refused(v)
 	}
-	res := s.checked(r, body, from)
-	switch res {
-	case badRequest, badAuth, tokenDead, ended, unknownKey:
-		s.limits.failed(from, s.now())
+	defer func() { s.limits.end(from, res.fault) }()
+	body, ok := readBody(w, r)
+	if !ok {
+		return badRequest
 	}
-	return res
+	return s.checked(r, body, from)
+}
+
+// refused is the answer to a call that a limit stops. A relay tries again after "off".
+func refused(v verdict) result {
+	switch {
+	case v.replay:
+		return badAuth
+	case v.wait > 0:
+		return slowDown(v.wait)
+	}
+	return off
+}
+
+// readBody reads the whole body in a short time. A slow body must not keep its call open.
+func readBody(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
+	if r.ContentLength > pushwire.MaxBody {
+		return nil, false
+	}
+	// A test recorder has no deadline, and then this does nothing.
+	c := http.NewResponseController(w)
+	c.SetReadDeadline(time.Now().Add(bodyTime))
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, pushwire.MaxBody))
+	if err != nil {
+		return nil, false
+	}
+	c.SetReadDeadline(time.Time{})
+	r.Body = http.NoBody // nothing is left
+	return body, true
 }
 
 // checked does the other checks, in the order of the design, and sends the push.
-func (s *Server) checked(r *http.Request, body []byte, from key) result {
+func (s *Server) checked(r *http.Request, body []byte, from *caller) (res result) {
 	now := s.now()
 	var c pushwire.PushCall
 	if pushwire.StrictJSON(body, &c) != nil || len(c.Blob) != pushwire.BlobSize {
@@ -258,34 +293,40 @@ func (s *Server) checked(r *http.Request, body []byte, from key) result {
 		s.warn("too many pushes at one time")
 		return off
 	}
-	v := s.limits.take(from, s.limits.key("nonce", string(t.Key)+nonce), s.limits.key("ticket", t.ID), s.limits.key("phone", t.Token), now)
-	switch {
-	case v.replay:
-		return badAuth
-	case v.wait > 0:
+	p, v := s.limits.take(from, s.limits.key("nonce", string(t.Key)+nonce), s.limits.key("ticket", t.ID), s.limits.key("phone", t.Token), now)
+	if p == nil {
 		if v.capped {
 			s.warn("the daily cap is reached")
 		}
-		return slowDown(v.wait)
+		return refused(v)
 	}
+	defer func() {
+		n := s.limits.pushed(from, p, res.dead, res.status == http.StatusOK, s.now())
+		switch {
+		case !res.dead:
+		case n >= deadMost:
+			s.warn("too many dead push addresses: new callers wait")
+		case n >= deadTokens:
+			s.warn("many dead push addresses: callers that sent one wait")
+		}
+	}()
 	n := apns.Notification{Blob: c.Blob, Expires: min(c.Expires, now.Add(keepTime).Unix())}
 	// The push goes on when the caller hangs up. If not, a caller could hide that its token is dead.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), appleTime)
 	defer cancel()
-	return s.sent(s.push.Send(ctx, "production", t.Token, n), from)
+	return s.sent(s.push.Send(ctx, "production", t.Token, n))
 }
 
 // sent turns the answer of Apple into ours.
-func (s *Server) sent(err error, from key) result {
+func (s *Server) sent(err error) result {
 	status, reason, retryAfter := apns.Refusal(err)
 	switch {
 	case err == nil:
-		s.limits.passed(from, s.now())
 		return result{status: http.StatusOK}
+	case status == http.StatusBadRequest && reason == "DeviceTokenNotForTopic":
+		s.warn("Apple says that a push address is for another app: look at GATEWAY_APNS_TOPIC")
+		return wrongTopic
 	case errors.Is(err, apns.ErrUnregistered):
-		if s.limits.deadToken(s.now()) {
-			s.warn("many dead push addresses: new callers wait")
-		}
 		return tokenDead
 	case status == http.StatusTooManyRequests && reason == "TooManyRequests":
 		return slowDown(max(retryAfter, throttleWait))

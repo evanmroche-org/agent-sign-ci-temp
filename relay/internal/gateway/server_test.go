@@ -130,7 +130,7 @@ func TestRefusals(t *testing.T) {
 		{"short blob", call(func(c *pushwire.PushCall) { c.Blob = c.Blob[1:] }), 400, "bad_request"},
 		{"long blob", call(func(c *pushwire.PushCall) { c.Blob = append(c.Blob, 0) }), 400, "bad_request"},
 		{"short ticket", call(func(c *pushwire.PushCall) { c.Ticket = c.Ticket[:560] }), 400, "bad_request"},
-		{"changed ticket", call(func(c *pushwire.PushCall) { c.Ticket[200] ^= 1 }), 400, "bad_request"},
+		{"changed ticket", call(func(c *pushwire.PushCall) { c.Ticket[200] ^= 1 }), 410, "unknown_key"},
 		{"token slash", tok(func(s string) string { return s[:63] + "/" }), 400, "bad_request"},
 		{"token dots", tok(func(s string) string { return "../" + s }), 400, "bad_request"},
 		{"token question", tok(func(s string) string { return s + "?" }), 400, "bad_request"},
@@ -163,13 +163,13 @@ func TestRefusals(t *testing.T) {
 		{"GET", func() *http.Request { return httptest.NewRequest("GET", "/v1/push", nil) }, 405, "bad_request"},
 		{"revoke", func() *http.Request { return httptest.NewRequest("POST", "/v1/revoke", strings.NewReader("{}")) }, 404, "bad_request"},
 	} {
-		e.limits.addresses = map[key]address{} // this test is not about the limits
+		e.limits.networks = map[key]address{} // this test is not about the limits
 		want(t, c.name, do(e, c.req()), c.status, c.err)
 	}
 	if n := len(e.sent()); n != 0 {
 		t.Errorf("%d pushes reached Apple", n)
 	}
-	e.limits.addresses = map[key]address{}
+	e.limits.networks = map[key]address{}
 	for _, d := range []time.Duration{-120 * time.Second, 120 * time.Second} {
 		want(t, d.String(), do(e, at(d)()), 200, "")
 	}
@@ -242,7 +242,7 @@ func TestApple(t *testing.T) {
 	}{
 		{"unregistered", says(410, "Unregistered"), 410, "token_dead"},
 		{"bad token", says(400, "BadDeviceToken"), 410, "token_dead"},
-		{"other topic", says(400, "DeviceTokenNotForTopic"), 410, "token_dead"},
+		{"other topic", says(400, "DeviceTokenNotForTopic"), 502, "apple"},
 		{"too many", says(429, "TooManyRequests"), 429, "slow_down"},
 		{"too many JWTs", says(429, "TooManyProviderTokenUpdates"), 502, "apple"},
 		{"bad key", says(403, "InvalidProviderToken"), 502, "apple"},
