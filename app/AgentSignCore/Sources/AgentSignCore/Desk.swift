@@ -575,6 +575,11 @@ public struct DeskStore {
         }
     }
 
+    /// For a folder that came from another Mac, for example with Migration Assistant.
+    func deadTransport(_ why: Error) -> KeyError {
+        KeyError("The connection key in \(dir.path) does not work on this Mac (\(KeyError(system: why).description)). A folder from another Mac never works here. If this one is a copy, quit Agent Sign Desk, move the folder away, and run install.sh again. Then pair this Mac as a new device.")
+    }
+
     /// The desk's transport key: a Secure Enclave key on the Mac, kept as its encrypted
     /// dataRepresentation, which only this Mac's Secure Enclave can load. It signs API calls only.
     public func transport() throws -> TransportSigner {
@@ -591,7 +596,9 @@ public struct DeskStore {
         guard SecureEnclave.isAvailable else { throw KeyError("This Mac has no Secure Enclave.") }
         let url = dir.appendingPathComponent("transport.se")
         if let d = try keyFile(url) {
-            return EnclaveDeskTransport(key: try SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: d))
+            do {
+                return EnclaveDeskTransport(key: try SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: d))
+            } catch { throw deadTransport(error) }
         }
         let k = try SecureEnclave.P256.Signing.PrivateKey()
         try k.dataRepresentation.write(to: url, options: .atomic)

@@ -1181,6 +1181,9 @@ device that holds the requested key.
 - Its transport key is a CryptoKit `SecureEnclave.P256` key on the Mac, stored as its
   `dataRepresentation` in `~/.config/agent-sign/desk/`. It needs no Touch ID: like the phone's
   transport key, it only signs API calls.
+- Only a missing key file gives a new transport key. A file that cannot be read stops the desk, because every pairing
+  needs this key. Before a pairing, the desk makes one test signature. A folder from another Mac fails there, and the desk
+  names the folder.
 - It signs with two kinds of keys, and pairs whichever are present:
   - **YubiKey**, through the macOS ssh-agent: `yk-git` is PIV 9c, `yk-login` is PIV 9a, and
     `yk-ca` (an SSH certificate authority, like the phone's `ssh-ca`) is PIV 9d. Each signature

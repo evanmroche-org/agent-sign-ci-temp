@@ -50,6 +50,10 @@ public extension DeskKeyManager {
             try refuseName(link.name, rk: link.relay.rk, paired: try store.relaysForWrite())
             existing = try store.keysForWrite()
         } catch { throw pairError(error, link.name) }
+        // The relay takes a key that cannot sign, because the pairing itself has no signature of it. Each later call would fail.
+        let t: TransportSigner
+        do { t = try transport() } catch { throw PairError(.noKeys, "\(error)") }
+        do { _ = try t.sign(Data("agent-sign test".utf8)) } catch { throw PairError(.noKeys, store.deadTransport(error).description) }
 
         var stored: [DeskStore.DeskKey] = []
         if yubikey {

@@ -40,6 +40,40 @@ final class DeskSafetyTests: XCTestCase {
         XCTAssertEqual(try store.transport().publicPoint, point)
     }
 
+    private struct DeadTransport: TransportSigner {
+        var publicPoint: Data? { P256.Signing.PrivateKey().publicKey.x963Representation }
+        func sign(_ data: Data) throws -> Data { throw KeyError("unable to sign digest") }
+    }
+
+    /// The folder of another Mac: the pairing stops before it makes a key or sends the code, and says what to do.
+    func testNoPairingWithATransportKeyThatCannotSign() async throws {
+        let h = FakeRelays.Host()
+        FakeRelays.locked { FakeRelays.hosts["vm.test"] = h }
+        let link = try PairingLink("agentsign://pair?v=1&name=vm&url=https://vm.test&key=\(h.key.publicKey.rawRepresentation.base64URL)&code=\(Data(repeating: 2, count: 16).base64URL)")
+        let c = URLSessionConfiguration.ephemeral
+        c.protocolClasses = [FakeRelays.self]
+        let m = DeskKeyManager(store: store, agentSocket: "", transport: { DeadTransport() }, session: URLSession(configuration: c))
+        nonisolated(unsafe) var made = 0
+        m.makeEnclaveKey = { _ in made += 1; throw KeyError("no") }
+        do {
+            _ = try await m.pair(link, device: "mac-desk")
+            XCTFail("paired")
+        } catch let e as PairError {
+            XCTAssertEqual(e.trouble, .noKeys)
+            XCTAssertTrue(e.description.contains(dir.path) && e.description.contains("move the folder away"), e.description)
+        }
+        XCTAssertEqual(made, 0)
+        XCTAssertEqual(FakeRelays.locked { h.calls.count }, 0)
+        XCTAssertEqual(store.relays, [])
+    }
+
+    func testATransportKeyOfAnotherMacNamesTheFolder() throws {
+        guard SecureEnclave.isAvailable else { throw XCTSkip("no Secure Enclave") }
+        try Data("no key".utf8).write(to: dir.appendingPathComponent("transport.se"))
+        XCTAssertThrowsError(try store.transport()) { XCTAssertTrue("\($0)".contains("The connection key in \(dir.path) does not work on this Mac"), "\($0)") }
+        XCTAssertEqual(try Data(contentsOf: dir.appendingPathComponent("transport.se")), Data("no key".utf8))
+    }
+
     // MARK: PIN tries
 
     func testPINTriesStopAtTheLimitAndAfterTwoAtOnce() {
