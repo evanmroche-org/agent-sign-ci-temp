@@ -29,7 +29,9 @@ Report a security problem in private: see [SECURITY.md](SECURITY.md).
 ## Checks
 
 CI runs all of these for each pull request, each push to `main`, and the release branches `land-pr-<number>` and
-`release-next`. The job `check` passes only when every other job passes. A pull request from a fork can wait until the
+`release-next`. The job `check` passes only when every other job passes. When `main` moves to a
+commit that passed on a release branch, CI takes that result, and checks only the signature. To run all of them
+again on `main`, use `gh workflow run ci.yml --ref main`. A pull request from a fork can wait until the
 owner allows the run.
 
 | What | Command | Needs |
