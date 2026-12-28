@@ -95,7 +95,7 @@ The cap ends the SSH connection. A command that runs without a terminal can go o
 
    ```sh
    install -m 0755 host/agent-sign-session-cap /usr/local/sbin/
-   install -m 0644 host/session-cap.conf.example /etc/agent-sign/session-cap.conf
+   install -m 0600 host/session-cap.conf.example /etc/agent-sign/session-cap.conf
    install -m 0644 host/agent-sign-session-cap.service host/agent-sign-session-cap.timer /etc/systemd/system/
    systemctl daemon-reload && systemctl enable --now agent-sign-session-cap.timer
    ```

@@ -103,7 +103,8 @@ dur() { printf '%dh%02dm' $(($1 / 3600)) $((($1 % 3600) / 60)); }
 notify() {
   [ "$DRY_RUN" = 1 ] && return 0
   [ -n "$NTFY_URL" ] || return 0
-  curl -sf -m 10 -H "Title: $1" -H "Tags: lock" -d "$2" "$NTFY_URL" >/dev/null || true
+  # The URL can be a secret, and every user can read the arguments of a program.
+  printf 'url = "%s"\n' "$NTFY_URL" | curl -sf -m 10 -H "Title: $1" -H "Tags: lock" -d "$2" -K - >/dev/null || true
 }
 
 # Regex-safe forms of the values that go into the log patterns.

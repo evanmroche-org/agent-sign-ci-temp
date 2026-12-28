@@ -563,16 +563,19 @@ It does not see the proxy, the https certificate, or your private network. Test 
 `curl` command in "First install". A restart clears the push results, except for a token that Apple
 refused.
 
-This example checks the relay each hour and sends an ntfy message. Put your own topic in the script:
+This example checks the relay each hour and sends an ntfy message. Put your own topic in the script.
+Only root can read the script, and `curl` gets the URL on its input, because the URL can be a secret:
 
 ```sh
+sudo install -m 0700 /dev/null /usr/local/sbin/agent-sign-health-alert
 sudo tee /usr/local/sbin/agent-sign-health-alert >/dev/null <<'SCRIPT'
 #!/bin/sh
 /usr/local/bin/agent-sign health && exit 0
-curl -sf -m 10 -d "Agent Sign on $(hostname): run agent-sign health" https://ntfy.example.com/my-topic >/dev/null
+curl -sf -m 10 -d "Agent Sign on $(hostname): run agent-sign health" -K - >/dev/null <<'URL'
+url = "https://ntfy.example.com/my-topic"
+URL
 exit 1
 SCRIPT
-sudo chmod 0755 /usr/local/sbin/agent-sign-health-alert
 sudo tee /etc/systemd/system/agent-sign-health.service >/dev/null <<'UNIT'
 [Unit]
 Description=Check the Agent Sign relay
@@ -597,7 +600,8 @@ sudo systemctl enable --now agent-sign-health.timer
 ```
 
 Set `ntfy_url` in the relay's config too. The relay then sends a message at once for too many
-requests and for push that fails. Set `NTFY_URL` in `session-cap.conf` for the server side.
+requests and for push that fails. Set `NTFY_URL` in `session-cap.conf` for the server side. With
+an older install, run `sudo chmod 0600 /etc/agent-sign/session-cap.conf` first: other users could read it.
 
 ### Look at these each month
 

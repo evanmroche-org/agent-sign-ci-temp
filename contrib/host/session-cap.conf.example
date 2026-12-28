@@ -26,4 +26,5 @@ SSHD_UNIT=ssh.service
 LOGIN_FP_FILE=
 LOGIN_MAX=900
 # Optional: an ntfy topic URL that gets a message each time the cap ends a connection.
+# Treat the URL as a password: keep this file with the mode 0600.
 NTFY_URL=

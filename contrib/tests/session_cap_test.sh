@@ -41,6 +41,7 @@ stub curl <<J
 #!/bin/bash
 [ ! -e "$T/curl-slow" ] || sleep 3
 printf '%s\n' "\$*" >>"$T/ntfy.log"
+cat >>"$T/ntfy.in"
 J
 
 [ "${SLOW:-0}" = 0 ] || export GRACE=140
@@ -102,6 +103,8 @@ has "ended after its window" "$out" "^ending: 127\.0\.0\.1:$port_w .*certificate
 eq "exit status" "$rc" 0
 closed "the connection is gone" "$pid_w"
 has "one ntfy message" "$(cat "$T/ntfy.log")" "Ended 1 SSH connection"
+eq "the URL is no argument of curl" "$(grep -c 127.0.0.1:1/t "$T/ntfy.log")" 0
+eq "curl reads the URL from its input" "$(cat "$T/ntfy.in")" 'url = "http://127.0.0.1:1/t"'
 
 echo "== a certificate of the pinned CA with another key ID"
 newkey odd
