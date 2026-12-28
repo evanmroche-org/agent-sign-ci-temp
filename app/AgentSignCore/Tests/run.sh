@@ -17,6 +17,9 @@ waiting=4
 first='testNobodyCanAskApple|testRandomWireData|testRandomCallerText|testTestFlightWith|testAppleDoesNotFinish|testLargeInputs'
 first="$first|CardViewTests|RequestControllerTests|DeskMotionTests|testChangedFilesAndIDs|DemoTests|testInstallsTheMacRelay"
 
+# These classes write the same setting of this user, so one process runs them, one after the other.
+together=AgentSignDeskTests.DeskPagesTests,AgentSignDeskTests.DeskSettingsTests
+
 swift build --build-tests "$@"
 bundle=$(swift build --show-bin-path "$@")/AgentSignCorePackageTests.xctest
 xctest=$(xcrun --find xctest)
@@ -27,7 +30,8 @@ swift test list --skip-build "$@" | sort >"$out/list"
 if grep -vE '^[[:alnum:]_]+\.[[:alnum:]_]+/[[:alnum:]_]+$' "$out/list"; then echo "run.sh: these lines are not the names of tests" >&2; exit 1; fi
 {
   grep -E "\.($split)/" "$out/list" || true
-  grep -vE "\.($split)/" "$out/list" | cut -d / -f 1 | uniq
+  grep -vE "\.($split)/" "$out/list" | cut -d / -f 1 | uniq | grep -vxF "$(tr , '\n' <<<"$together")"
+  echo "$together"
 } >"$out/all"
 { grep -E "[./]($first)" "$out/all" || true; cat "$out/all"; } | awk '!seen[$0]++' >"$out/units"
 

@@ -293,17 +293,23 @@ power_loss() {
   short_waits
   if in_c 'agent-sign-update now' >/dev/null; then fail "a relay that crashes passed"; fi
   eq "$(installed)" "$A" "installed after the next check"; eq "$(answers)" "pending 0" "relay after the next check"
+  status_has "Skipped (failed): $E" # the update got as far as the relay that crashes
   echo "ok: power loss in an install"
 }
 
 # A repair, an update of a stopped relay, the command "rollback", and a roll back after it.
 repair() {
   short_waits
-  # A relay in a crash loop, at the start limit of systemd, gets the fix.
-  in_c 'cp /usr/local/bin/agent-sign /root/good; printf "#!/bin/sh\nexit 1\n" > /usr/local/bin/x; chmod 755 /usr/local/bin/x; mv /usr/local/bin/x /usr/local/bin/agent-sign; systemctl restart agent-sign; sleep 15'
+  # A relay in a crash loop, at the start limit of systemd, gets the fix. The limit of this drop-in does not end during the
+  # build, so the update must clear it.
+  limit=/etc/systemd/system/agent-sign.service.d/limit.conf
+  in_c "mkdir -p ${limit%/*} && printf '[Unit]\nStartLimitIntervalSec=1h\nStartLimitBurst=3\n' > $limit && systemctl daemon-reload"
+  in_c 'printf "#!/bin/sh\nexit 1\n" > /usr/local/bin/x; chmod 755 /usr/local/bin/x; mv /usr/local/bin/x /usr/local/bin/agent-sign; for _ in 1 2 3 4 5; do systemctl restart agent-sign; done' 2>/dev/null || true
+  in_c 'journalctl -u agent-sign -o cat | grep -q "Start request repeated too quickly"' || fail "the relay is not at the start limit"
   F=$(commit "Agent Sign release: repaired")
   in_c 'systemctl start agent-sign-update.service' || fail "the fix for a crash loop"
   eq "$(installed)" "$F" installed; eq "$(answers)" "pending 0" relay
+  in_c "rm $limit && systemctl daemon-reload"
   echo "ok: fix for a crash loop"
   in_c 'systemctl stop agent-sign'
   G=$(commit "Agent Sign release: for a stopped relay")
