@@ -73,7 +73,7 @@ CONF
 # --- The container
 cat > "$tmp/Dockerfile" <<DOCKER
 FROM $image
-RUN apt-get update -qq && apt-get install -y -qq systemd systemd-sysv dbus git openssh-client ca-certificates procps >/dev/null
+RUN apt-get update -qq && apt-get install -y -qq systemd systemd-sysv dbus git openssh-client ca-certificates procps iproute2 >/dev/null
 RUN useradd -m agent
 STOPSIGNAL SIGRTMIN+3
 CMD ["/sbin/init"]
@@ -102,8 +102,17 @@ answers() { in_c 'agent-sign status' | head -n 1; }
 json_has() { grep -qF -- "$1" <<< "$(in_c 'cat /run/agent-sign-update/status.json')" || fail "status.json has no '$1'"; }
 status_has() { grep -qF -- "$1" <<< "$(in_c 'agent-sign-update status')" || fail "the status has no '$1'"; }
 
+# Another program on the port of the relay, as the relay of an older version. Nothing may change.
+in_c 'systemd-run --quiet --unit=older-relay systemd-socket-activate -l 7443 /bin/true; sleep 1'
+if out=$(in_c '/t/bundle/install.sh vm https://x.example 10.0.0.2 agent 2>&1'); then fail "install.sh took a port that is in use"; fi
+grep -qF "unit older-relay.service), which listens on" <<< "$out" || fail "it does not name the unit: $out"
+in_c '[ ! -e /etc/agent-sign ] && ! id agent-sign 2>/dev/null' || fail "it changed the system"
+in_c 'systemctl stop older-relay'
+echo "ok: a port that is in use"
+
 in_c '/t/bundle/install.sh vm https://x.example 10.0.0.2 agent' >/dev/null || fail "install.sh"
 eq "$(answers)" "pending 0" "the first relay"
+in_c '/t/bundle/install.sh vm https://x.example 10.0.0.2 agent' >/dev/null || fail "a second run of install.sh"
 config=/etc/agent-sign/config.json
 private_config() { eq "$(in_c "stat -c '%U:%G %a' $config")" "agent-sign:agent-sign 600" "$1"; }
 private_config "the config of a new install"

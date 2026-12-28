@@ -31,6 +31,7 @@ for s in getent useradd groupadd usermod userdel groupdel; do
   printf '#!/bin/bash\necho "%s $*" >> "$T/log"\n' $s > "$top/stubs/$s"
 done
 printf '#!/bin/bash\n[ "${1:-}" != nobody-here ]\n' > "$top/stubs/id"
+printf '#!/bin/bash\necho "ss $*" >> "$T/log"\ncat "$T/ss" 2>/dev/null || true\n' > "$top/stubs/ss"
 chmod 755 "$top/stubs"/*
 export PATH=$top/stubs:$PATH
 export AGENT_SIGN_INSTALL_ANSWER_WAIT=0 AGENT_SIGN_INSTALL_SETTLE=0
@@ -85,6 +86,31 @@ test_first_install() {
   has "agent-sign-update enable <commit>"
   if grep -Eq "^enable .*(timer|path)" "$T/log"; then fail "it turned the updates on"; fi
   grep -q "^enable .*agent-sign-update-recover.service" "$T/log" || fail "it did not enable the unit for the boot"
+}
+# Another program on the port, for example the relay of an older version.
+test_port_in_use() {
+  local at
+  on() { echo "LISTEN 0 4096 $1 0.0.0.0:* users:((\"$2\",pid=$3,fd=7))" > "$T/ss"; }
+  bundle v2 0; echo 4711 > "$T/pid"
+  # The relay itself holds it.
+  on "*:7443" agent-sign 4711
+  run v2 || fail "a second run over our own relay"
+  grep -qx "ss -Hltnp sport = :7443" "$T/log" || fail "it did not look at the port"
+  "$T/v1/install.sh" --uninstall --purge > "$T/out" 2>&1
+  : > "$T/log"
+  on "0.0.0.0:7443" old-relay 4712
+  if run v1; then fail "it took a port that is in use"; fi
+  has "old-relay (pid 4712), which listens on 0.0.0.0:7443"; has "Nothing changed"
+  [ ! -e "$R/etc/agent-sign" ] && [ ! -e "$R/usr/local/bin/agent-sign" ] || fail "it changed files"
+  if grep -Eq "^(groupadd|useradd|usermod|enable|restart|disable)" "$T/log"; then fail "it changed the system: $(cat "$T/log")"; fi
+  # The address and the port of the config count.
+  mkdir -p "$R/etc/agent-sign"; printf '{\n "listen" : "127.0.0.1:7555"\n}\n' > "$R/etc/agent-sign/config.json"
+  for at in "127.0.0.1:7555" "*:7555" "0.0.0.0:7555"; do
+    on "$at" other 4712
+    if run v1; then fail "it took $at"; fi
+  done
+  on "100.64.0.1:7555" other 4712; run v1 || fail "another address is free"
+  grep -qx "ss -Hltnp sport = :7555" "$T/log" || fail "it did not look at the port of the config"
 }
 # A wrong argument of the first run must not stay in the config.
 test_first_run_with_wrong_arguments() {

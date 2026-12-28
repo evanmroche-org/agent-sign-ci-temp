@@ -47,6 +47,31 @@ installed_files() {
 # pending: the number of pending requests. Empty when the relay does not answer.
 pending() { "$bin/agent-sign" status -run "$R/run/agent-sign" 2>/dev/null | sed -n 's/^pending \([0-9][0-9]*\)$/\1/p' | head -n 1; }
 
+# port_user: the first other program on the port of the relay, as "<name> (pid <pid>, unit <unit>), which listens on <address>".
+# Empty: nobody, or only the relay itself. Without ss it cannot look.
+port_user() {
+  command -v ss >/dev/null 2>&1 || return 0
+  listen=0.0.0.0:7443
+  if [ -e "$etc/config.json" ]; then
+    listen=$(tr -d '[:space:]' < "$etc/config.json" | sed -n 's/.*"listen":"\([^"]*\)".*/\1/p')
+  fi
+  case ${listen##*:} in '' | *[!0-9]*) return 0 ;; esac
+  own=$(systemctl show -p MainPID --value agent-sign 2>/dev/null || true)
+  # A relay on every address needs the port on each of them.
+  ss -Hltnp "sport = :${listen##*:}" | while read -r _ _ _ at _ who; do
+    case ${listen%:*},${at%:*} in
+      ,* | 0.0.0.0,* | "[::]",* | *,"*" | [0-9]*,0.0.0.0 | "["*,"[::]") ;;
+      *) [ "${listen%:*}" = "${at%:*}" ] || continue ;;
+    esac
+    pid=$(echo "$who" | sed -n 's/[^=]*pid=\([0-9]*\).*/\1/p')
+    [ -z "$pid" ] || [ "$pid" != "$own" ] || continue
+    prog=$(echo "$who" | sed -n 's/^users:(("\([^"]*\)".*/\1/p')
+    unit=$(sed -n 's|.*/\([^/]*\.service\).*|\1|p' "/proc/$pid/cgroup" 2>/dev/null | head -n 1 || true)
+    echo "${prog:-an unknown program} (pid ${pid:-unknown}${unit:+, unit $unit}), which listens on $at"
+    break
+  done
+}
+
 # start_relay: true when the relay starts, answers, and keeps running.
 start_relay() {
   systemctl daemon-reload || return 1
@@ -196,6 +221,8 @@ for f in $files; do
 done
 id "$user" >/dev/null 2>&1 || die "no user $user"
 no_update_now
+holder=$(port_user)
+[ -z "$holder" ] || die "the relay needs the port of $holder. Nothing changed. Stop and disable that program first. For a relay of an older version, see \"Remove an older relay\" in docs/operations.md."
 
 # A restart fails pending requests. Wait until there are none.
 waited=0

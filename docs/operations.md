@@ -40,6 +40,8 @@ You need these before you start:
 - The IP address from which the reverse proxy calls the relay. It is `127.0.0.1` when the proxy runs on the
   same server.
 
+Does a relay of an older version run on the server? Do "Remove an older relay" first. It is after these steps.
+
 Do the parts in this order. Steps 1 to 7 bring you to the first approved request.
 
 1. **Tools.** On the Mac, install Xcode and XcodeGen. On the server, install git, Go, the OpenSSH client, curl,
@@ -108,6 +110,34 @@ Do the parts in this order. Steps 1 to 7 bring you to the first approved request
 11. **Second way in.** Make sure that you can reach every server without Agent Sign. See
     "A second way in".
 12. **Backup and monitoring.** Set up both. See the sections below.
+
+### Remove an older relay
+
+A relay from before the first release with a version number has other names for its files and its unit. It cannot
+update to this version, and both use port 7443. So `install.sh` stops and changes nothing while the old relay
+runs. Before you begin, make sure that you have a second way in.
+
+1. As each user that ran its git setup, run that old script again with `--undo`. Take the old `SSH_AUTH_SOCK` line out of
+   `~/.profile`.
+2. Find the old relay and its unit:
+
+   ```sh
+   sudo ss -ltnp 'sport = :7443'      # shows the program and its pid
+   systemctl status <pid>             # the first line shows the unit
+   systemctl list-timers --all        # shows the timer of its updater, if it has one
+   ```
+
+3. Stop both, and keep them off after a restart: `sudo systemctl disable --now <unit> <timer>`.
+4. Do "First install". Pair each device again.
+5. With SSH certificates: install the unlock helper and the session cap again from
+   [contrib/README.md](../contrib/README.md). Replace the old `cert-authority` line on each server, because the name in
+   `principals=` is different now. Disable the timer of the old session cap.
+6. When the new relay works, delete the old unit files, programs, config, and state. The old state holds the key of the
+   old relay. Remove the old relay and the old public keys in every place in "Where each key is trusted".
+
+On a Mac, first turn off its route for ssh and git with its own script (`off`), and undo its git setup. Then
+`lsof -nP -iTCP:7443 -sTCP:LISTEN` finds the old relay, and `launchctl list` shows its
+LaunchAgent. Stop it with `launchctl bootout gui/$(id -u)/<label>`, and delete its file in `~/Library/LaunchAgents`.
 
 ## Update
 

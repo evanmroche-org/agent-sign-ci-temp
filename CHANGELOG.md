@@ -7,8 +7,9 @@ release gets fixes.
 ## Next release
 
 **The first release with a version number.** Install every part new, and pair each device. This release
-does not work with parts from the commit `eb6cf25` or earlier. The steps are in
-[docs/operations.md](docs/operations.md#first-install). This list compares it with that commit.
+does not work with parts from the commit `eb6cf25` or earlier. Stop and remove an older relay first, because it uses
+the same port: [Remove an older relay](docs/operations.md#remove-an-older-relay). Then follow
+[First install](docs/operations.md#first-install). This list compares it with that commit.
 
 ### Know this first
 
