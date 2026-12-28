@@ -11,7 +11,7 @@ final class RequestSamples: SampleSet {
             }
         }
         return [
-            Sample("card.sheet", ends: ["Approve commit", "home screen"]) { OverHome { RequestSheet(controller: SampleController.make(.commit)) } },
+            Sample("card.sheet", ends: ["Approve commit", "home screen"]) { OverHome { RequestSheet(controller: StoreRequest.asked?.controller ?? SampleController.make(.commit)) } },
             Sample("card.sheet.small", ends: ["Approve login"]) { SmallScreen { RequestSheet(controller: SampleController.make(.unknownHost), room: $0) } },
             Sample("refused.unpaired", ends: ["Open Agent Sign"]) {
                 NoRequestCard(isLocked: false) {}
@@ -38,7 +38,7 @@ final class RequestSamples: SampleSet {
 
 /// The home screen while a request waits.
 private struct WaitingHome: View {
-    var body: some View { NavigationStack { HomePage(home: SampleHome.home { $0.waiting = [SampleHome.requests[1]] }) }.tint(Theme.Ink.link) }
+    var body: some View { NavigationStack { HomePage(home: SampleHome.home { $0.waiting = [StoreRequest.asked?.row ?? SampleHome.requests[1]] }) }.tint(Theme.Ink.link) }
 }
 
 private struct OverHome<Content: View>: View {
