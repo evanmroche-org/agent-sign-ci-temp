@@ -356,9 +356,10 @@ jobs:
           - "card.,fit.,banner.,selftest.,icons."
           - "detail.,phase.,refused."
           # "rest": also the tests that choose their screens themselves: the room of the cards, and the notifications.
-          - "rest,motion."
+          # "motion." has recordings and no still screens, so it cannot be a part of its own.
+          - "rest,motion.,install."
           - "home.,sheet."
-          - "install.,pair.,setup.,demo.,stress."
+          - "pair.,setup.,demo.,stress."
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     steps:

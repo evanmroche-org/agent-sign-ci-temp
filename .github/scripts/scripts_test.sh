@@ -228,6 +228,8 @@ while IFS= read -r group; do
   [[ "$parts" == *"$group"* ]] || missing="$missing $group"
 done < <(sed -nE 's/^ +([a-z]+\.)[a-z0-9.]+ (iphone|both) .*/\1/p' "$here/../../app/AgentSignCore/Sources/AgentSignCore/Samples/SampleState.swift" | sort -u)
 want 0 "" "the job ui has every group of screens, without:$missing" [ -z "$missing" ]
+# The states of "motion." are recordings, and a part with no still screen fails.
+want 1 "" "no part of the job ui has only recordings" grep -E '^ +- "(rest,)?motion\."$' <<<"$parts"
 
 # CONTRIBUTING.md waits for the job "check" on these branches, and they have no pull request.
 want 0 "" "a push of a release branch starts the CI" \
