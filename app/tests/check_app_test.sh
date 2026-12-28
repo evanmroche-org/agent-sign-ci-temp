@@ -66,6 +66,12 @@ broken "AgentSign.app has no good PrivacyInfo" "one reason is missing" set_key "
 broken "AgentSign.app has no good PrivacyInfo" "a reason that Apple does not list" set_key "$app/PrivacyInfo.xcprivacy" NSPrivacyAccessedAPITypes \
   '[{"NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryUserDefaults", "NSPrivacyAccessedAPITypeReasons": ["CA92.1", "1C8F"]},
     {"NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategorySystemBootTime", "NSPrivacyAccessedAPITypeReasons": ["35F9.1"]}]'
+device_id='[{"NSPrivacyCollectedDataType": "NSPrivacyCollectedDataTypeDeviceID", "NSPrivacyCollectedDataTypeLinked": true, "NSPrivacyCollectedDataTypeTracking": false,
+  "NSPrivacyCollectedDataTypePurposes": ["NSPrivacyCollectedDataTypePurposeAppFunctionality"]}]'
+broken "PrivacyInfo.xcprivacy of AgentSign.app does not fit a build without a push service" "a device ID with no push service" \
+  set_key "$app/PrivacyInfo.xcprivacy" NSPrivacyCollectedDataTypes "$device_id"
+broken "PrivacyInfo.xcprivacy of AgentSignService.appex does not fit" "a device ID in an extension" set_key "$service/PrivacyInfo.xcprivacy" NSPrivacyCollectedDataTypes "$device_id"
+broken "PrivacyInfo.xcprivacy of AgentSign.app does not fit" "tracking" set_key "$app/PrivacyInfo.xcprivacy" NSPrivacyTracking true
 garbage() { echo no > "$service/PrivacyInfo.xcprivacy"; }
 broken "AgentSignService.appex has no good PrivacyInfo" "a broken manifest" garbage
 # 3. The settings of the app.
@@ -93,6 +99,28 @@ broken "no icon" "no Assets.car" rm "$app/Assets.car"
 broken "no pushes in the background" "no background push" set_key "$app/Info.plist" UIBackgroundModes ''
 broken "does not open pairing links" "no URL scheme" set_key "$app/Info.plist" CFBundleURLTypes ''
 broken "AgentSignService.appex has no program" "no program" rm "$service/AgentSignService"
+# The push service: both settings or none, the ones of build.env, and a manifest that fits.
+push_key=7:hGL7PweY+f4sOfOCO7Qc0+/+cLtcgXNb5GoUMTXFhFQ=
+broken "only one of the two settings of the push service" "a key with no push service" set_key "$app/Info.plist" AgentSignPushGatewayKey "\"$push_key\""
+with_push() { # [host] [key]
+  set_key "$app/Info.plist" AgentSignPushGateway "\"${1:-push.example.com}\""
+  set_key "$app/Info.plist" AgentSignPushGatewayKey "\"${2:-$push_key}\""
+  set_key "$app/PrivacyInfo.xcprivacy" NSPrivacyCollectedDataTypes "$device_id"
+}
+half() { with_push; set_key "$app/Info.plist" AgentSignPushGatewayKey ''; }
+broken "only one of the two settings of the push service" "a push service with no key" half
+broken "the push service push.example.com, not the one of build.env" "a push service that build.env does not have" with_push
+export AGENT_SIGN_PUSH_GATEWAY=push.example.com AGENT_SIGN_PUSH_GATEWAY_KEY=$push_key
+fresh; with_push; want 0 '"build": "1234.0"' "a good app with a push service" "$app"
+broken "the push service none, not the one of build.env" "an app without the push service of build.env" true
+broken "a push service with a bad host name" "a host name with a port" with_push push.example.com:443
+broken "a push service with a bad key" "a key ID that is too high" with_push push.example.com "256:${push_key#*:}"
+broken "a push service with a bad key" "a short key" with_push push.example.com 7:AAAA
+undeclared() { with_push; set_key "$app/PrivacyInfo.xcprivacy" NSPrivacyCollectedDataTypes '[]'; }
+broken "PrivacyInfo.xcprivacy of AgentSign.app does not fit a build with a push service" "a push service with no device ID" undeclared
+linked() { with_push; set_key "$app/PrivacyInfo.xcprivacy" NSPrivacyCollectedDataTypes "${device_id/true/false}"; }
+broken "does not fit a build with a push service" "a device ID that is not linked" linked
+unset AGENT_SIGN_PUSH_GATEWAY AGENT_SIGN_PUSH_GATEWAY_KEY
 # 4. Files that must not leave the Mac.
 sample() { printf 'aSAMPLE_ONLY_MARKb' > "$content/AgentSignContent"; }
 broken "AgentSignContent has sample code" "sample code" sample
@@ -134,12 +162,20 @@ tree=$T/tree
 core=$tree/AgentSignCore/Sources/AgentSignCore
 mkdir -p "$core"
 cp "$check" "$tree/"
-for d in App Service Content; do mkdir "$tree/$d"; cp "$here/$d/PrivacyInfo.xcprivacy" "$tree/$d/"; echo "import UIKit" > "$tree/$d/A.swift"; done
+for d in App Service Content Gateway; do mkdir "$tree/$d"; cp "$here/$d/PrivacyInfo.xcprivacy" "$tree/$d/"; echo "import UIKit" > "$tree/$d/A.swift"; done
 check=$tree/check-app.sh
 echo 'let d = UserDefaults.standard; let t = ProcessInfo.processInfo.systemUptime' > "$core/A.swift"
 want 0 "" "the two APIs with a reason" --source
 printf '#if os(macOS)\n#if DEBUG\nvar s = stat()\n#endif\nfstat(0, &s)\n#endif\n' > "$core/B.swift"
 want 0 "" "code for the Mac only" --source
+cp "$here/App/PrivacyInfo.xcprivacy" "$tree/Gateway/"
+want 22 "Gateway/PrivacyInfo.xcprivacy does not declare the device ID" "the manifest of the push service declares nothing" --source
+cp "$here/Gateway/PrivacyInfo.xcprivacy" "$tree/App/"
+want 22 "App/PrivacyInfo.xcprivacy does not declare that nothing is collected" "the plain manifest declares a device ID" --source
+cp "$here/App/PrivacyInfo.xcprivacy" "$tree/App/"; cp "$here/Gateway/PrivacyInfo.xcprivacy" "$tree/Gateway/"
+set_key "$tree/Gateway/PrivacyInfo.xcprivacy" NSPrivacyAccessedAPITypes '[]'
+want 22 "give different reasons" "a reason that only one manifest has" --source
+cp "$here/Gateway/PrivacyInfo.xcprivacy" "$tree/Gateway/"
 # With a manifest that names only those two, each other API is a fault.
 two='[{"NSPrivacyAccessedAPIType":"NSPrivacyAccessedAPICategoryUserDefaults","NSPrivacyAccessedAPITypeReasons":["CA92.1"]},{"NSPrivacyAccessedAPIType":"NSPrivacyAccessedAPICategorySystemBootTime","NSPrivacyAccessedAPITypeReasons":["35F9.1"]}]'
 for d in App Service Content; do set_key "$tree/$d/PrivacyInfo.xcprivacy" NSPrivacyAccessedAPITypes "$two"; done

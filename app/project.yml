@@ -32,7 +32,12 @@ targets:
   AgentSign:
     type: application
     platform: iOS
-    sources: [App]
+    sources:
+      - path: App
+        excludes: [PrivacyInfo.xcprivacy]
+      # App/PrivacyInfo.xcprivacy, or Gateway/PrivacyInfo.xcprivacy in a build with a push service.
+      - path: ${AGENT_SIGN_PRIVACY_FOLDER}/PrivacyInfo.xcprivacy
+        buildPhase: resources
     info:
       path: App/Info.plist
       properties:
@@ -58,6 +63,8 @@ targets:
         AgentSignAPNSEnv: $(AGENT_SIGN_APNS_ENV)
         AgentSignPrivacyURL: ${AGENT_SIGN_PRIVACY_URL}
         AgentSignSupportURL: ${AGENT_SIGN_SUPPORT_URL}
+        AgentSignPushGateway: ${AGENT_SIGN_PUSH_GATEWAY}
+        AgentSignPushGatewayKey: ${AGENT_SIGN_PUSH_GATEWAY_KEY}
         CFBundleURLTypes:
           - CFBundleURLName: ${AGENT_SIGN_BUNDLE_ID}.pair
             CFBundleURLSchemes: ["${AGENT_SIGN_URL_SCHEME}"]
