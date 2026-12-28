@@ -4,7 +4,8 @@
 #   .github/scripts/allowed-signers.sh          the checks above
 #   .github/scripts/allowed-signers.sh --tip    HEAD itself must have such a signature too, because
 #                                               the updaters refuse a newest commit without one. When
-#                                               HEAD is a release, its subject must have a version
+#                                               HEAD is a release, its subject must have a version. And
+#                                               origin/main must be on the line of first parents of HEAD
 #   .github/scripts/allowed-signers.sh --since-release
 #                                               no checks: shows what the next release installs. Run it
 #                                               before you make the release commit, and take the script from
@@ -28,17 +29,23 @@ since_release() {
       -c gpg.ssh.program=/usr/bin/ssh-keygen -c gpg.program=/bin/false \
       -c gpg.openpgp.program=/bin/false -c gpg.x509.program=/bin/false verify-commit "$1" >/dev/null 2>&1
   }
+  # signers <commit>: its allowed_signers. Only a plain file counts, as in agent-sign-update.
+  signers() {
+    local blob
+    blob=$(git ls-tree "$1" -- allowed_signers | sed -n 's/^100644 blob \([0-9a-f]*\).*/\1/p')
+    [ -z "$blob" ] || git cat-file blob "$blob"
+  }
   # The same rule as "is_release" in agent-sign-update.
   is_release() {
     line=$(git cat-file commit "$1" | awk 'body && !n++ { print } /^$/ { body = 1 }')
     [[ "$line" == "$marker"*[![:space:]]* ]]
   }
   # Everybody can make a commit with this subject and a key of their own in it. So a release counts only
-  # when a key of the release before it signed it too.
-  git rev-list --reverse --topo-order --fixed-strings --grep="$marker" HEAD >"$tmp/list"
+  # when a key of the release before it signed it too, and a merged branch cannot have one: --first-parent.
+  git rev-list --first-parent --reverse --fixed-strings --grep="$marker" HEAD >"$tmp/list"
   while read -r c; do
     is_release "$c" || continue
-    git cat-file blob "$c:allowed_signers" >"$tmp/own" 2>/dev/null || continue
+    signers "$c" >"$tmp/own"
     signed "$c" "$tmp/own" || continue
     if [ -n "$base" ] && ! signed "$c" "$tmp/base"; then
       echo "WARNING: this does not count as a release, because no key of the release before it signed it:"
@@ -55,7 +62,7 @@ since_release() {
     show -1 --format='  %h  %an  %ad  %s' "$base"
     [ -z "$first" ] || echo "  It is the first release, so no earlier key vouches for it. Make sure that it is yours."
     # A key that was deleted since then can be a stolen one.
-    git cat-file blob HEAD:allowed_signers >"$tmp/head" 2>/dev/null || : >"$tmp/head"
+    signers HEAD >"$tmp/head"
     if ! signed "$base" "$tmp/head"; then
       echo "  WARNING: no key that is in allowed_signers now signed this release. If the key was stolen, a thief can have"
       echo "  made it, and this list leaves out what is below it. Compare it with \"Installed commit\" in"
@@ -111,6 +118,23 @@ good=$(log HEAD | sed -n 's/^G //p')
 [ -n "$good" ] || { echo "no commit in the history has a signature by a key in allowed_signers" >&2; exit 1; }
 echo "newest commit signed by a key in allowed_signers: ${good%%$'\n'*}"
 if [ "${1:-}" = --tip ]; then
+  # The updaters see no keys in a link or in a file with another mode.
+  [[ "$(git ls-tree HEAD -- allowed_signers)" == "100644 blob "* ]] ||
+    { echo "allowed_signers must be a plain file with the mode 100644. Run: chmod 644 allowed_signers" >&2; exit 1; }
+  # release-verify.sh and --since-release look for earlier releases only on the line of first parents. When
+  # main moves to a branch that merged main, its releases leave that line. A commit that main has is fine.
+  main=$(git rev-parse --verify -q refs/remotes/origin/main || true)
+  line=$(git rev-list --first-parent HEAD)
+  if [ -n "$main" ] && ! grep -qxF "$main" <<<"$line" && ! git merge-base --is-ancestor HEAD "$main"; then
+    branch=$(git symbolic-ref -q --short HEAD || true)
+    case "$branch" in ''|main) branch=$(git rev-parse HEAD) ;; esac
+    echo "origin/main is not on the line of first parents of HEAD, so the release checks would miss earlier releases." >&2
+    echo "Merge your work into main, not main into your work:" >&2
+    echo "  git switch --detach origin/main && git merge --no-ff -S $branch" >&2
+    echo "Then wait for the CI of that merge on its release branch, and push it with: git push origin HEAD:main" >&2
+    echo "When HEAD is a release commit, leave it out, and make it again on top of that merge." >&2
+    exit 1
+  fi
   tip=$(log -1 HEAD)
   [ "${tip%% *}" = G ] || { echo "the newest commit has no signature by a key in allowed_signers: ${tip#* }" >&2; exit 1; }
   # Without a version, every part reports "dev", and app/build.sh archive stops.

@@ -30,8 +30,9 @@ YubiKey. The keys never leave your device.
 - **An https address for the relay** that your iPhone can reach. A private network such as Tailscale is
   best. A reverse proxy adds the https, and you must know the IP address from which it calls the relay. It
   is `127.0.0.1` when the proxy runs on the same server.
-- **The source of Agent Sign.** Every part builds from source. There are no downloads. The relay needs Go,
-  and any computer with Go can build it, also the server itself.
+- **The source of Agent Sign.** Every part builds from source. The relay needs Go, and any computer with Go can
+  build it, also the server itself. For the relay and the Mac app, each release also has
+  [files to download](docs/operations.md#install-from-a-download).
 - **For the iPhone app:** an iPhone with Face ID and iOS 17 or later, a Mac with Xcode and
   [XcodeGen](https://github.com/yonaskolb/XcodeGen), and an Apple Developer account.
 - **For the Mac app:** macOS 14 or later.
@@ -62,6 +63,8 @@ No server yet? The iPhone app has a demo, and the Mac app shows a sample request
    relay/deploy/build.sh
    scp -r relay/dist/agent-sign-*-linux-amd64 build-vm:
    ```
+
+   You can also [download the folder](docs/operations.md#install-from-a-download) and check it.
 
 4. **Install the relay on the server**, in the copied folder. The four values are a name for the relay, its
    https address, the IP address of the proxy, and the user that the agent runs as.

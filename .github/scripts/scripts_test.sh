@@ -80,6 +80,26 @@ for subject in "clearer cards" "v1.4.0" "1.4.0-rc1"; do
   signed "Agent Sign release: $subject"
   want 1 "the release has no version" "allowed-signers.sh --tip refuses the release '$subject'" "$here/allowed-signers.sh" --tip
 done
+# main must stay on the line of first parents, or release-verify.sh misses its releases.
+signed one
+git update-ref refs/remotes/origin/main HEAD
+want 0 "" "allowed-signers.sh --tip accepts main itself" "$here/allowed-signers.sh" --tip
+git checkout -q -b work HEAD~1
+signed "on a branch"
+want 1 "git merge --no-ff -S work" "allowed-signers.sh --tip refuses a branch without main, and says what to do" "$here/allowed-signers.sh" --tip
+git -c gpg.format=ssh -c user.signingkey="$T/key" merge -q --no-ff -S -m "merge main" main
+want 1 "line of first parents" "allowed-signers.sh --tip refuses a branch that merged main" "$here/allowed-signers.sh" --tip
+git checkout -q main
+git -c gpg.format=ssh -c user.signingkey="$T/key" merge -q --no-ff -S -m "land" work
+want 0 "" "allowed-signers.sh --tip accepts main with a merge on top" "$here/allowed-signers.sh" --tip
+git update-ref refs/remotes/origin/main HEAD
+git checkout -q --detach HEAD~1
+want 0 "" "allowed-signers.sh --tip accepts a commit that main has already" "$here/allowed-signers.sh" --tip
+git checkout -q main
+git update-ref -d refs/remotes/origin/main
+chmod +x allowed_signers && git add . && signed "a mode"
+want 1 "must be a plain file with the mode 100644" "allowed-signers.sh --tip refuses another file mode" "$here/allowed-signers.sh" --tip
+git reset -q --hard HEAD~1
 signed one
 git commit -q --allow-empty -m two
 want 0 " one" "allowed-signers.sh accepts a signed commit in the history" "$here/allowed-signers.sh"
@@ -140,6 +160,27 @@ as other "Agent Sign release: 1.6.0"
 echo "owner namespaces=\"git\" $(cat "$T/key.pub")" > allowed_signers
 git add . && as key "revoke"
 want 0 "WARNING: no key that is in allowed_signers now signed this release" "--since-release warns about a release by a deleted key" since
+
+# A merged branch from before the first release has a release of a stranger.
+repo
+echo "owner namespaces=\"git\" $(cat "$T/key.pub")" > allowed_signers
+git add . && as key one
+git checkout -q -b pr
+echo "owner namespaces=\"git\" $(cat "$T/other.pub")" > allowed_signers
+git add . && as other "Agent Sign release: 0.1"
+echo "owner namespaces=\"git\" $(cat "$T/key.pub")" > allowed_signers
+git add . && git commit -q -m restore
+git checkout -q main && as key "Agent Sign release: 1.0"
+real=$(git log -1 --format=%h)
+git checkout -q pr && git merge -q -m "merge main" main
+git checkout -q main && git merge -q --no-ff -m land pr
+want 0 $'The last release:\n  '"$real" "--since-release takes no release of a merged branch" since
+want 0 "Agent Sign release: 0.1" "--since-release still lists that release as a commit" since
+want 0 "  restore" "--since-release lists the other commits of that branch" since
+
+# The updaters see no keys in a file with another mode, so such a release does not count.
+chmod +x allowed_signers && git add . && as key "Agent Sign release: 1.1"
+want 0 $'The last release:\n  '"$real" "--since-release takes no release with another file mode" since
 
 # zsh, the shell of a Mac, gives a comment behind a command to the command.
 # shellcheck disable=SC2016  # The backticks are the fence of a block, for awk.

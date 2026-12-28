@@ -102,6 +102,9 @@ shows in the Dock. On the first start, the window opens with four steps:
 3. **Try it.** A sample request shows what a card looks like. It signs nothing.
 4. **Connect your agent.** **Show the commands…** has them. The step ends by itself with the first request.
 
+The app is also a [download](../docs/operations.md#agent-sign-desk). That way has no updates, no start at login, and
+no command line.
+
 You can skip each step. **Set up…** in the menu and on **Overview** opens them again while a key or a relay is
 missing.
 
@@ -320,7 +323,7 @@ line of `/etc/agent-sign/ca.fp`. On the relay's machine, `AGENT_SIGN_CA_KEY=yk-c
 
 [../docs/operations.md](../docs/operations.md#update) says how to update every part with the desk, and
 which commits count as a release. This section says how the desk works. It builds everything from
-source. There are no release downloads.
+source. It never uses the files on GitHub Releases.
 
 - The desk checks 60 seconds after it starts, then every 6 hours. After a failed check it tries again
   after 5 minutes, then twice as long each time, up to 6 hours.
@@ -332,7 +335,8 @@ source. There are no release downloads.
   updates every part, the relays first.
 - When the desk restarts itself, an open window comes back on the page **Updates**.
 - After its start, the desk installs nothing on this Mac before one good check.
-- Updates need an install with `./install.sh --mac`. It writes the clone, the branch, and the
+- Updates need an install with `./install.sh --mac`. An app from a
+  [download](../docs/operations.md#install-from-a-download) shows this on the page **Updates**. The script writes the clone, the branch, and the
   installed commit to `source.json`, and copies `allowed_signers` of HEAD next to it. This copy is
   the pinned file.
 - The clone needs a remote that git can read with no Agent Sign approval. The updater never uses a
