@@ -131,6 +131,10 @@ git config. git still signs only when you ask it to (`git commit -S`). When the 
 `yubikey-yk-git` and `iphone-agent-sign-git`, it also sets `agent-sign.prefer` to `yk-git,git`. Then every
 device gets the request, and the first approval wins.
 
+The setup needs git 2.34 or later. `user.signingkey` names a file with the public key,
+`~/.local/state/agent-sign/git-setup.pub`. An older setup has the key itself there, and git 2.34 cannot sign
+with that. Run the setup again to correct it. With `--env`, make the file with the shell lines again.
+
 - `--undo` puts back the settings from before the setup. They are in
   `~/.local/state/agent-sign/git-setup.saved`.
 - `--env` prints shell lines that set the same for one process tree only.

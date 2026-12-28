@@ -478,7 +478,9 @@ This is the safe way, and it needs no gap. A label makes a second key of the sam
 3. Use it. For git, set `user.signingkey`, because `agent-sign-git-setup` takes only the key `git`:
 
    ```sh
-   git config --global user.signingkey "key::$(SSH_AUTH_SOCK=/run/agent-sign/agent.sock ssh-add -L | grep ' iphone-agent-sign-git-2027$')"
+   key=~/.local/state/agent-sign/git-2027.pub
+   SSH_AUTH_SOCK=/run/agent-sign/agent.sock ssh-add -L | grep ' iphone-agent-sign-git-2027$' > "$key"
+   git config --global user.signingkey "$key"
    ```
 
    When `git config agent-sign.prefer` prints a list, it wins over `user.signingkey`. Then set it too:

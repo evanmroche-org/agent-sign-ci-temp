@@ -8,6 +8,8 @@
 # To write --env to a file, write a new file and move it: ... --env > F.new && mv F.new F
 # A plain "> F" leaves F empty when this script fails.
 # The first setup saves the old git settings in ~/.local/state/agent-sign/git-setup.saved for --undo.
+# The public key is in ~/.local/state/agent-sign/git-setup.pub, or git-env.pub for --env. After a change
+# of the key, run the same command again.
 # When the relay lists both the YubiKey's yk-git and the phone's git key, it also sets
 # agent-sign.prefer to yk-git,git, so agent-sign-git signs with the YubiKey while the desk is active
 # and with the phone otherwise.
@@ -41,10 +43,15 @@ fi
 
 state=$HOME/.local/state/agent-sign
 saved=$state/git-setup.saved
+# The public key as a file. git before 2.35 does not know key:: in user.signingkey. --env has a file of
+# its own, because --undo removes the first one.
+keyfile=$state/git-setup.pub
+envkey=$state/git-env.pub
 cur() { git config --global --get "$1" || true; }
 # True for a value that Agent Sign writes: the wrapper as the program, the phone's key as the key.
 our_prog() { case "$1" in '') return 1 ;; "$PROG"|agent-sign-git|*/agent-sign-git) return 0 ;; *) return 1 ;; esac; }
-our_key() { case "$1" in "key::"*" iphone-agent-sign-git") return 0 ;; *) return 1 ;; esac; }
+# An older setup set the key itself, with key::.
+our_key() { case "$1" in "$keyfile" | "key::"*" iphone-agent-sign-git") return 0 ;; *) return 1 ;; esac; }
 
 old() { [ ! -e "$saved" ] || sed -n "s/^$1=//p" "$saved"; }
 
@@ -100,7 +107,7 @@ if [ "$mode" = undo ]; then
   # "agent-sign-mac on" sets the program too. With no setup by this script, that is the route's.
   if [ "$key" = no ] && [ ! -e "$saved" ] && [ -e "$state/route.on" ]; then prog=no; fi
   if [ "$prog$key" = nono ]; then
-    rm -f "$saved"
+    rm -f "$saved" "$keyfile"
     echo "Nothing to undo: the global git config does not sign through Agent Sign."
     exit 0
   fi
@@ -110,7 +117,7 @@ if [ "$mode" = undo ]; then
   if [ "$key" = yes ]; then put_back user.signingkey; fi
   put_back agent-sign.prefer
   [ "$failed" = 0 ] || exit 1
-  rm -f "$saved"
+  rm -f "$saved" "$keyfile"
   echo "removed"; exit 0
 fi
 [ -n "$PROG" ] && [ -x "$PROG" ] || { echo "No agent-sign-git found. Set AGENT_SIGN_GIT." >&2; exit 1; }
@@ -132,7 +139,7 @@ keys=$(SSH_AUTH_SOCK=$SOCK ssh-add -L 2>&1) || rc=$?
 # 1 = the relay answered with no keys.
 [ "$rc" -le 1 ] || { echo "The relay at $SOCK does not answer: $keys" >&2; exit 1; }
 # A paired device writes its key's comment. Take only a line with exactly this comment, because
-# the line goes into a file that a shell runs.
+# the line goes into the key file.
 key=$(printf '%s\n' "$keys" | LC_ALL=C grep '^ecdsa-sha2-nistp256 [A-Za-z0-9+/=]* iphone-agent-sign-git$' | head -1 || true)
 [ -n "$key" ] || { echo "The relay at $SOCK lists no iphone-agent-sign-git key. Pair the phone first." >&2; exit 1; }
 # The YubiKey's git key comes from the desk signer, with the comment yubikey-yk-git.
@@ -140,9 +147,16 @@ prefer=
 if printf '%s\n' "$keys" | grep -q ' yubikey-yk-git$'; then
   prefer=yk-git,git
 fi
+# write_key FILE puts the public key there, with a rename.
+write_key() {
+  mkdir -p "$state"
+  chmod 0700 "$state"
+  printf '%s\n' "$key" > "$1.tmp"
+  mv -f "$1.tmp" "$1"
+}
 if [ "$mode" = env ]; then
+  write_key "$envkey"
   # GIT_CONFIG_* outranks every git config file (git 2.31 and later).
-  # The grep above lets no single quote into the key line, so single quotes are safe here.
   echo "export SSH_AUTH_SOCK='$SOCK'"
   if [ -n "$prefer" ]; then
     echo "export GIT_CONFIG_COUNT=4"
@@ -151,16 +165,17 @@ if [ "$mode" = env ]; then
   fi
   echo "export GIT_CONFIG_KEY_0=gpg.format GIT_CONFIG_VALUE_0=ssh"
   echo "export GIT_CONFIG_KEY_1=gpg.ssh.program GIT_CONFIG_VALUE_1='$PROG'"
-  echo "export GIT_CONFIG_KEY_2=user.signingkey GIT_CONFIG_VALUE_2='key::$key'"
+  echo "export GIT_CONFIG_KEY_2=user.signingkey GIT_CONFIG_VALUE_2='$envkey'"
   if [ -n "$prefer" ]; then
     echo "export GIT_CONFIG_KEY_3=agent-sign.prefer GIT_CONFIG_VALUE_3='$prefer'"
   fi
   exit 0
 fi
 save_old
+write_key "$keyfile"
 git config --global gpg.format ssh
 git config --global gpg.ssh.program "$PROG"
-git config --global user.signingkey "key::$key"
+git config --global user.signingkey "$keyfile"
 if [ -n "$prefer" ]; then
   git config --global agent-sign.prefer "$prefer"
   echo "git signs with the YubiKey at an active desk, else the phone, when asked: git commit -S"

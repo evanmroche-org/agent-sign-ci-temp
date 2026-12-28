@@ -65,6 +65,34 @@ fresh
 setup >/dev/null; setup --undo >/dev/null
 eq "no settings before, none after" "$(config)" ""
 
+echo "== git signs with the key of the agent"
+printf '#!/bin/sh\nexec ssh-keygen "$@"\n' >"$T/sign"; chmod 0755 "$T/sign"
+# signed NAME: a commit with the settings of now has a signature of the key.
+signed() {
+  rm -rf "$T/repo"; git init -q "$T/repo"
+  out=$(cd "$T/repo" && git -c user.name=t -c user.email=t@example.com commit -q --allow-empty -S -m x 2>&1)
+  eq "$1: exit status" "$? $out" "0 "
+  echo "t $(cat "$T/git.pub")" >"$T/signers"
+  has "$1: the signature" "$(git -C "$T/repo" -c gpg.ssh.program=ssh-keygen -c gpg.ssh.allowedSignersFile="$T/signers" verify-commit HEAD 2>&1)" 'Good "git" signature for t'
+}
+# The subshell counts its own failures.
+# shellcheck disable=SC2030,SC2031
+(
+  fails=0; AGENT_SIGN_GIT=$T/sign; export AGENT_SIGN_GIT
+  setup >/dev/null; export SSH_AUTH_SOCK="$AGENT_SIGN_SOCK"
+  signed "$(git --version)"
+  # As an older version left it. The second run repairs it, and the undo leaves nothing.
+  git config --global user.signingkey "key::$(cat "$T/git.pub")"
+  setup >/dev/null; signed "a second run over an older setup"
+  setup --undo >/dev/null; eq "undo" "$(config)" ""
+  setup --env >"$T/env"
+  # shellcheck disable=SC1091
+  . "$T/env"
+  signed "--env"
+  [ "$fails" = 0 ]
+) || fails=$((fails + 1))
+fresh
+
 echo "== undo after a change by hand"
 gpg_user; setup >/dev/null
 git config --global user.signingkey 0xNEW; git config --global gpg.format openpgp
@@ -126,7 +154,7 @@ agent "$T/git"
 setup --env >"$T/env"
 sh -c '. "$1"' sh "$T/env"
 eq "nothing in the comment runs" "$([ ! -e "$T/PWNED" ] || echo ran)" ""
-has "the good key is still found" "$(cat "$T/env")" "'key::$(cat "$T/git.pub")'"
+eq "the good key is still found" "$(cat "$HOME/.local/state/agent-sign/git-env.pub")" "$(cat "$T/git.pub")"
 
 [ "$fails" = 0 ] || { echo "$fails check(s) failed"; exit 1; }
 echo PASS
