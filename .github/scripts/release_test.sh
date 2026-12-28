@@ -1,0 +1,335 @@
+#!/bin/bash
+# Tests the release scripts in throwaway repos, with throwaway keys and a stand-in for gh.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+for tool in git ssh-keygen jq; do
+  command -v $tool >/dev/null || { echo "SKIP: no $tool here"; exit 0; }
+done
+T=$(mktemp -d)
+trap 'rm -rf "$T"' EXIT
+unset SSH_AUTH_SOCK GH_TOKEN GITHUB_TOKEN
+export HOME=$T GIT_CONFIG_GLOBAL=$T/gitconfig GIT_CONFIG_NOSYSTEM=1
+git config --global user.name Test
+git config --global user.email test@example.com
+git config --global init.defaultBranch main
+export GITHUB_REPOSITORY=owner/repo GITHUB_OUTPUT=$T/output GH=$T/gh AGENT_SIGN_RELEASE_WAIT=0
+fails=0
+# want <exit code> <text in the output> <name> <command...>
+want() {
+  local code=$1 text=$2 name=$3 got=0 out
+  shift 3
+  out=$("$@" 2>&1) || got=$?
+  [ "$got" = 0 ] || got=1
+  if [ "$got" = "$code" ] && [[ "$out" == *"$text"* ]]; then echo "ok: $name"; return; fi
+  echo "FAIL: $name: exit $got, want $code with '$text'"; echo "$out"; fails=$((fails + 1))
+}
+
+# --- The stand-in for gh. $GH has releases.json, refs.json, runs.json, jobs.json, and the uploaded files.
+# GH_FAIL: "upload" stops in the middle of the uploads, "damage" changes a file, "forbid" refuses a target.
+mkdir -p "$T/bin"
+cat >"$T/bin/gh" <<'GH'
+#!/bin/bash
+set -euo pipefail
+change() { local f=$1; shift; jq "$@" "$GH/$f" >"$GH/new" && mv "$GH/new" "$GH/$f"; }
+echo "$*" >>"$GH/calls"
+if [ "$1 $2" = "release create" ]; then
+  tag=$3 target="" files=()
+  shift 3
+  while [ $# -gt 0 ]; do
+    case $1 in
+      --target) target=$2; shift 2 ;;
+      --repo | --title | --notes-file) shift 2 ;;
+      --draft | --verify-tag) shift ;;
+      *) files+=("$1"); shift ;;
+    esac
+  done
+  if [ "${GH_FAIL:-}" = forbid ] && [ -n "$target" ]; then echo "HTTP 403" >&2; exit 1; fi
+  id=$((100 + $(wc -l <"$GH/calls")))
+  change releases.json --argjson i $id --arg t "$tag" --arg c "$target" \
+    '. + [{id: $i, tag_name: $t, draft: true, target: $c, author: {login: "github-actions[bot]"}, assets: []}]'
+  n=0
+  for f in "${files[@]}"; do
+    n=$((n + 1))
+    if [ "${GH_FAIL:-}" = upload ] && [ $n = 4 ]; then echo "connection reset" >&2; exit 1; fi
+    cp "$f" "$GH/files/$id$n"
+    if [ "${GH_FAIL:-}" = damage ] && [ $n = 4 ]; then echo x >>"$GH/files/$id$n"; fi
+    change releases.json --argjson i $id --argjson a "$id$n" --arg n "$(basename "$f")" \
+      'map(if .id == $i then .assets += [{id: $a, name: $n, state: "uploaded"}] else . end)'
+  done
+  exit
+fi
+[ "$1" = api ]
+shift
+method=GET latest=""
+while [ $# -gt 1 ]; do
+  case $1 in
+    -X) method=$2; shift 2 ;;
+    -H | -F) shift 2 ;;
+    -f) latest=${2#make_latest=}; shift 2 ;;
+    --paginate) shift ;;
+    *) path=$1; shift ;;
+  esac
+done
+path=${1:-$path}
+case $path in -* | make_latest=* ) exit 9 ;; esac
+path=${path%%\?*}
+path=${path#repos/owner/repo/}
+id=${path##*/}
+case "$method $path" in
+  "GET actions/workflows/ci.yml/runs") cat "$GH/runs.json" ;;
+  "GET actions/runs/"*/jobs) cat "$GH/jobs.json" ;;
+  "GET git/matching-refs/tags/"*) jq --arg r "refs/tags/$id" '[.[] | select(.ref | startswith($r))]' "$GH/refs.json" ;;
+  "GET git/tags/"*) jq '{object: {type: "commit", sha: .peeled}}' "$GH/tag.json" ;;
+  "GET releases") cat "$GH/releases.json" ;;
+  "GET releases/"*/assets) id=${path#releases/}; jq --argjson i "${id%/assets}" '.[] | select(.id == $i) | .assets' "$GH/releases.json" ;;
+  "GET releases/assets/"*) cat "$GH/files/$id" ;;
+  "DELETE releases/"*) change releases.json --argjson i "$id" 'map(select(.id != $i))' ;;
+  "PATCH releases/"*)
+    read -r tag target <<<"$(jq -r --argjson i "$id" '.[] | select(.id == $i) | "\(.tag_name) \(.target)"' "$GH/releases.json")"
+    change releases.json --argjson i "$id" --arg l "$latest" 'map(if .id == $i then .draft = false | .latest = $l else . end)'
+    [ -z "$target" ] || change refs.json --arg r "refs/tags/$tag" --arg c "$target" '. + [{ref: $r, object: {type: "commit", sha: $c}}]' ;;
+  *) echo "gh stand-in: $method $path" >&2; exit 9 ;;
+esac
+GH
+chmod +x "$T/bin/gh"
+export PATH=$T/bin:$PATH
+
+for k in owner second stranger; do ssh-keygen -q -t ed25519 -N '' -C '' -f "$T/$k"; done
+signers() { local k; for k in "$@"; do echo "owner namespaces=\"git\" $(cat "$T/$k.pub")"; done >allowed_signers; git add allowed_signers; }
+as() { git -c gpg.format=ssh -c user.signingkey="$T/$1" commit -q --allow-empty -S -m "$2"; }
+github() {
+  rm -rf "$GH"
+  mkdir -p "$GH/files"
+  echo '[]' >"$GH/releases.json"
+  echo '[]' >"$GH/refs.json"
+  echo '{"jobs": [{"name": "go", "conclusion": "success"}, {"name": "check", "conclusion": "success"}]}' >"$GH/jobs.json"
+}
+repo() { rm -rf "$T/repo"; git init -q "$T/repo"; cd "$T/repo"; github; signers owner; as owner one; }
+# verify [commit]: as the workflow does it, after a push of HEAD to main.
+verify() {
+  local c=${1:-$(git rev-parse HEAD)}
+  git update-ref refs/remotes/origin/main HEAD
+  : >"$GITHUB_OUTPUT"
+  [ -n "${KEEP_RUNS:-}" ] || jq -n --arg c "$c" '{workflow_runs: [{id: 7, event: "push", head_branch: "main", head_sha: $c,
+    head_repository: {full_name: "owner/repo"}}]}' >"$GH/runs.json"
+  "$here/release-verify.sh" "$c" "$T/notes" && cat "$GITHUB_OUTPUT"
+}
+
+repo
+want 0 "release=false" "a commit with no release subject is no release" verify
+git commit -q --allow-empty -m "unsigned"
+want 0 "release=false" "an unsigned commit that is no release is fine" verify
+as owner "Agent Sign release: "
+want 0 "release=false" "a release subject with no text is no release" verify
+as owner "Agent Sign release: 1.4.0"
+want 0 "This is the first release" "the first release has a notice" verify
+want 0 $'release=true\nversion=1.4.0\ncommit='"$(git rev-parse HEAD)" "a signed release gives the version and the commit" verify
+as owner "between"
+as owner "Agent Sign release: 1.5.0 clearer cards"
+want 0 "version=1.5.0" "the second release is good" verify
+want 0 "the last release is $(git rev-parse HEAD~2), version 1.4.0" "the last release is the base" verify
+good=$(git rev-parse HEAD)
+
+for v in 1.5.0 1.5 1.4.9 1.05.0 0.9; do
+  git reset -q --hard "$good"
+  as owner "Agent Sign release: $v"
+  want 1 "is not higher than the last version 1.5.0" "version $v after 1.5.0 fails" verify
+done
+for v in v1.6.0 1.6.0-rc1 1.6.0.1 clearer 1234567890; do
+  git reset -q --hard "$good"
+  as owner "Agent Sign release: $v"
+  want 1 "has no version of 1 to 3 numbers" "the version $v fails" verify
+done
+for v in 1.10 2 1.5.1; do
+  git reset -q --hard "$good"
+  as owner "Agent Sign release: $v"
+  want 0 "version=$v" "version $v after 1.5.0 is good" verify
+done
+
+git reset -q --hard "$good"
+git commit -q --allow-empty -m "Agent Sign release: 1.6.0"
+want 1 "no key in its own allowed_signers signed it" "an unsigned release fails" verify
+git reset -q --hard "$good"
+as stranger "Agent Sign release: 1.6.0"
+want 1 "no key in its own allowed_signers signed it" "a release with the wrong key fails" verify
+git reset -q --hard "$good"
+signers owner stranger
+as stranger "Agent Sign release: 1.6.0"
+want 1 "no key in the allowed_signers of the last release" "a release cannot bring its own key" verify
+# An ignored release is no base, so the owner can go on.
+as owner "Agent Sign release: 1.5.1"
+want 0 "ignore the release $(git rev-parse HEAD~1)" "a release that does not count is not the base" verify
+git reset -q --hard "$good"
+signers owner second
+as owner "Agent Sign release: 1.6.0"
+as second "Agent Sign release: 1.7.0"
+want 0 "version=1.7.0" "a new key counts after a release by an old key" verify
+signers owner
+as owner "revoke"
+signers owner second
+as second "Agent Sign release: 1.8.0"
+want 1 "a later signed commit revoked the key" "a revoked key cannot come back with its own release" verify
+git reset -q --hard HEAD~1
+as second "Agent Sign release: 1.8.0"
+want 1 "no key in its own allowed_signers signed it" "a revoked key cannot sign a release" verify
+git reset -q --hard "$good"
+signers second
+git commit -q -m "a stranger removes the key"
+signers owner
+as owner "Agent Sign release: 1.6.0"
+want 0 "version=1.6.0" "an unsigned commit revokes no key" verify
+
+git reset -q --hard "$good"
+git checkout -q --detach
+as owner "Agent Sign release: 3"
+side=$(git rev-parse HEAD)
+git checkout -q main
+want 1 "is not on main" "a commit of another branch fails" verify "$side"
+want 1 "40 lower-case hex digits" "a short commit fails" verify "${good:0:10}"
+want 1 "40 lower-case hex digits" "an option in place of a commit fails" verify --help
+verify >/dev/null
+echo '{"workflow_runs": []}' >"$GH/runs.json"
+KEEP_RUNS=1 want 1 "the job check of ci did not pass" "a release with no ci run fails" verify
+jq -n --arg c "$good" '{workflow_runs: [{id: 7, event: "pull_request", head_branch: "main", head_sha: $c, head_repository: {full_name: "owner/repo"}},
+  {id: 8, event: "push", head_branch: "main", head_sha: $c, head_repository: {full_name: "fork/repo"}}]}' >"$GH/runs.json"
+KEEP_RUNS=1 want 1 "the job check of ci did not pass" "a run of a pull request or a fork does not count" verify
+echo '{"jobs": [{"name": "check", "conclusion": "failure"}]}' >"$GH/jobs.json"
+want 1 "the job check of ci did not pass" "a red ci run fails" verify
+
+# --- The notes.
+repo
+cat >CHANGELOG.md <<'NOTES'
+# Changelog
+## Next release
+not yet
+## 1.4.0, 2026-01-31
+
+**First.** See [the guide](docs/operations.md#update) and [a page](https://example.com/x).
+### Fixed
+- `$(touch pwned)`
+## 1.3.0, 2026-01-01
+old
+NOTES
+git add . && as owner "Agent Sign release: 1.4.0"
+verify >/dev/null
+want 0 "" "the notes hold the text of this version only" cmp - "$T/notes" <<NOTES
+**First.** See [the guide](https://github.com/owner/repo/blob/$(git rev-parse HEAD)/docs/operations.md#update) and [a page](https://example.com/x).
+### Fixed
+- \`\$(touch pwned)\`
+
+---
+
+Built from the commit $(git rev-parse HEAD). Before you use a file,
+[check the download](https://github.com/owner/repo/blob/main/docs/operations.md#check-a-download).
+NOTES
+as owner "Agent Sign release: 1.5.0"
+want 0 "has no text below the heading of version 1.5.0" "a version that the changelog does not have gives a warning" verify
+
+# --- Publish.
+commit=$(git rev-parse HEAD)
+other=$(git rev-parse HEAD~1)
+files=$T/files
+make_files() {
+  rm -rf "$files"
+  mkdir "$files"
+  for f in darwin-amd64.tar.gz darwin-arm64.tar.gz linux-amd64.tar.gz linux-arm64.tar.gz; do echo "$f $1" >"$files/agent-sign-$1-$f"; done
+  echo c >"$files/agent-sign-contrib-$1.tar.gz"
+  for f in arm64 x86_64; do echo "$f" >"$files/agent-sign-desk-$1-macos-$f.zip"; done
+  "$here/release-publish.sh" sums "$files" "$1"
+}
+publish() { "$here/release-publish.sh" publish "$files" "${1:-1.5.0}" "${2:-$commit}" "$T/notes"; }
+state() { "$here/release-publish.sh" state 1.5.0 "$commit"; }
+is() { jq -e "$2" "$GH/$1.json"; }
+tag_on() { jq -n --arg r "refs/tags/$1" --arg c "$2" '[{ref: $r, object: {type: "commit", sha: $c}}]' >"$GH/refs.json"; }
+
+want 0 "agent-sign-contrib-1.5.0.tar.gz" "SHA256SUMS has every file" make_files 1.5.0
+want 0 "7" "SHA256SUMS has 7 lines" grep -c . "$files/SHA256SUMS"
+echo x >"$files/extra"
+want 1 "exactly the files" "a file too many fails" "$here/release-publish.sh" sums "$files" 1.5.0
+rm "$files/extra" "$files/agent-sign-1.5.0-linux-arm64.tar.gz"
+want 1 "exactly the files" "a missing file fails" "$here/release-publish.sh" sums "$files" 1.5.0
+
+make_files 1.5.0 >/dev/null
+github
+want 0 "none" "nothing is published at first" state
+want 0 "Published v1.5.0" "the release is published" publish
+want 0 "" "it is one published release with 8 files, and the latest" is releases 'length == 1 and (.[0] | (.draft | not) and .latest == "true" and (.assets | length) == 8)'
+want 0 "" "the tag is on the commit" is refs ".[0].ref == \"refs/tags/v1.5.0\" and .[0].object.sha == \"$commit\""
+want 0 "published" "the state is published" state
+want 0 "release=false" "a published release is not built again" verify
+cp "$GH/releases.json" "$T/before"
+# The Mac app has another hash after each build.
+echo other >"$files/agent-sign-desk-1.5.0-macos-arm64.zip"
+"$here/release-publish.sh" sums "$files" 1.5.0 >/dev/null
+want 0 "Nothing changed" "a second run is a success" publish
+want 0 "" "a second run changes nothing" cmp "$T/before" "$GH/releases.json"
+want 1 "the tag v1.5.0 is on" "the same version from another commit fails" publish 1.5.0 "$other"
+want 0 "" "and it changes nothing" cmp "$T/before" "$GH/releases.json"
+make_files 1.4.0 >/dev/null
+want 0 "Published v1.4.0" "an older release can come later" publish 1.4.0 "$other"
+want 0 "" "an older release is not the latest" is releases '.[1].latest == "false"'
+make_files 1.5.0 >/dev/null
+jq '.[0].assets |= .[1:]' "$T/before" >"$GH/releases.json"
+want 1 "Nothing changed" "a published release that lacks a file is an error" publish
+
+github
+GH_FAIL=upload want 1 "cannot make the draft" "an upload that stops fails" publish
+want 0 "" "it leaves a draft and no tag" is releases 'length == 1 and .[0].draft'
+want 0 "none" "a draft is not published" state
+want 0 "delete the draft" "the next run replaces the draft" publish
+want 0 "" "one complete release is left" is releases 'length == 1 and (.[0] | (.draft | not) and (.assets | length) == 8)'
+github
+GH_FAIL=damage want 1 "does not hold the files" "a damaged upload fails" publish
+want 0 "" "a damaged upload stays a draft" is releases '.[0].draft'
+want 0 "Published v1.5.0" "the next run repairs it" publish
+github
+echo '[{"id": 5, "tag_name": "v1.5.0", "draft": true, "author": {"login": "owner"}, "assets": []}]' >"$GH/releases.json"
+want 1 "a person made the draft 5" "the draft of a person stays" publish
+want 0 "" "it is still there" is releases '.[0].id == 5'
+
+github
+tag_on v1.5.0 "$other"
+want 1 "the tag v1.5.0 is on $other" "a tag on another commit is an error" publish
+want 1 "the tag v1.5.0 is on $other" "the job verify finds that tag before the build" verify
+want 0 "" "it makes no draft" is releases 'length == 0'
+tag_on v1.5.0-old "$other"
+want 0 "none" "a longer tag name is another tag" state
+github
+GH_FAIL=forbid want 1 "git push origin $commit:refs/tags/v1.5.0" "a refused target names the way out" publish
+tag_on v1.5.0 "$commit"
+GH_FAIL=forbid want 0 "Published v1.5.0" "a tag by hand on the commit is the way out" publish
+github
+jq -n '[{ref: "refs/tags/v1.5.0", object: {type: "tag", sha: "abc"}}]' >"$GH/refs.json"
+jq -n --arg c "$commit" '{peeled: $c}' >"$GH/tag.json"
+want 0 "Published v1.5.0" "an annotated tag counts as its commit" publish
+echo x >>"$files/agent-sign-contrib-1.5.0.tar.gz"
+github
+want 1 "do not match SHA256SUMS" "a file that changed after SHA256SUMS fails" publish
+
+# --- Build. The archives need GNU tar, so this part runs on Linux only.
+if [[ "$(tar --version 2>/dev/null)" == *"GNU tar"* ]]; then
+  mkdir -p contrib/host contrib/vm contrib/tests
+  echo '#!/bin/sh' >contrib/vm/tool
+  chmod +x contrib/vm/tool
+  touch contrib/README.md contrib/host/x contrib/tests/x LICENSE
+  git add . && as owner "Agent Sign release: 1.6.0"
+  (umask 022 && "$here/release-build.sh" contrib . 1.6.0 "$T/a") >/dev/null
+  sleep 1
+  git clone -q "$T/repo" "$T/a longer folder"
+  (umask 077 && "$here/release-build.sh" contrib "$T/a longer folder" 1.6.0 "$T/b") >/dev/null
+  want 0 "" "two builds in two folders are the same" cmp "$T/a/agent-sign-contrib-1.6.0.tar.gz" "$T/b/agent-sign-contrib-1.6.0.tar.gz"
+  list=$(tar -tvzf "$T/a/agent-sign-contrib-1.6.0.tar.gz")
+  want 0 "" "the archive has fixed owners and modes" grep -Eq '^-rwxr-xr-x 0/0 .*agent-sign-contrib-1.6.0/vm/tool$' <<<"$list"
+  want 1 "" "the archive has no tests" grep tests <<<"$list"
+fi
+
+# Nobody can write "${{ }}" with text of other people into a script, and only one job can write.
+workflow=$here/../workflows/release.yml
+# shellcheck disable=SC2016 # The dollar is for awk.
+in_scripts=$(awk '/^ *(- )?run: / { if (/\$\{\{/) print; match($0, /^ */); in_run = RLENGTH + 1; next }
+  in_run { match($0, /^ */); if (RLENGTH < in_run && NF) in_run = 0; else if (/\$\{\{/) print }' "$workflow")
+want 0 "" "no script in release.yml has an expression: $in_scripts" [ -z "$in_scripts" ]
+want 0 "1" "one job can write contents" grep -c 'contents: write' "$workflow"
+
+[ "$fails" = 0 ] || { echo "$fails failed"; exit 1; }
+echo PASS
