@@ -32,7 +32,10 @@ final class DeskPairTests: XCTestCase {
     }
 
     /// Pairs through the local URL: a link's main URL must be https, and nothing listens there.
-    func pair(enclave: Bool = false, exe: URL? = nil) throws -> (Int32, String) {
+    /// `input`: how the desk gets the link.
+    enum Input { case argument, stdin, terminal }
+
+    func pair(enclave: Bool = false, exe: URL? = nil, _ input: Input = .argument) throws -> (Int32, String) {
         var c = URLComponents()
         c.scheme = "agentsign"
         c.host = "pair"
@@ -40,14 +43,26 @@ final class DeskPairTests: XCTestCase {
                         .init(name: "key", value: fake.relay.key), .init(name: "code", value: Data(repeating: 2, count: 16).base64URL),
                         .init(name: "local", value: fake.url.absoluteString)]
         let p = Process()
-        p.executableURL = try exe ?? desk()
-        p.arguments = ["pair", c.string!, "--device", "mac-desk", "--no-yubikey"] + [enclave ? "--allow-password" : "--no-enclave"]
+        let options = ["--device", "mac-desk", "--no-yubikey"] + [enclave ? "--allow-password" : "--no-enclave"], tool = try exe ?? desk()
+        p.executableURL = tool
+        p.arguments = ["pair"] + (input == .argument ? [c.string!] : []) + options
+        if input == .terminal {
+            // expect gives the desk a terminal, and types only after the question: before it, the terminal still echoes.
+            p.executableURL = URL(fileURLWithPath: "/usr/bin/expect")
+            p.arguments = ["-c", "set timeout 20; set link [gets stdin]; spawn \(tool.path) pair \(options.joined(separator: " ")); expect Return:; send -- \"$link\\r\"; expect eof; exit [lindex [wait] 3]"]
+        }
+        let typed = Pipe()
+        if input != .argument { p.standardInput = typed }
         p.environment = ProcessInfo.processInfo.environment.merging(["AGENT_SIGN_DESK_HOME": dir.path, "AGENT_SIGN_DESK_SOFTWARE_TRANSPORT": "1",
                                                                      "AGENT_SIGN_DESK_AGENT": dir.path + "/none"]) { $1 }
         let out = Pipe()
         p.standardOutput = out
         p.standardError = out
         try p.run()
+        if input != .argument {
+            typed.fileHandleForWriting.write(Data((c.string! + "\n").utf8))
+            try typed.fileHandleForWriting.close()
+        }
         let text = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
         p.waitForEnd()
         return (p.terminationStatus, text)
@@ -59,6 +74,19 @@ final class DeskPairTests: XCTestCase {
         XCTAssertEqual(DeskStore(dir: dir).relays.map(\.rk), [fake.relay.rk])
         // The desk's own version goes out with its signed calls.
         XCTAssertTrue(fake.calls.contains { $0.version == "0.0.0+dev" }, text)
+    }
+
+    /// The link is a secret, so the desk asks for it, and a terminal does not show it.
+    func testTheLinkIsNotInTheArguments() throws {
+        for input in [Input.stdin, .terminal] {
+            let (status, text) = try pair(input)
+            XCTAssertEqual(status, 0, text)
+            XCTAssertEqual(text.contains("Paste the pairing link"), input == .terminal, text)
+            XCTAssertFalse(text.contains("agentsign:"), text)
+            let store = DeskStore(dir: dir)
+            XCTAssertEqual(store.relays.map(\.rk), [fake.relay.rk], text)
+            try store.saveRelays([])
+        }
     }
 
     /// The installed command is a link to the binary in the app. It sends the version of the app.

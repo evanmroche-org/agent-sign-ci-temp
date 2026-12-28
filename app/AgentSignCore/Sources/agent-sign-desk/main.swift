@@ -6,8 +6,9 @@ import AgentSignDeskUI
 
 // agent-sign-desk: the Mac as a second Agent Sign signer, with the YubiKey (design: "Several signer
 // devices"). It signs only through the owner's ssh-agent, after a dialog and a touch.
-//   agent-sign-desk pair '<agentsign://pair link>' [--device mac-desk] [--no-enclave] [--no-yubikey] [--allow-password]
-//       pairs the YubiKey keys in the agent (yk-git, yk-login) and the Mac's own Secure Enclave
+//   agent-sign-desk pair [--device mac-desk] [--no-enclave] [--no-yubikey] [--allow-password]
+//       asks for the pairing link, or reads it from stdin, so that no other program sees it in the
+//       arguments. Pairs the YubiKey keys in the agent (yk-git, yk-login) and the Mac's own Secure Enclave
 //       keys (mac-git, mac-login, made once, Touch ID on each use; with --allow-password, the
 //       login password when Touch ID cannot be used)
 //   agent-sign-desk run              poll every paired relay and ask, with a menu bar icon (the
@@ -164,6 +165,23 @@ func readPIN(_ prompt: String = "YubiKey PIN: ") -> String {
         return String(cString: p)
     }
     return readLine(strippingNewline: true) ?? ""
+}
+
+/// The pairing link: from the terminal without echo, or one line of stdin. Its code pairs a device, so it is a secret.
+func readLink() -> String {
+    var text = ""
+    if isatty(STDIN_FILENO) != 0 {
+        // Not getpass, which cuts a line after 128 characters.
+        var line = [CChar](repeating: 0, count: 4096)
+        defer { memset_s(&line, line.count, 0, line.count) }
+        guard readpassphrase("Paste the pairing link (it does not show), then press Return: ", &line, line.count, RPP_ECHO_OFF) != nil else { die("no pairing link") }
+        text = String(cString: line)
+    } else {
+        text = readLine(strippingNewline: true) ?? ""
+    }
+    text = text.trimmingCharacters(in: .whitespaces)
+    guard !text.isEmpty else { die("no pairing link. On the relay host, run: sudo agent-sign pair") }
+    return text
 }
 
 /// The value after `flag`, or nil.
@@ -488,10 +506,11 @@ let openedAsApp = args.isEmpty && Bundle.main.bundleIdentifier != nil && isatty(
 
 switch openedAsApp ? "show" : args.first {
 case "pair":
-    guard args.count >= 2 else { die("usage: agent-sign-desk pair '<link>' [--device name] [--no-enclave] [--no-yubikey] [--allow-password]") }
+    // A link in the arguments still works, for a script from before. The usage text does not name it.
+    let link = args.count >= 2 && !args[1].hasPrefix("--") ? args[1] : readLink()
     var device = "mac-desk"
     if let i = args.firstIndex(of: "--device"), i + 1 < args.count { device = args[i + 1] }
-    await pair(args[1], device: device, enclave: !args.contains("--no-enclave"), yubikey: !args.contains("--no-yubikey"),
+    await pair(link, device: device, enclave: !args.contains("--no-enclave"), yubikey: !args.contains("--no-yubikey"),
                allowPassword: args.contains("--allow-password"))
 case "run":
     // AppKit runs on the main thread for the menu, the window, and the approval card. The desk
@@ -551,7 +570,7 @@ case "trust":
         for fp in others { print("note: \(fp) has the name \(args[2]) too. If that is another host, give one of them another name.") }
     } catch { die("\(error)") }
 default:
-    print("usage: agent-sign-desk pair '<link>' [--device name] [--no-enclave] [--no-yubikey] [--allow-password] | run | show | list | forget <relay|rk> | local <relay|rk> <url|off> | trust SHA256:<fp> <name> | key new|delete|add|remove|create|sync ... | update [now | retry <part>] | phone [channel|key|upload] ...")
+    print("usage: agent-sign-desk pair [--device name] [--no-enclave] [--no-yubikey] [--allow-password] | run | show | list | forget <relay|rk> | local <relay|rk> <url|off> | trust SHA256:<fp> <name> | key new|delete|add|remove|create|sync ... | update [now | retry <part>] | phone [channel|key|upload] ...")
     exit(args.isEmpty ? 0 : 1)
 }
 #endif
