@@ -361,7 +361,8 @@ final class GalleryUITests: XCTestCase {
             last = name
             let id = name.components(separatedBy: "__")[0]
             let state = try XCTUnwrap(SampleState.all.first { $0.id == id }, id)
-            try visit(app, screen, state, name)
+            // The gallery gave up on this sample, and says why.
+            if let fault = screen["gallery.state"]?.label, fault != "Gallery" { XCTFail(fault) } else { try visit(app, screen, state, name) }
             let ready = XCTDarwinNotificationExpectation(notificationName: "agent-sign.gallery.ready")
             CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFNotificationName("agent-sign.gallery.next" as CFString), nil, nil, true)
             // A look keeps the app busy, so there is none before the next sample is ready. `next` looks again if this fails.

@@ -80,9 +80,9 @@ final class Gallery {
         let post = Self.argument("-gallery-post").flatMap(URL.init)
         for (state, sample) in SampleRegistry.matching(wanted, mac: false) {
             for look in looks {
-                let (name, settled) = await show(state, sample, look: look, in: scene)
-                say(name)
-                if let post { await send(state, sample, name, settled: settled, to: post) } else { await nextOne() }
+                let (name, settled, fault) = await show(state, sample, look: look, in: scene)
+                say(name, fault: fault)
+                if let post { await send(state, sample, name, settled: settled, fault: fault, to: post) } else { await nextOne() }
             }
         }
         say("done")
@@ -109,7 +109,7 @@ final class Gallery {
     }
 
     /// Each sample gets a new window, so no sheet and no field of the last one is left.
-    private func show(_ state: SampleState, _ sample: Sample, look: String, in scene: UIWindowScene) async -> (String, Bool) {
+    private func show(_ state: SampleState, _ sample: Sample, look: String, in scene: UIWindowScene) async -> (name: String, settled: Bool, fault: String?) {
         self.state.accessibilityValue = ""
         window?.isHidden = true
         window?.rootViewController = nil
@@ -131,14 +131,21 @@ final class Gallery {
         let frames = Frames()
         defer { frames.stop() }
         var last: Data?, seen = 0
+        let end = Date().addingTimeInterval(60)
         for _ in 0..<20 {
-            repeat { try? await Task.sleep(nanoseconds: 150_000_000) } while frames.count < seen + 2 || Self.screenIsEmpty()
+            while true {
+                try? await Task.sleep(nanoseconds: 150_000_000)
+                let empty = Self.screenIsEmpty()
+                if !empty, frames.count >= seen + 2 { break }
+                // The UI test waits 90 s for the next sample.
+                if Date() > end { return (name, false, "the screen of \(name) " + (empty ? "stays empty" : "gets no new frames")) }
+            }
             seen = frames.count
             let now = Self.picture(w, scale: 1).pngData()
-            if now == last { return (name, true) }
+            if now == last { return (name, true, nil) }
             last = now
         }
-        return (name, false)
+        return (name, false, nil)
     }
 
     /// One color between the bars at the top and the bottom.
@@ -180,9 +187,9 @@ final class Gallery {
         return UIGraphicsImageRenderer(bounds: w.bounds, format: format).image { _ in w.drawHierarchy(in: w.bounds, afterScreenUpdates: true) }
     }
 
-    private func send(_ state: SampleState, _ sample: Sample, _ name: String, settled: Bool, to url: URL) async {
+    private func send(_ state: SampleState, _ sample: Sample, _ name: String, settled: Bool, fault: String?, to url: URL) async {
         guard let window else { return }
-        var report = SampleReport(id: state.id, name: name, problems: [], notes: settled ? [] : ["the picture still changes"], ends: sample.ends, ellipses: [])
+        var report = SampleReport(id: state.id, name: name, problems: fault.map { [$0] } ?? [], notes: settled ? [] : ["the picture still changes"], ends: sample.ends, ellipses: [])
         var buttons: [String: [SampleState.Button]] = [:]
         // A view under a sheet is still in the tree, but it is hidden from a reader.
         func walk(_ e: NSObject, _ depth: Int) {
@@ -317,7 +324,9 @@ final class Gallery {
         }, Self.next as CFString, nil, .deliverImmediately)
     }
 
-    private func say(_ name: String) {
+    /// `fault`: why this sample cannot be checked. The label of the element has it.
+    private func say(_ name: String, fault: String? = nil) {
+        state.accessibilityLabel = fault ?? "Gallery"
         state.accessibilityValue = name
         CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFNotificationName(Self.ready as CFString), nil, nil, true)
     }
