@@ -296,6 +296,7 @@ func TestForcedRenewalsAreLimited(t *testing.T) {
 }
 
 func TestTemporaryErrorsAreRetried(t *testing.T) {
+	t.Parallel()
 	for _, a := range [][]answer{
 		{{status: 500, reason: "InternalServerError"}},
 		{{status: 503, reason: "ServiceUnavailable"}, {status: 503, reason: "Shutdown"}},
@@ -315,6 +316,7 @@ func TestTemporaryErrorsAreRetried(t *testing.T) {
 }
 
 func TestRetriesEnd(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		a    answer
 		want int
