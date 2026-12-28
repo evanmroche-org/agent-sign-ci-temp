@@ -33,7 +33,8 @@ The card is the same on both devices. Its title says what you approve, for examp
 - **Show details** adds fingerprints, full hashes, and the steps from the agent to the request. The switch
   **Always show details** in the settings does it for every card.
 
-A request waits for 60 seconds. Closing the card denies nothing on the iPhone. On the Mac, it denies.
+A request waits for 60 seconds. Closing the card denies nothing on the iPhone. The card on the Mac has no close button
+while it asks: only **Deny** and Esc deny.
 
 ## The iPhone app
 
