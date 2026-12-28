@@ -171,7 +171,7 @@ struct OutsideLink: View {
     var body: some View {
         Link(destination: url) {
             HStack {
-                Text(verbatim: title).textRole(.row)
+                Text(verbatim: title).textRole(.row).multilineTextAlignment(.leading)
                 Spacer(minLength: Theme.Space.s)
                 Icon(.opensSafari, .accessory, color: Theme.Ink.secondary).accessibilityHidden(false).accessibilityLabel("Opens in Safari")
             }
