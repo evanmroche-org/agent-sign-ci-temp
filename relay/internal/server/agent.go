@@ -185,7 +185,7 @@ func (s *Server) handleAgentConn(nc net.Conn) {
 		return
 	}
 	st := &agentConn{caller: info, binds: []Bind{}, gone: make(chan struct{})}
-	msgs := make(chan []byte)
+	msgs := make(chan []byte, 1)
 	stop := make(chan struct{})
 	defer close(stop)
 	go st.read(nc, msgs, stop)
@@ -216,9 +216,9 @@ func (s *Server) handleAgentConn(nc net.Conn) {
 	}
 }
 
-// read passes on one message at a time. It reads ahead by one message, so that it sees a
-// client that leaves while its request waits for the phone, and loses nothing that the client
-// sent early. It closes gone and msgs when the connection ends.
+// read passes on one message at a time. It reads ahead, so that it sees a client that leaves
+// while its request waits for the phone, also after one more message. It loses nothing that the
+// client sent early. It closes gone and msgs when the connection ends.
 func (st *agentConn) read(nc net.Conn, msgs chan<- []byte, stop <-chan struct{}) {
 	defer close(msgs)
 	defer close(st.gone)

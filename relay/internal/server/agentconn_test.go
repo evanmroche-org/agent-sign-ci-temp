@@ -97,6 +97,21 @@ func TestClientLeavesWhilePending(t *testing.T) {
 	}
 }
 
+// The client sends one more message before it leaves.
+func TestClientLeavesAfterAnEarlyMessage(t *testing.T) {
+	h := newHarness(t, nil)
+	h.pair()
+	c := dialAgent(t, h.sock)
+	sendFrame(t, c, signMsg(h.loginPub, []byte("first")))
+	r := h.waitPending(1)[0]
+	sendFrame(t, c, []byte{agentRequestIDs})
+	c.Close()
+	eventually(t, "the request ends", func() bool { return h.s.PendingCount() == 0 })
+	if got := h.get(r.ID); got.Result == nil || *got.Result != "client went away" {
+		t.Fatalf("request after the client left: %+v", got)
+	}
+}
+
 // A client may send its next message before it has the reply to the first one.
 func TestEarlyMessageIsKept(t *testing.T) {
 	h := newHarness(t, nil)
