@@ -7,6 +7,13 @@ release gets fixes.
 ## Next release
 
 - The iPhone key that can sign a release is new. The YubiKey is the same. The new key counts after this release.
+- **Banners through the push service.** An app that is built with it can get banners from a relay that has no Apple key.
+  The app asks first, and says what the push service sees. Open the app at least once in 90 days to keep them on. A banner
+  tells you when it is time.
+- **App Store without a key.** `app/build.sh archive` and `upload-xcode` use the account in Xcode. You make no
+  certificate and no profile. `archive` now needs a privacy page and a support page in `build.env`.
+- **Banners without an Apple key.** A relay can send banners through the publisher's push service. Update the relay, then
+  add `push_gateway` to its config. Remove it before a rollback.
 
 ## 1.0.0, 2026-12-28
 
@@ -52,9 +59,6 @@ the same port: [Remove an older relay](docs/operations.md#remove-an-older-relay)
 - **Remove** takes a relay off the iPhone, and also removes the iPhone from the relay.
 - **Trusted hosts** has a page to rename and remove them.
 - **Did not expect this?** shows what to do after a request that you do not know.
-- **Banners through the push service.** An app that is built with it can get banners from a relay that has no Apple key.
-  The app asks first, and says what the push service sees. Open the app at least once in 90 days to keep them on. A banner
-  tells you when it is time.
 - The app is for the iPhone only.
 
 ### The Mac app
@@ -80,8 +84,6 @@ the same port: [Remove an older relay](docs/operations.md#remove-an-older-relay)
 - **Two switches** in the settings: check for updates by itself (on), and install updates by itself (off).
 - **TestFlight.** The Mac can send the iPhone app to TestFlight, so you need no cable. Each upload asks for Touch
   ID. You can turn that off.
-- **App Store without a key.** `app/build.sh archive` and `upload-xcode` use the account in Xcode. You make no
-  certificate and no profile. `archive` now needs a privacy page and a support page in `build.env`.
 - An update waits for open requests and never fails one.
 - When a new version does not start, the old one comes back.
 - An update must be a release that you signed with a trusted key.
@@ -102,8 +104,6 @@ the same port: [Remove an older relay](docs/operations.md#remove-an-older-relay)
 - `agent-sign-git-setup --undo` puts back the old git settings.
 - `agent-sign-git-setup` works with an iPhone, a Mac, a YubiKey, or any of them together. With more than one, each device
   gets the request. Then GitHub needs the signing key of each device that you use.
-- **Banners without an Apple key.** A relay can send banners through the publisher's push service. Update the relay, then
-  add `push_gateway` to its config. Remove it before a rollback.
 - The relay tries a failed push again. `apns.sandbox` in the config takes a second APNs key for builds from Xcode.
 - A request ends when the program that asked goes away.
 - The relay sends an ntfy message when push fails 3 times in a row, or when one user makes too many requests.
