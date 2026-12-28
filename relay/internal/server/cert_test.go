@@ -254,7 +254,7 @@ func TestCertRefusals(t *testing.T) {
 		"expired":    makeCert(t, r.ID, certOpts{key: eph, signer: ca, after: time.Now().Add(-2 * time.Hour), before: time.Now().Add(-time.Hour)}),
 		"not yet":    makeCert(t, r.ID, certOpts{key: eph, signer: ca, after: time.Now().Add(time.Hour), before: time.Now().Add(2 * time.Hour)}),
 		"host cert":  makeCert(t, r.ID, certOpts{key: eph, signer: ca, certType: ssh.HostCert}),
-		"two names":  makeCert(t, r.ID, certOpts{key: eph, signer: ca, principals: []string{"a", "b"}}),
+		"two names":  makeCert(t, r.ID, certOpts{key: eph, signer: ca, principals: []string{testPrincipal, "root"}}),
 		"no names":   makeCert(t, r.ID, certOpts{key: eph, signer: ca, principals: []string{}}),
 		"plain sig":  mustDecode(t, sigBlob(t, ca, eph.Marshal())),
 		"plain key":  eph.Marshal(),
