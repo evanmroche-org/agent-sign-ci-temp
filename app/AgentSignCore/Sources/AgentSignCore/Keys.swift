@@ -377,7 +377,8 @@ public enum Keys {
         for code in [own, biometry] {
             switch code {
             case .biometryLockout?: return .lockout
-            case .passcodeNotSet?, .biometryNotEnrolled?, .biometryNotAvailable?: return .notSetUp
+            case .passcodeNotSet?, .biometryNotEnrolled?: return .notSetUp
+            case .biometryNotAvailable?: return .notAllowed
             default: break
             }
         }

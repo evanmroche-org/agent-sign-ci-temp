@@ -259,6 +259,7 @@ final class PhaseCardSamples: SampleSet {
             },
             .card("phase.failed.lockout", failed(.lockout)),
             .card("phase.failed.notenrolled", failed(.notSetUp)),
+            .card("phase.failed.notallowed") { SampleCard(commit(), .signFailed(.notAllowed), left: 28) { $0.canClose = true } },
             .card("phase.failed.keydead", ends: ["Open Agent Sign"], failed(.keyDead)),
             .card("phase.failed.keymissing", failed(.keyMissing("git"))),
             .card("phase.failed.relay", failed(.notAccepted)),

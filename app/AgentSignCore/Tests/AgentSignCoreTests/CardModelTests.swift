@@ -636,7 +636,7 @@ final class CardModelTests: XCTestCase {
     /// A text says what to do with a button that is there.
     func testEachTroubleNamesItsButton() {
         let v = checks.login(pins: [fp: "web-01"])
-        let all: [SignTrouble] = [.lockout, .notSetUp, .keyDead, .keyMissing("git"), .macUnavailable, .noTouch, .agentUnreachable, .agentFailed("x"),
+        let all: [SignTrouble] = [.lockout, .notSetUp, .notAllowed, .keyDead, .keyMissing("git"), .macUnavailable, .noTouch, .agentUnreachable, .agentFailed("x"),
                                   .noLibrary(path: "/x"), .notAccepted, .relayRenamed(to: "b"), .clockAhead, .other("x")]
         for w in [DeviceWords.iPhone, .mac] {
             for t in all {
@@ -649,6 +649,16 @@ final class CardModelTests: XCTestCase {
         }
         XCTAssertEqual(card(v, .signFailed(.notSetUp), .mac).footer.buttons.last?.text, "Open System Settings")
         XCTAssertEqual(card(v, .signFailed(.notSetUp)).footer.buttons.last?.action, .tryAgain, "an iPhone app cannot open that page")
+    }
+
+    /// The missing switch is the one of the app. Face ID itself is set up.
+    func testFaceIDThatTheOwnerDidNotAllowNamesTheSwitch() {
+        let v = checks.login(pins: [fp: "web-01"])
+        let inApp = card(v, .signFailed(.notAllowed)) { $0.canClose = true }, inBanner = card(v, .signFailed(.notAllowed))
+        XCTAssertEqual(inApp.footer.result?.words, Words(.danger, "Agent Sign may not use Face ID", "In the Settings app, open Agent Sign and turn on Face ID."))
+        XCTAssertEqual(inApp.footer.buttons.map(\.action), [.deny, .openSettings, .tryAgain])
+        XCTAssertEqual(inBanner.footer.buttons.map(\.action), [.deny, .openApp], "only the app can open Settings")
+        XCTAssertEqual(card(v, .signFailed(.notAllowed), .mac).footer.result?.words, card(v, .signFailed(.macUnavailable), .mac).footer.result?.words)
     }
 
     func testFooters() {

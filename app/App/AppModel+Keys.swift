@@ -11,6 +11,8 @@ extension AppModel {
         }
         if keyReading != .done { keyReading = .done }
         if now != keys { keys = now }
+        let isOff = !Biometry.isAllowed
+        if isOff != biometryIsOff { biometryIsOff = isOff }
         // Only after the first answer: a keychain that cannot be read is no reason to set up a used iPhone.
         Store.startSetup(hasKeys: now.transport != nil || !now.signing.isEmpty)
         Store.startKeyStates(now.signing.map(\.key.raw))

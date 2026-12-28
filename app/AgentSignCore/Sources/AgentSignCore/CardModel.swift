@@ -708,6 +708,9 @@ public struct CardModel: Equatable {
             switch t {
             // iOS has no way from an app to the page of Face ID.
             case .notSetUp where w.isMac: return [deny, Button(.openSettings, "Open System Settings")]
+            // Only the app can open its page in the Settings app.
+            case .notAllowed where !w.isMac:
+                return s.canClose ? [deny, Button(.openSettings, "Open Settings"), Button(.tryAgain, "Try again", .primary)] : [deny, open]
             case .keyDead, .keyMissing, .relayRenamed: return [deny, open]
             case .noLibrary: return [deny, Button(.copyPath, "Copy path")]
             // It signs, so it looks like Approve.

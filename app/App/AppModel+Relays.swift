@@ -34,6 +34,7 @@ extension AppModel {
         // The app is open already: the home screen shows what is wrong with a key.
         c.onAction = { [weak self, weak c] in
             if $0 == .openApp, let c { self?.close(c) }
+            if $0 == .openSettings { self?.perform(.openAppSettings) }
         }
         c.start()
         screens.show(.card(c, page: page), first: true)

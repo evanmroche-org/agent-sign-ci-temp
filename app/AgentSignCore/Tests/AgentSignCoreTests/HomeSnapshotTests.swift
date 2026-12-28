@@ -93,6 +93,7 @@ final class HomeSnapshotTests: XCTestCase {
                 $0.keys.signing[1].protection?.canBeCopied = true
             }),
             ("home.deadkeys", "Your keys no longer work", .replaceKeys, { $0.keys.signing[0].isDead = true }),
+            ("home.faceidoff", "Agent Sign may not use Face ID", .openAppSettings, { $0.biometryIsOff = true }),
         ]
         var h = Self.ready()
         for r in rows {
@@ -613,6 +614,7 @@ final class HomeSnapshotTests: XCTestCase {
         XCTAssertEqual(why("agentsign://pair"), "The link is not complete.")
         XCTAssertEqual(Biometry.obstacle(.passcodeNotSet)?.fact, "Set a passcode on this iPhone first.")
         XCTAssertEqual(Biometry.obstacle(.biometryNotEnrolled)?.fact, "Set up Face ID first.")
+        XCTAssertEqual(Biometry.obstacle(.biometryNotAvailable), Words(.notice, "Agent Sign may not use Face ID.", "In the Settings app, open Agent Sign and turn on Face ID."))
         XCTAssertNil(Biometry.obstacle(.biometryLockout))
     }
 }

@@ -10,6 +10,8 @@ public struct HomeStatus: Equatable {
         case pair, tryDemo
         case updateHelp, openTestFlight, openAppStore
         case allowNotifications, openSettings
+        /// The page of this app in the Settings app.
+        case openAppSettings
         case tryAgain
         case sendAddress(rk: String), sendKeys(rk: String)
         case showVersions
@@ -70,6 +72,12 @@ extension HomeSnapshot {
         case .failed:
             let why = CardText.Keys.cannotRead(words)
             return HomeStatus("home.keysunread", why.tone, why.fact, why.sentence, button("Try again", .tryAgain))
+        }
+        // First: new keys would not sign either.
+        if biometryIsOff {
+            let why = CardText.faceIDIsOff(words)
+            return HomeStatus("home.faceidoff", why.tone, why.fact, "Without it, this iPhone cannot sign.",
+                              button(CardText.turnOnInSettings, .openAppSettings))
         }
         if keys.signing.contains(where: { $0.state == .dead }) {
             return HomeStatus("home.deadkeys", .danger, "Your keys no longer work",

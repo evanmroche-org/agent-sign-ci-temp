@@ -72,6 +72,7 @@ final class AppModel: ObservableObject {
 
     @Published var keys = PhoneKeys()
     @Published var keyReading = HomeSnapshot.KeyReading.notYet
+    @Published var biometryIsOff = false
     let words = DeviceWords.current
     /// Nil: iOS did not say yet.
     @Published var notices: NoticeSettings?
@@ -103,8 +104,10 @@ final class AppModel: ObservableObject {
 
     /// Everything that the home screen and its pages show now.
     func home(at now: Date = Date()) -> HomeSnapshot {
-        engine.snapshot(keys: keys, keyReading: keyReading, words: words, notices: notices,
-                        app: AppLife(version: ReleaseVersion.app.text, build: AppBuild.current, began: AppBuild.profileStart), time: TimeWords(now: now))
+        var h = engine.snapshot(keys: keys, keyReading: keyReading, words: words, notices: notices,
+                                app: AppLife(version: ReleaseVersion.app.text, build: AppBuild.current, began: AppBuild.profileStart), time: TimeWords(now: now))
+        h.biometryIsOff = biometryIsOff
+        return h
     }
 
     // MARK: While the app is in front
@@ -175,6 +178,7 @@ final class AppModel: ObservableObject {
         case .openAppStore: open("itms-apps://apps.apple.com")
         case .allowNotifications: Task { await allowNotices() }
         case .openSettings: open(UIApplication.openNotificationSettingsURLString)
+        case .openAppSettings: open(UIApplication.openSettingsURLString)
         case .tryAgain: Task { await refresh() }
         case .sendAddress(let rk): Task { await engine.sendAddress(rk: rk) }
         case .sendKeys(let rk): Task { await engine.sendKeys(to: rk) }

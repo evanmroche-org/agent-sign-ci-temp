@@ -130,6 +130,8 @@ public enum RelayTrouble: Equatable, Sendable {
 public enum SignTrouble: Equatable, Sendable {
     case lockout
     case notSetUp
+    /// iOS: the owner does not let the app use Face ID.
+    case notAllowed
     case keyDead
     case keyMissing(String)
     /// The Mac is locked, or its lid is closed.
@@ -608,7 +610,8 @@ public enum CardText {
         case .keyDead:
             return Words(.danger, "This key no longer works", "\(w.bio) was set up again on this \(w.name). Make a new key in Agent Sign.")
         case .keyMissing(let name): return Words(.danger, "The key \(name) is missing", "Make it again in Agent Sign.")
-        case .macUnavailable: return Words(.notice, "Touch ID is not available now", "Unlock the Mac, or open its lid. Then try again.")
+        case .notAllowed where !w.isMac: return faceIDIsOff(w)
+        case .macUnavailable, .notAllowed: return Words(.notice, "Touch ID is not available now", "Unlock the Mac, or open its lid. Then try again.")
         // The agent gives one code for "no touch", "refused" and "PIN forgotten".
         case .noTouch: return Words(.notice, "The YubiKey did not sign", "No touch came, or the YubiKey refused.")
         case .agentUnreachable:
@@ -622,6 +625,10 @@ public enum CardText {
         case .clockAhead: return Words(.notice, "The clocks differ", "This device is ahead of \(relay). Set both clocks to automatic. Then try again.")
         case .other(let text): return Words(.danger, "Signing failed", CutText(ShownText.oneLine(text)).shown)
         }
+    }
+
+    static func faceIDIsOff(_ w: DeviceWords) -> Words {
+        Words(.danger, "Agent Sign may not use \(w.bio)", "In the Settings app, open Agent Sign and turn on \(w.bio).")
     }
 
     /// The raw text of an error, whole, for the details.

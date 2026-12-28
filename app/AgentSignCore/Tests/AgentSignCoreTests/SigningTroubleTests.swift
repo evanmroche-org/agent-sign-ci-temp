@@ -17,6 +17,11 @@ final class SigningTroubleTests: XCTestCase {
         // "This key no longer works" only when Face ID itself works.
         XCTAssertEqual(why("CryptoTokenKit", -3, .biometryLockout), .lockout)
         XCTAssertEqual(why("CryptoTokenKit", -3, .biometryNotEnrolled), .notSetUp)
+        // iOS gives this when the owner did not allow Face ID for the app.
+        XCTAssertEqual(why(LAErrorDomain, LAError.biometryNotAvailable.rawValue), .notAllowed)
+        XCTAssertEqual(why("CryptoTokenKit", -3, .biometryNotAvailable), .notAllowed)
+        XCTAssertFalse(Biometry.isAllowed(.biometryNotAvailable))
+        XCTAssertTrue(Biometry.isAllowed(.biometryNotEnrolled) && Biometry.isAllowed(nil))
         XCTAssertNil(why("CryptoTokenKit", -3, .systemCancel))
         XCTAssertNil(why(LAErrorDomain, LAError.authenticationFailed.rawValue))
         XCTAssertNil(why(NSOSStatusErrorDomain, Int(errSecParam)))

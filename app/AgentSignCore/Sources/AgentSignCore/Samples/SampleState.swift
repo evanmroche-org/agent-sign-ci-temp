@@ -200,6 +200,7 @@ public struct SampleState: Equatable {
     phase.failed.long both no
     phase.failed.lockout both no
     phase.failed.notenrolled both no
+    phase.failed.notallowed iphone no
     phase.failed.keydead both no
     phase.failed.keymissing both no
     phase.failed.relay both no
@@ -263,6 +264,7 @@ public struct SampleState: Equatable {
     banner.hidden iphone no
     banner.unpairedtap iphone no
     banner.unknown.push iphone no
+    home.faceidoff iphone no
     home.deadkeys iphone no
     home.unsafekey iphone no
     home.keymissing iphone no
@@ -338,6 +340,7 @@ public struct SampleState: Equatable {
     setup.step1.failed iphone no
     setup.step1.nopasscode iphone no
     setup.step1.nofaceid iphone no
+    setup.step1.notallowed iphone no
     setup.step2 iphone no
     setup.step3 iphone no
     setup.step3.denied iphone no

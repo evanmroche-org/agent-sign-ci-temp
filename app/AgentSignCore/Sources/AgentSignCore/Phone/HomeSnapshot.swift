@@ -128,6 +128,8 @@ public struct HomeSnapshot: Equatable {
     public var words: DeviceWords
     public var keys: PhoneKeys
     public var keyReading: KeyReading
+    /// The owner does not let this app use Face ID.
+    public var biometryIsOff = false
     public var relays: [RelayState]
     public var waiting: [WaitingRequest]
     /// This device's clock minus the clock of a relay, by rk.

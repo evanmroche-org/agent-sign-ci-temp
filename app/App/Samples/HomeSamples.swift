@@ -26,6 +26,7 @@ final class HomeSamples: SampleSet {
 
     override var samples: [Sample] {
         [
+            home("home.faceidoff") { $0.biometryIsOff = true },
             home("home.deadkeys") { h in h.keys = H.keys { k in for i in k.signing.indices { k.signing[i].isDead = true } } },
             home("home.unsafekey") { h in h.keys = H.keys { $0.signing[0].protection?.canBeCopied = true } },
             home("home.keymissing") { $0.keys = H.keys { $0.transport = nil } },

@@ -36,7 +36,14 @@ public enum Biometry {
         switch e {
         case .passcodeNotSet?: return Words(.notice, "Set a passcode on this iPhone first.", "In Settings, open \(w.bio) & Passcode.")
         case .biometryNotEnrolled?: return Words(.notice, "Set up \(w.bio) first.", "In Settings, open \(w.bio) & Passcode.")
+        case .biometryNotAvailable?:
+            let off = CardText.faceIDIsOff(w)
+            return Words(.notice, off.fact + ".", off.sentence)
         default: return nil
         }
     }
+
+    /// False: the owner does not let the app use it. No signature works then.
+    public static var isAllowed: Bool { isAllowed(Keys.biometryProblem()) }
+    static func isAllowed(_ e: LAError.Code?) -> Bool { e != .biometryNotAvailable }
 }

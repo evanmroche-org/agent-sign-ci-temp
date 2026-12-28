@@ -79,6 +79,7 @@ final class SetupSamples: SampleSet {
             step1("setup.step1.failed", .failed(CardText.Keys.notMade("The keychain did not make the key."))),
             step1("setup.step1.nopasscode", .blocked(Biometry.obstacle(.passcodeNotSet)!)),
             step1("setup.step1.nofaceid", .blocked(Biometry.obstacle(.biometryNotEnrolled)!)),
+            step1("setup.step1.notallowed", .blocked(Biometry.obstacle(.biometryNotAvailable)!)),
             page("setup.step2") { _ in },
             page("setup.step3") { $0.relays = [asked] },
             page("setup.step3.denied") {

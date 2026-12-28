@@ -20,7 +20,7 @@ final class CardTextTests: XCTestCase {
         .updatedByAnotherMac, .updaterBroken("raw"), .other("raw"),
     ]
     static let signTroubles: [SignTrouble] = [
-        .lockout, .notSetUp, .keyDead, .keyMissing("git"), .macUnavailable, .noTouch, .agentUnreachable, .agentFailed("agent error 5"),
+        .lockout, .notSetUp, .notAllowed, .keyDead, .keyMissing("git"), .macUnavailable, .noTouch, .agentUnreachable, .agentFailed("agent error 5"),
         .noLibrary(path: "/usr/local/lib/x"), .notAccepted, .relayRenamed(to: "lab"), .clockAhead, .other("raw"),
     ]
     static let pinSteps: [PINStep] = [.first, .reload, .wrong, .notAPIN, .stillRunning, .agentUnreachable, .noLibrary(path: "/x"), .blocked]
