@@ -70,6 +70,15 @@ func (e *statusError) Is(target error) bool {
 		e.status == http.StatusBadRequest && (e.reason == "BadDeviceToken" || e.reason == "DeviceTokenNotForTopic"))
 }
 
+// Refusal returns the answer of APNs in err. Its status is 0 when there was no answer.
+func Refusal(err error) (status int, reason string, retryAfter time.Duration) {
+	var e *statusError
+	if errors.As(err, &e) {
+		return e.status, e.reason, e.retryAfter
+	}
+	return 0, "", 0
+}
+
 // Notification is what one push carries, never the data to sign. With a Blob, Apple sees only the
 // Blob and a fixed text. Without one, the push names the request and the relay: the phone's app is
 // from before the sealed push.
