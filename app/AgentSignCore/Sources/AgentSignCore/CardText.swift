@@ -804,6 +804,8 @@ public enum CardText {
         public static let raw = Banner("Agent Sign", "A request is waiting. Open Agent Sign.")
         /// A sealed push that opens, for a request that is over.
         public static let over = Banner("Agent Sign", "This request has ended.", quiet: true)
+        /// The same banner when the ticket for the push service ends soon.
+        var toKeepOn: Banner { .init(title, body + " Open Agent Sign once to keep banners on.", quiet: quiet) }
         /// In place of the text when previews are hidden.
         public static let hidden = "Approval request"
         /// In the app, after a tap on the banner of a relay that is not paired.

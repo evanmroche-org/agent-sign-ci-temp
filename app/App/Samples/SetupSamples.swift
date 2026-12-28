@@ -52,6 +52,16 @@ final class SetupSamples: SampleSet {
         sheet(id) { FitSheet("Pairing link") { PasteForm(text: text, use: { _ in }, cancel: {}) } }
     }
 
+    /// The question in a build with a push service.
+    private func banners(_ id: String, _ offer: BannerOffer, isOwn: Bool = false, showsWay: Bool = false, size: DynamicTypeSize? = nil) -> Sample {
+        sheet(id, [H.relay { $0.banners = .notAsked }]) {
+            let page = FitSheet {
+                PushPathPage(relay: "build-vm", offer: offer, hasGateway: true, privacy: URL(string: "https://example.com/privacy"), showsWay: showsWay, isOwnRelay: isOwn) { _ in }
+            }
+            if let size { page.dynamicTypeSize(size) } else { page }
+        }
+    }
+
     private static let line = "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTY= iphone"
     private static func keys(_ done: Set<String> = []) -> [KeyInstall] {
         PhoneKey.defaults.map { KeyInstall($0, line: line.replacingOccurrences(of: " iphone", with: " " + $0.comment), relay: "build-vm", isDone: done.contains($0.raw)) }
@@ -101,6 +111,9 @@ final class SetupSamples: SampleSet {
             sheet("sheet.banners.direct", [asked]) { FitSheet { PushPathPage(relay: "build-vm", offer: .direct) { _ in } } },
             sheet("sheet.banners.none", [H.relay { $0.banners = .notPossible }]) { FitSheet { PushPathPage(relay: "build-vm", offer: .notPossible) { _ in } } },
             sheet("sheet.banners.direct.ax3", [asked]) { FitSheet { PushPathPage(relay: "build-vm", offer: .direct) { _ in } }.dynamicTypeSize(.accessibility3) },
+            banners("sheet.banners.direct.switch", .direct), banners("sheet.banners.direct.switch.on", .direct, isOwn: true),
+            banners("sheet.banners.older.switch", .olderRelay), banners("sheet.banners.gateway", .gateway),
+            banners("sheet.banners.gateway.way", .gateway, showsWay: true), banners("sheet.banners.gateway.ax3", .gateway, size: .accessibility3),
             sheet("sheet.scan") { Self.scan() },
             sheet("sheet.scan.bad") { Self.scan(problem: "This is not an Agent Sign pairing code.") },
             sheet("sheet.scan.denied") { Self.scan(isDenied: true) },

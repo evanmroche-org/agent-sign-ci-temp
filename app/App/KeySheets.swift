@@ -8,7 +8,8 @@ struct NewKeySheet: View {
     var body: some View {
         FitSheet("New key") {
             KeyForm(name: model.newKeyName) { kind, label in
-                model.end(await model.makeKey(kind: kind, label: label))
+                let out = await model.makeKey(kind: kind, label: label)
+                return model.screens.end(AppSheet.newKey.id, after: out)
             } cancel: {
                 model.closeSheet()
             }
@@ -23,7 +24,8 @@ struct DeleteKeySheet: View {
 
     var body: some View {
         DeleteKeyForm(key: key, refusal: model.deleteRefusal(key)) {
-            model.end(await model.deleteKey(key, typed: $0))
+            let out = await model.deleteKey(key, typed: $0)
+            return model.screens.end(AppSheet.deleteKey(key).id, after: out)
         } close: {
             model.closeSheet()
         }
@@ -109,13 +111,5 @@ struct ReplaceKeysForm: View {
         }
         // The new keys must get to the servers, so a swipe does not close this by accident.
         .interactiveDismissDisabled(result != nil)
-    }
-}
-
-private extension AppModel {
-    /// Closes the sheet when the change is done, and returns what is wrong. After a canceled Face ID it stays.
-    func end(_ out: KeyChanger.Outcome) -> String? {
-        if out.problem == nil, out != .canceled { closeSheet() }
-        return out.problem
     }
 }

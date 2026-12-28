@@ -78,7 +78,8 @@ AGENT_SIGN_TEST_DOCKER=docker relay/deploy/tests/update_systemd_test.sh
 - The guides have every command that the app shows. A test compares the two, so change both.
 - Do not write request data, payloads, PINs, or tokens to a log.
 - A new API from Apple's list of APIs that need a reason also needs that reason in the
-  `PrivacyInfo.xcprivacy` of `app/App/`, `app/Service/`, and `app/Content/`.
+  `PrivacyInfo.xcprivacy` of `app/App/`, `app/Gateway/`, `app/Service/`, and `app/Content/`. `app/Gateway/` has the
+  file of the app in a build with a push service. It must give the same reasons as the one in `app/App/`.
 - Add a line to "Next release" in [CHANGELOG.md](CHANGELOG.md) when a user or an operator can notice
   the change. Do not describe how to attack an earlier release.
 - Write docs, messages, and commit messages in short, plain sentences: active voice, one idea in

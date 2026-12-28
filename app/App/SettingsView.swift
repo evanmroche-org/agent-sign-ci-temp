@@ -81,8 +81,8 @@ struct SettingsPage: View {
                 if hasDemo { Button { act(.tryDemo) } label: { ListRow(lead: .none, title: "Try the demo", opens: true) } }
                 NavigationLink(value: Route.serverSetup) { ListRow(lead: .none, title: "Set up a server") }
                 NavigationLink(value: Route.versions) { ListRow(lead: .none, title: "Versions", trailing: page.version) }
-                if let u = links.privacy { outside("Privacy policy", u) }
-                if let u = links.support { outside("Support", u) }
+                if let u = links.privacy { OutsideLink("Privacy policy", u) }
+                if let u = links.support { OutsideLink("Support", u) }
             } header: {
                 ListHeader("About")
             }
@@ -97,16 +97,6 @@ struct SettingsPage: View {
             ListRow(lead: .symbol(symbol), title: title, trailing: isOn.map { $0 ? "On" : "Off" }, opens: true)
         }
         .accessibilityElement(children: .combine)
-    }
-
-    private func outside(_ title: String, _ url: URL) -> some View {
-        Link(destination: url) {
-            HStack {
-                Text(verbatim: title).textRole(.row)
-                Spacer(minLength: Theme.Space.s)
-                Icon(.opensSafari, .accessory, color: Theme.Ink.secondary).accessibilityHidden(false).accessibilityLabel("Opens in Safari")
-            }
-        }
     }
 
     @ViewBuilder private var last: some View {
@@ -164,6 +154,27 @@ struct DeviceNamePage: View {
             FormField("Name", text: $typed)
             FieldNote(problem ?? SettingsModel.nameFooter, isError: problem != nil)
             SheetButton("Save", isReady: DeviceName.typed(typed).map { $0 != name } ?? false) { problem = save(typed) }
+        }
+    }
+}
+
+/// A page of the publisher, which opens in Safari.
+struct OutsideLink: View {
+    private let title: String
+    private let url: URL
+
+    init(_ title: String, _ url: URL) {
+        self.title = title
+        self.url = url
+    }
+
+    var body: some View {
+        Link(destination: url) {
+            HStack {
+                Text(verbatim: title).textRole(.row).multilineTextAlignment(.leading)
+                Spacer(minLength: Theme.Space.s)
+                Icon(.opensSafari, .accessory, color: Theme.Ink.secondary).accessibilityHidden(false).accessibilityLabel("Opens in Safari")
+            }
         }
     }
 }

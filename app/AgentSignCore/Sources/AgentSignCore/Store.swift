@@ -294,20 +294,24 @@ public enum Store {
 
     // MARK: Push token
 
-    private static var bannerChoices: [String: Bool] { Self.get("bannerChoices", [String: Bool].self) ?? [:] }
+    /// One list for each path: a yes to the push service is no yes to give the relay the push address.
+    private static func choicesKey(_ path: BannerPath) -> String { path == .direct ? "bannerChoices" : "gatewayChoices" }
+    private static func bannerChoices(_ path: BannerPath) -> [String: Bool] { Self.get(choicesKey(path), [String: Bool].self) ?? [:] }
 
     /// The owner's answer: may this relay send banners to this iPhone? Nil: not asked yet. A relay
     /// that got the push address before there was a question keeps it.
-    public static func banners(_ rk: String) -> Bool? {
-        if let choice = bannerChoices[rk] { return choice }
+    public static func banners(_ rk: String, by path: BannerPath = .direct) -> Bool? {
+        if let choice = bannerChoices(path)[rk] { return choice }
+        guard path == .direct else { return nil }
         return pushSent(rk)?.token.isEmpty == false || olderTokenSent[rk]?.isEmpty == false ? true : nil
     }
 
     /// Nil: the owner must be asked again.
-    static func setBanners(_ on: Bool?, _ rk: String) {
-        var all = bannerChoices
+    static func setBanners(_ on: Bool?, _ rk: String, by path: BannerPath = .direct) {
+        var all = bannerChoices(path)
+        guard all[rk] != on else { return }
         all[rk] = on
-        set("bannerChoices", all)
+        set(choicesKey(path), all)
     }
 
     /// The token that iOS gave this build. Nil when it is from a build for the other push
@@ -337,6 +341,9 @@ public enum Store {
     static func setPushSent(_ s: PushSent?, _ rk: String, mark: Int? = nil) {
         pushLock.withLock {
             if let mark, mark != pushMarks[rk] ?? 0 { return }
+            // A relay that had the address before there was a question has only that as its yes. The new record can be
+            // without it, for example while the relay tries the push service.
+            if s != nil, bannerChoices(.direct)[rk] == nil, banners(rk) == true { setBanners(true, rk) }
             // An older app that comes back must send its token again: that takes the key off the relay.
             if olderTokenSent[rk] != nil { olderTokenSent[rk] = nil }
             if let s {
@@ -354,9 +361,11 @@ public enum Store {
         set { set("tokenSent", newValue) }
     }
 
+    /// For tests: another environment.
+    static var testAPNSEnv: String?
     /// "development" for Xcode builds, "production" for TestFlight. The build sets AgentSignAPNSEnv.
     public static var apnsEnv: String {
-        (Bundle.main.object(forInfoDictionaryKey: "AgentSignAPNSEnv") as? String) ?? "development"
+        testAPNSEnv ?? (Bundle.main.object(forInfoDictionaryKey: "AgentSignAPNSEnv") as? String) ?? "development"
     }
 
     /// The channel that Apple named for a build. Only the last build is kept.

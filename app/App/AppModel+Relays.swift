@@ -72,6 +72,7 @@ extension AppModel {
             closedCards.insert(s.id)
             UserDefaults.appGroup.set(cardCloses + 1, forKey: Self.closesKey)
         }
+        if case .banners(let r, let offer) = s { Task { await engine.closedQuestion(offer, rk: r.rk) } }
         screens.close(s.id)
     }
 
@@ -146,8 +147,9 @@ extension AppModel {
     }
 
     /// The owner's answer to the question about banners. iOS asks its own only after a yes.
-    func setBanners(_ on: Bool, rk: String) async {
-        async let sent: Void = engine.setBanners(on, rk: rk)
+    /// `asked`: what the question offered.
+    func setBanners(_ on: Bool, rk: String, asked: BannerOffer? = nil) async {
+        async let sent: Void = engine.setBanners(on, rk: rk, asked: asked)
         if on, notices?.permission != .allowed { await allowNotices() }
         await sent
     }

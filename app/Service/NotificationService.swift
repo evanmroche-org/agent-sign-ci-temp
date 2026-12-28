@@ -7,7 +7,7 @@ final class NotificationService: UNNotificationServiceExtension {
     private var handler: ((UNNotificationContent) -> Void)?
     private var content: UNMutableNotificationContent?
     /// Set while the relay is asked.
-    private var relay: String?
+    private var relay: Relay?
     /// The fetch and the time limit end on different threads. The first one answers.
     private let lock = NSLock()
 
@@ -30,12 +30,12 @@ final class NotificationService: UNNotificationServiceExtension {
         case .keep: finish { _ in }
         case .show(let b, let card): finish { Banners.write(b, card: card, into: $0) }
         case .fetch(let r, let rid):
-            lock.withLock { relay = r.name }
+            lock.withLock { relay = r }
             Task { [weak self] in
                 let f = await Banners.fetch(rid, from: RelayClient(relay: r))
                 self?.finish {
                     // A request that has ended has no card.
-                    Banners.write(f.banner, relay: r.name, card: !f.banner.quiet, into: $0)
+                    Banners.write(f.banner, from: r, card: !f.banner.quiet, into: $0)
                     if let s = f.signed { $0.userInfo["signed"] = try? JSONEncoder().encode(s) }
                 }
             }
@@ -56,6 +56,6 @@ final class NotificationService: UNNotificationServiceExtension {
     /// iOS is about to stop the extension. Show what we have.
     override func serviceExtensionTimeWillExpire() {
         guard let relay = lock.withLock({ relay }) else { return finish { _ in } }
-        finish { Banners.write(.timeout(relay: relay), relay: relay, into: $0) }
+        finish { Banners.write(.timeout(relay: relay.name), from: relay, into: $0) }
     }
 }

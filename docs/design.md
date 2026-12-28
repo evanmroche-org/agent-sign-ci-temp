@@ -246,7 +246,8 @@ All paths are under the relay's base URL (`https://signer.example.com`).
 ### The push address
 
 After a pairing, the app asks once if this relay may send banners. The question says who gets the push
-address. Until the owner says yes, the relay gets an empty token. A relay that had the address before the
+address. A relay with the push service has a question of its own: see "On the phone's side". Until the owner says
+yes, the relay gets an empty token. A relay that had the address before the
 app asked this question keeps it. iOS asks for its own permission only after a yes.
 
 The app sends `POST /v1/token` after the answer, and again when a value changed. With banners on, it also
@@ -264,7 +265,8 @@ sends it again when the relay reports `no_address`.
 - A bad `notify_key` gets `400`. The relay leaves out a bad `app` and logs it.
 - `409` answers a token with a `notify_key` when the config has no `apns` block.
 - The app gives a token only to a relay with banners on, with `push.mode` `direct`, and with the app's own
-  bundle ID as `topic`. Any other relay gets an empty token. While iOS has given the app no token, the
+  bundle ID as `topic`. An older relay with no `push` in its status gets it too. Any other relay gets an empty
+  token. While iOS has given the app no token, the
   app sends nothing to a relay with banners on.
 - At most 16 relays get a notification key.
 - The app asks Apple for its channel only while it is on the screen and a relay is paired. So a relay
@@ -1027,6 +1029,28 @@ In the status, `push` is then
 - The app offers the service only when the build has one, its host is the same as `host`, and the build
   uses the production push environment. Any other relay cannot send banners to it.
 - `ticket_ends` is a claim of the phone, for display. Only the ticket counts at the service.
+
+**On the phone's side.** The build settings `AGENT_SIGN_PUSH_GATEWAY` (the host) and `AGENT_SIGN_PUSH_GATEWAY_KEY`
+(`<key ID>:<b64 X25519 key>`) turn it on. Without them, the app never offers the service.
+
+- The choice for the service and the choice for direct banners are apart. A yes to one is no yes to the other. So a
+  relay cannot get a yes to the service and then ask for the push address. A no turns both off.
+- The question about the service says what the service sees. **Not now** is the main button. A closed question counts
+  as **Not now**.
+- The app asks about the service once, also for a relay that was paired before it had the service. This question comes
+  while the app is open, no request waits, and nothing is open over the home screen: no sheet, no notice, and no page.
+- In a build with the service, a `direct` relay and a relay with no `push` in its status get a warning first. The owner
+  must turn on a switch before **Turn on banners** works. The bundle ID is public, so any relay can say `direct`. A relay
+  that has a yes from before keeps it, also when it tries the push service in between. An address that version 1.0 sent
+  counts as such a yes.
+- The app never sends the push address to a relay in the mode `gateway`.
+- A new ticket goes out after 30 days, and when the push address, the push key, or the key of the service changes. It
+  also goes out when the relay reports `no_address`, at most once in 10 minutes. **Send now** does not wait.
+- The app must run for that. A person who answers only on the notification card gets no new ticket. So in the last 14
+  days of a ticket, the service extension adds `Open Agent Sign once to keep banners on.` to each banner of that relay.
+  The extension makes no ticket itself.
+- The keychain holds the `id` and the secret of the tickets for each relay. Removing the relay deletes them.
+- Turning banners off sends the empty choice, and the relay then deletes the ticket. The service does not hear of it.
 
 ## The relay's files
 

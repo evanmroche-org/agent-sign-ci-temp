@@ -48,6 +48,11 @@ public enum PushWire {
         return out
     }
 
+    /// The ticket of this relay ends in less than 14 days. Only the app makes a new one, so the owner must open it.
+    public static func ticketEndsSoon(_ rk: String, now: Date = Date()) -> Bool {
+        Store.pushSent(rk)?.ticket.map { TimeInterval($0.ends) - now.timeIntervalSince1970 < 14 * 86400 } ?? false
+    }
+
     struct Fields: Equatable {
         var rid, rk: String
         var exp: Int?
@@ -93,37 +98,17 @@ enum NotifyKeys {
     /// and sends the old form.
     static let limit = 16
 
-    private static var base: [String: Any] {
-        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "\(PhoneKey.keyPrefix).push",
-         kSecAttrAccessGroup as String: Keys.keychainGroup]
-    }
+    private static let items = PushItems(name: "push")
 
     /// The keys of each relay, by rk, the newest first. Throws when the keychain cannot be read.
     static func all() throws -> [String: [Data]] {
-        // Apple does not allow the data of all passwords in one query. So list them, then read each.
-        var q = base
-        q[kSecMatchLimit as String] = kSecMatchLimitAll
-        q[kSecReturnAttributes as String] = true
         var out: [String: [Data]] = [:]
-        for row in try read(q, as: [[String: Any]].self) ?? [] {
-            guard let rk = row[kSecAttrAccount as String] as? String else { continue }
-            var one = item(rk)
-            one[kSecMatchLimit as String] = kSecMatchLimitOne
-            one[kSecReturnData as String] = true
+        for rk in try items.accounts() {
             // Nil: the app deleted it in the meantime.
-            guard let d = try read(one, as: Data.self) else { continue }
+            guard let d = try items.data(rk) else { continue }
             out[rk] = stride(from: 0, to: d.count, by: 32).map { Data(d.dropFirst($0).prefix(32)) }
         }
         return out
-    }
-
-    /// Nil when there is no such item.
-    private static func read<T>(_ q: [String: Any], as type: T.Type) throws -> T? {
-        var found: CFTypeRef?
-        let status = Keys.copyMatching(q as CFDictionary, &found)
-        if status == errSecItemNotFound { return nil }
-        guard status == errSecSuccess, let value = found as? T else { throw KeyError("Cannot read the keychain (\(status)).") }
-        return value
     }
 
     /// The newest key of a relay. Makes the first one. Nil past the limit.
@@ -146,19 +131,59 @@ enum NotifyKeys {
     }
 
     /// Deletes the keys of every other relay.
-    static func keepOnly(_ rks: [String]) throws {
-        for rk in try all().keys where !rks.contains(rk) { _ = Keys.deleteItem(item(rk) as CFDictionary) }
-    }
+    static func keepOnly(_ rks: [String]) throws { try items.keepOnly(rks) }
 
     /// Names a key without telling it.
     static func id(_ key: Data) -> String { Data(SHA256.hash(data: key).prefix(8)).hex }
 
     private static func random() -> Data { SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) } }
 
-    private static func item(_ rk: String) -> [String: Any] { base.merging([kSecAttrAccount as String: rk]) { $1 } }
+    private static func write(_ keys: [Data], _ rk: String) throws { try items.write(keys.reduce(Data(), +), rk) }
+}
 
-    private static func write(_ keys: [Data], _ rk: String) throws {
-        let value = keys.reduce(Data(), +)
+/// Secrets for the pushes, one for each relay, by rk. The shared keychain group holds them, readable after
+/// the first unlock, on this device only.
+struct PushItems {
+    /// The end of the service name of the items.
+    let name: String
+
+    private var base: [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "\(PhoneKey.keyPrefix).\(name)",
+         kSecAttrAccessGroup as String: Keys.keychainGroup]
+    }
+
+    private func item(_ rk: String) -> [String: Any] { base.merging([kSecAttrAccount as String: rk]) { $1 } }
+
+    /// Nil when there is no such item.
+    private func read<T>(_ q: [String: Any], as type: T.Type) throws -> T? {
+        var found: CFTypeRef?
+        let status = Keys.copyMatching(q as CFDictionary, &found)
+        if status == errSecItemNotFound { return nil }
+        guard status == errSecSuccess, let value = found as? T else { throw KeyError("Cannot read the keychain (\(status)).") }
+        return value
+    }
+
+    /// Apple does not allow the data of all passwords in one query. So list them, then read each.
+    func accounts() throws -> [String] {
+        var q = base
+        q[kSecMatchLimit as String] = kSecMatchLimitAll
+        q[kSecReturnAttributes as String] = true
+        return try (read(q, as: [[String: Any]].self) ?? []).compactMap { $0[kSecAttrAccount as String] as? String }
+    }
+
+    func data(_ rk: String) throws -> Data? {
+        var q = item(rk)
+        q[kSecMatchLimit as String] = kSecMatchLimitOne
+        q[kSecReturnData as String] = true
+        return try read(q, as: Data.self)
+    }
+
+    /// Deletes the item of every other relay.
+    func keepOnly(_ rks: [String]) throws {
+        for rk in try accounts() where !rks.contains(rk) { _ = Keys.deleteItem(item(rk) as CFDictionary) }
+    }
+
+    func write(_ value: Data, _ rk: String) throws {
         var status = Keys.updateItem(item(rk) as CFDictionary, [kSecValueData as String: value] as CFDictionary)
         if status == errSecItemNotFound {
             var q = item(rk)
@@ -172,11 +197,14 @@ enum NotifyKeys {
 
 /// What the app last told a relay about its banners.
 public struct PushSent: Codable, Equatable {
+    /// The push address, only for a relay that sends direct. Empty in every other case.
     var token, env: String
     /// `NotifyKeys.id` of the notification key. Nil: the relay does not take one.
     var key: String?
     var app: AppBuild?
     var at: Date
+    /// The ticket for the push service, for a relay that sends through it.
+    var ticket: TicketSent?
 }
 
 extension RelayClient {
@@ -184,36 +212,52 @@ extension RelayClient {
     /// date. `push`: what the relay said just now. `topic`: the bundle ID of the app. `force`: the
     /// owner asked for it, so a dropped address goes again at once. Do not run two at the same time.
     ///
-    /// Only a relay whose banners the owner turned on gets the address.
-    public func syncPush(_ push: RelayStatus.Push?, app: AppBuild?, topic: String, force: Bool = false, now: Date = Date()) async throws {
+    /// Only a relay whose banners the owner turned on gets the address. A relay with a push service gets a
+    /// ticket in its place, and never the address.
+    public func syncPush(_ push: RelayStatus.Push?, app: AppBuild?, topic: String, gateway: PushGateway? = nil, force: Bool = false, now: Date = Date()) async throws {
         let rk = relay.rk, mark = Store.pushMark(rk), last = Store.pushSent(rk)
         // The owner may have forgotten the relay in the meantime.
         guard Store.relay(rk: rk) != nil else { return }
         var want = PushSent(token: "", env: Store.apnsEnv, at: now)
-        var key: Data?
-        if Store.banners(rk) == true, push == nil || push!.direct(to: topic) {
+        var key: Data?, seal: (token: String, pushKey: Data, gateway: PushGateway)?
+        let offer = BannerOffer.of(push, topic: topic, gateway: gateway, env: want.env)
+        if offer != .notPossible, Store.banners(rk, by: offer.path) == true {
             // iOS gives the address later. Until then the one on the relay may still be good, and an
             // empty one would say that the owner wants no banners.
             guard let t = Store.apnsToken else { return }
-            want.token = t
+            if offer == .gateway {
+                guard let gateway, let pushKey = push?.pushKey else { return }
+                seal = (t, pushKey, gateway)
+                want.ticket = TicketSent(token: t, pushKey: pushKey, gateway: gateway, made: now)
+            } else {
+                want.token = t
+            }
         }
+        let wantsBanners = !want.token.isEmpty || want.ticket != nil
         // An older relay ignores both, and still answers ok. It gets them when it can take them.
         if push != nil {
             want.app = app
-            if !want.token.isEmpty { key = try NotifyKeys.current(rk) }
+            if wantsBanners { key = try NotifyKeys.current(rk) }
+            // The relay takes no ticket without the key.
+            if seal != nil, key == nil { throw KeyError("This iPhone takes banners from at most \(NotifyKeys.limit) relays.") }
             want.key = key.map(NotifyKeys.id)
         }
         if let last {
             var same = want
             same.at = last.at
             let age = now.timeIntervalSince(last.at)
-            let dropped = push?.state == "no_address" && !want.token.isEmpty && (force || !(0..<600).contains(age))
+            if !force, let old = last.ticket, let new = want.ticket, old.isGood(for: new) { same.ticket = old }
+            let dropped = push?.state == "no_address" && wantsBanners && (force || !(0..<600).contains(age))
             if same == last && !dropped {
                 if want.key != nil && age >= 24 * 3600 { try NotifyKeys.dropOld(rk) }
                 return
             }
         }
-        try await sendToken(want.token, env: want.env, notifyKey: key, app: want.app)
+        var ticket: (sealed: Data, ends: Int)?
+        if let seal, let ends = want.ticket?.ends {
+            ticket = (try PushTicket(token: seal.token, pushKey: seal.pushKey, owner: .current(rk), ends: ends).sealed(to: seal.gateway), ends)
+        }
+        try await sendToken(want.token, env: want.env, notifyKey: key, ticket: ticket, app: want.app)
         Store.setPushSent(want, rk, mark: mark)
     }
 
@@ -223,7 +267,8 @@ extension RelayClient {
     public static func forgetPush(_ rk: String) {
         if Store.pushSent(rk)?.key != nil { try? NotifyKeys.renew(rk) }
         Store.setPushSent(nil, rk)
-        Store.setBanners(nil, rk)
+        for path in BannerPath.allCases { Store.setBanners(nil, rk, by: path) }
+        try? TicketOwner.keepOnly(Store.relays.map(\.rk))
         try? NotifyKeys.keepOnly(Store.relays.map(\.rk))
     }
 }

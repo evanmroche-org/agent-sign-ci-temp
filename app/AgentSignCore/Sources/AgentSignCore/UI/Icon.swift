@@ -19,6 +19,8 @@ public enum Symbols: String, CaseIterable, Sendable {
 
     // Things.
     case relay = "own.relay"
+    /// The push service of the publisher.
+    case pushService = "cloud"
     case trustedHost = "own.host"
     case key
     case yubiKey = "own.yubikey"

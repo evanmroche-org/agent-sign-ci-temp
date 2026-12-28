@@ -67,7 +67,7 @@ final class AppModel: ObservableObject {
     static let shared = AppModel()
     static let bundleID = Bundle.main.bundleIdentifier ?? ""
 
-    let engine = PhoneEngine(.init(app: { AppBuild.current }, topic: bundleID, deviceName: UIDevice.current.name))
+    let engine = PhoneEngine(.ofApp(app: { AppBuild.current }, topic: bundleID, deviceName: UIDevice.current.name))
     let keyChanger = KeyChanger()
 
     @Published var keys = PhoneKeys()
@@ -117,20 +117,12 @@ final class AppModel: ObservableObject {
         async let settings: Void = checkNotices()
         reloadKeys(inFront: true)
         Banners.sweepExpired()
-        Task { await engine.cameToFront() }
         askChannel()
-        _ = await settings
-        var seconds = 0
-        while !Task.isCancelled {
-            try? await Task.sleep(for: .seconds(1))
-            seconds += 1
-            engine.sweep()
-            guard seconds % 4 == 0, !Task.isCancelled else { continue }
+        await engine.stayInFront(look: {
             Banners.sweepExpired()
             reloadKeys(inFront: true)
-            // The next look comes in time, so nothing waits for a slow relay.
-            Task { await engine.refresh(again: false) }
-        }
+        }, isFree: { !showsDemo && screens.isFree(pages: path.count) }, ask: { screens.show(.banners($0, $1)) })
+        await settings
     }
 
     /// Pull to refresh, and `Try again`.

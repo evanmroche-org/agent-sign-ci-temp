@@ -624,6 +624,10 @@ these problems:
 - `no banners for "<device>": the app has not sent its address`. Open the app, and turn on banners for this relay.
   This line comes only for an app from TestFlight or the App Store. For an app from Xcode, `health` prints `ok`
   also with banners off.
+- `banners for "<device>" end at <time>`. The relay sends banners through the push service, and its ticket ends in
+  14 days or less. Open the app on the device. It then sends a new ticket. The banners say it too.
+- `the push service does not answer since <time>`. Check the host in `push_gateway`, the DNS, and the firewall.
+- `push to device "<device>" is off since <time>`. Open the app on the device.
 - `"<device>" runs a build from Xcode, and this relay has no sandbox key`.
 - `pairing.json` does not hold the last change.
 - The relay was renamed after a device paired.
@@ -632,6 +636,13 @@ these problems:
 It does not see the proxy, the https certificate, or your private network. Test those with the
 `curl` command in "First install". A restart clears the push results, except for a token that Apple
 refused.
+
+`push_gateway` in the config sends the banners through the push service of the app's publisher.
+[relay/README.md](../relay/README.md#push-through-the-push-service) has the steps.
+
+- Update the relay before you add the line. Remove the line before a rollback: an older relay does not start with it.
+- When you add the line, the relay deletes the push addresses that it has. The app then asks each owner once, the next
+  time it is open.
 
 This example checks the relay each hour and sends an ntfy message. Put your own topic in the script.
 Only root can read the script, and `curl` gets the URL on its input, because the URL can be a secret:
@@ -769,7 +780,8 @@ Start with `sudo agent-sign health` and `sudo journalctl -u agent-sign -n 50`.
 | `push to device ... is off since ...` | Open the app. When the line stays, check the `apns` block, then pair the device again. |
 | `Cannot reach <relay>`, and the relay is on your Wi-Fi | On the iPhone: Settings, Agent Sign, Local Network |
 | The banner says only `A request is waiting. Open Agent Sign.` | The iPhone was not unlocked since its restart. Unlock it once. |
-| Push times out | A firewall blocks the APNs hosts on port 443 |
+| Push times out | A firewall blocks the APNs hosts on port 443. With `push_gateway`, it is the host of the push service. |
+| **Banners: Not possible** on the page of the relay | The relay has no way to reach this copy of the app. For an app from the App Store, update the app to version 1.1 or later, and update the relay. Then set `push_gateway` to the host that the app was built with. |
 | `health` is `ok`, but the phone is quiet | Check that banners are on for this relay, then **Notifications** and **Time Sensitive** in the settings of the app, and Focus on the iPhone. When you are at the Mac, the phone waits 15 seconds on purpose. |
 | The request is in the app, but no banner came | Push is off or late. Approve it in the app. |
 | No card on the Mac | Look at the page **Relays** in the desk window. The relay must be **Connected**. A card shows only for a key that the desk holds. |

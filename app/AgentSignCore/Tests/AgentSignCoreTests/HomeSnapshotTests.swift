@@ -10,7 +10,7 @@ final class HomeSnapshotTests: XCTestCase {
     private static let day: TimeInterval = 24 * 3600
     private typealias Entry = PhoneKeys.Entry
 
-    private static func relay(_ name: String, _ change: (inout RelayState) -> Void = { _ in }) -> RelayState {
+    static func relay(_ name: String, _ change: (inout RelayState) -> Void = { _ in }) -> RelayState {
         let r = Relay(name: name, url: URL(string: "https://\(name).example.com")!, key: Data(repeating: UInt8(name.utf8.first!), count: 32).base64URL,
                       paired: now - 9 * day)
         var s = RelayState(relay: r, lastAnswer: now - 2)
@@ -30,7 +30,7 @@ final class HomeSnapshotTests: XCTestCase {
     private static let good = PhoneKeys(signing: PhoneKey.defaults.map { Entry(key: $0) }, transport: Entry(key: .transport))
 
     /// Everything works.
-    private static func ready(_ change: (inout HomeSnapshot) -> Void = { _ in }) -> HomeSnapshot {
+    static func ready(_ change: (inout HomeSnapshot) -> Void = { _ in }) -> HomeSnapshot {
         var h = HomeSnapshot(deviceName: "Ann’s iPhone", keys: good, relays: [relay("build-vm"), relay("mac-mini")],
                              app: AppLife(version: "1.4.0", channel: .appstore), time: time)
         change(&h)
@@ -552,7 +552,8 @@ final class HomeSnapshotTests: XCTestCase {
     func testBannerStates() {
         let t = Self.now, sent = PushSent(token: "aa", env: "production", key: nil, app: nil, at: t)
         func state(_ choice: Bool?, _ push: RelayStatus.Push?, at: Date? = nil, sent: PushSent?, token: String? = "aa") -> BannerState {
-            .of(choice: choice, status: push.map { RelayStatus(version: "1", commit: "", push: $0) }, at: at ?? t + 1, sent: sent, token: token, env: "production", topic: "app")
+            .of(push.map { .of($0, topic: "app", env: "production") }, path: .direct, choice: choice, status: push.map { RelayStatus(version: "1", commit: "", push: $0) },
+                at: at ?? t + 1, sent: sent, token: token, env: "production")
         }
         let ok = RelayStatus.Push(mode: "direct", topic: "app", state: "ok")
         XCTAssertEqual(state(nil, ok, sent: nil), .notAsked)
@@ -604,6 +605,37 @@ final class HomeSnapshotTests: XCTestCase {
         q.close("c")
         q.closed()
         XCTAssertEqual(q.sheet?.id, "pair")
+    }
+
+    /// iOS drops a sheet that opens over an alert of a page, so a question that comes by itself waits.
+    func testWhenAQuestionMayOpenByItself() {
+        var q = ScreenQueue<Sheet, String>()
+        XCTAssertTrue(q.isFree(pages: 0))
+        XCTAssertFalse(q.isFree(pages: 1), "a page can show an alert")
+        q.show(Sheet(id: "a"))
+        XCTAssertFalse(q.isFree(pages: 0))
+        q.close("a")
+        XCTAssertFalse(q.isFree(pages: 0), "the sheet still moves away")
+        q.closed()
+        XCTAssertTrue(q.isFree(pages: 0))
+        q.say("done")
+        XCTAssertFalse(q.isFree(pages: 0))
+    }
+
+    /// A key change can end after the owner closed its sheet and opened another one.
+    func testAKeyChangeClosesOnlyItsOwnSheet() {
+        var q = ScreenQueue<Sheet, String>()
+        q.show(Sheet(id: "card"))
+        XCTAssertNil(q.end("newKey", after: .made([])))
+        XCTAssertEqual(q.sheet?.id, "card")
+        q.close("card")
+        q.closed()
+        q.show(Sheet(id: "newKey"))
+        XCTAssertNil(q.end("newKey", after: .canceled))
+        XCTAssertEqual(q.end("newKey", after: .refused("why")), "why")
+        XCTAssertEqual(q.sheet?.id, "newKey")
+        XCTAssertNil(q.end("newKey", after: .deleted))
+        XCTAssertNil(q.sheet)
     }
 
     func testLinksAndObstacles() {

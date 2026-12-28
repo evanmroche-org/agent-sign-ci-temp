@@ -48,6 +48,8 @@ public struct RelayPageModel: Equatable {
     public var version: StateLine?
     /// The row `Banners` opens a page.
     public var hasBannerPage: Bool
+    /// The banners go through the push service.
+    public var bannersByService: Bool
     /// True with `Try again` and the footer.
     public var hasTrouble: Bool
     public var facts: [FactLine]
@@ -66,6 +68,7 @@ public struct RelayPageModel: Equatable {
         self.requestsToday = requestsToday
         hasTrouble = r.trouble != nil
         hasBannerPage = r.banners == .failing
+        bannersByService = r.bannersByService
         if let t = r.trouble {
             let why = CardText.trouble(t, relay: name, .iPhone)
             connection = StateLine(why.tone, "Cannot reach", "\(home.lastAnswer(r)). \(why.fact)")
@@ -93,9 +96,9 @@ public struct RelayPageModel: Equatable {
     static func address(_ u: URL) -> String { (u.host ?? u.absoluteString) + (u.port.map { ":\($0)" } ?? "") }
 
     /// The page behind a banner that did not go out. The relay does not tell this iPhone why.
-    public static func failingHelp(_ name: String) -> [HelpStep] {
+    public static func failingHelp(_ name: String, byService: Bool = false) -> [HelpStep] {
         [HelpStep("On \(name), read the reason", nil, .init("sudo agent-sign health")),
-         HelpStep("Send the push address again")]
+         HelpStep(byService ? "Send \(name) a new permission" : "Send the push address again")]
     }
 
     static func ago(_ d: Date, _ now: Date) -> String {
@@ -110,12 +113,12 @@ public struct RelayPageModel: Equatable {
             return (StateLine(.notice, title, "Notifications are off on this iPhone"), .openSettings, nil)
         }
         switch r.banners {
-        case .on: return (StateLine(.ok, title, "On, sent by \(name)"), .askToTurnOff, nil)
+        case .on: return (StateLine(.ok, title, r.bannersByService ? "On, through the push service" : "On, sent by \(name)"), .askToTurnOff, nil)
         case .off, .notAsked: return (StateLine(.gray, title, "Off"), .turnOn, "You see requests from \(name) only while this app is open.")
         case .notPossible:
             return (StateLine(.gray, title, "Not possible"), nil,
                     "Keep this app open while your agent works.")
-        case .noAddress: return (StateLine(.notice, "\(name) does not have this iPhone’s push address"), .sendAddress, nil)
+        case .noAddress: return (StateLine(.notice, r.bannersByService ? "\(name) cannot reach this iPhone yet" : "\(name) does not have this iPhone’s push address"), .sendAddress, nil)
         case .failing: return (StateLine(.notice, "The last banner did not go out", here), .askToTurnOff, nil)
         }
     }
@@ -137,8 +140,10 @@ public struct RelayPageModel: Equatable {
     }
     public static let removeAllQuestion = Words(.plain, "Remove this iPhone from all relays?",
         "No relay can ask this iPhone any more. Your keys stay. Remember to remove their public keys from your servers and GitHub.")
-    public static func bannersOffQuestion(_ name: String) -> Words {
-        Words(.plain, "Turn off banners from \(name)?", "Requests still show while this app is open.")
+    /// `byService`: the relay then forgets its ticket. The push service does not hear of it, so a copy still works.
+    public static func bannersOffQuestion(_ name: String, byService: Bool = false) -> Words {
+        Words(.plain, "Turn off banners from \(name)?", "Requests still show while this app is open."
+              + (byService ? " \(name) forgets its permission. A dishonest relay could keep it, and send banners for at most 91 days." : ""))
     }
 
     /// What is left to do after a removal. Nil: nothing.

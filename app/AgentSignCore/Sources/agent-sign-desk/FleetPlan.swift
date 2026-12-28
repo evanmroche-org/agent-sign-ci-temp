@@ -336,7 +336,7 @@ enum FleetPlan {
         case .desk: return ["app/AgentSignCore/Sources", "app/AgentSignCore/Package.swift", "app/desk", "install.sh", "allowed_signers",
                              "relay/deploy/version.sh"]
         case .phone:
-            return ["app/App", "app/Content", "app/Service", "app/AgentSignCore/Sources/AgentSignCore", "app/AgentSignCore/Package.swift",
+            return ["app/App", "app/Gateway", "app/Content", "app/Service", "app/AgentSignCore/Sources/AgentSignCore", "app/AgentSignCore/Package.swift",
                     "app/project.yml", "app/build.sh", "app/check-app.sh", "relay/deploy/version.sh"]
         }
     }

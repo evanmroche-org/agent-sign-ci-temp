@@ -73,6 +73,8 @@ public struct RelayState: Equatable, Identifiable {
     public var fault: RelayFault?
     public var lastAnswer: Date?
     public var banners: BannerState
+    /// They go through the push service, and the relay has a ticket in place of the push address.
+    public var bannersByService: Bool
     public var addressMissing: Date?
     public var keysMissing: Date?
     public var keyFault: RelayFault?
@@ -84,13 +86,14 @@ public struct RelayState: Equatable, Identifiable {
     public var id: String { relay.rk }
 
     public init(relay: Relay, isChecked: Bool = true, fault: RelayFault? = nil, lastAnswer: Date? = nil, banners: BannerState = .on,
-                addressMissing: Date? = nil, keysMissing: Date? = nil, keyFault: RelayFault? = nil, unsentKeys: [String]? = nil,
+                bannersByService: Bool = false, addressMissing: Date? = nil, keysMissing: Date? = nil, keyFault: RelayFault? = nil, unsentKeys: [String]? = nil,
                 status: RelayStatus? = nil, hasAsked: Bool = true) {
         self.relay = relay
         self.isChecked = isChecked
         self.fault = fault
         self.lastAnswer = lastAnswer
         self.banners = banners
+        self.bannersByService = bannersByService
         self.addressMissing = addressMissing
         self.keysMissing = keysMissing
         self.keyFault = keyFault
