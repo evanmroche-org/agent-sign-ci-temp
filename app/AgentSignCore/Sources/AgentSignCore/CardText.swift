@@ -710,7 +710,8 @@ public enum CardText {
             return Words(.notice, "Your Deny did not reach \(relay)", "The request can still be open\(on). \(left)")
         case .tooLate(let by): return Words(.notice, "Too late: approved on \(by.map(device) ?? "this \(w.name)")", "The signature was already sent.")
         case .elsewhere(let answer, let on):
-            return Words(.gray, "\(answer == .approve ? "Approved" : "Denied") on \(on.map(device) ?? "this \(w.name)")")
+            // This card sent no answer. Another copy here can have sent it, or the relay does not say the truth.
+            return Words(.gray, "\(answer == .approve ? "Approved" : "Denied") on \(on.map(device) ?? "this \(w.name), says \(relay)")")
         case .timeUp(gaveUp: false): return Words(.gray, "The time is over", "Asking \(relay) how it ended.")
         case .timeUp(gaveUp: true): return Words(.gray, "The time is over", "\(relay) did not say how it ended.")
         case .expired: return Words(.gray, "Expired. Nothing was signed.", "Ask the agent to try again.")
@@ -841,7 +842,7 @@ public enum CardText {
         let k = kind(v.kind), nothing = "Nothing to do."
         switch p {
         case .elsewhere(let answer, let on):
-            return Banner("\(k): \(answer == .approve ? "approved" : "denied") on \(on.map(device) ?? "this iPhone")", nothing, quiet: true)
+            return Banner("\(k): \(answer == .approve ? "approved" : "denied") on \(on.map(device) ?? "this iPhone, says \(v.relayName)")", nothing, quiet: true)
         case .approved: return Banner("\(k): approved on this iPhone", nothing, quiet: true)
         case .denied: return Banner("\(k): denied on this iPhone", nothing, quiet: true)
         case .expired: return Banner("\(k): expired", "Nobody answered. Nothing was signed.", quiet: true)

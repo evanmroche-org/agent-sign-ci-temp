@@ -193,6 +193,7 @@ which kind it is. So a YubiKey key can be asked to log in wherever you authorize
 - The YubiKey locks after 3 wrong PINs. So the desk stops after 2 failed tries in a row, over all requests and the
   window. Then load the YubiKey yourself with `yk-load`, or `ssh-add -s /usr/local/lib/libykcs11.dylib`. After
   that, the desk takes PINs again. A restart of the desk also clears the count.
+- Before each PIN, the desk asks the YubiKey how many tries are left. It never uses the last one. This needs `ykman`.
 - A PIN has 6 to 8 characters. The desk does not try any other text.
 
 **Unknown hosts**
@@ -393,7 +394,7 @@ shows a warning. `--repin` pins the `allowed_signers` of a HEAD that you trust. 
 ```bash
 ./install.sh --mac                          # from the repo root: builds and installs the app, starts the LaunchAgent agent-sign.desk
 # on the relay's machine: sudo agent-sign pair   (copy the link)
-~/.local/bin/agent-sign-desk pair '<link>'     # registers the keys as device mac-desk, and makes the Mac keys that are missing
+~/.local/bin/agent-sign-desk pair            # asks for the link, registers the keys as device mac-desk, and makes the Mac keys that are missing
 ~/.local/bin/agent-sign-desk list
 ~/.local/bin/agent-sign-desk try               # opens the approval window with a sample, signs nothing
 ~/.local/bin/agent-sign-desk show              # shows the window of the running desk
@@ -404,6 +405,9 @@ shows a warning. `--repin` pins the `allowed_signers` of a HEAD that you trust. 
 git config user.signingkey "key::$(SSH_AUTH_SOCK=/run/agent-sign/agent.sock ssh-add -L | grep ' yubikey-yk-git$')"
 git config --unset agent-sign.prefer
 ```
+
+The command `pair` asks for the link and does not show it. A script can give the link on stdin. Do not put it in the
+arguments: other programs can read them.
 
 `agent-sign-git-setup` on the relay's machine sets `agent-sign.prefer`, so the Mac and the phone both get
 each git request.
