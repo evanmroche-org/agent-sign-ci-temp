@@ -32,8 +32,9 @@ Contents:
 
 You need these before you start:
 
-- A Mac with a checkout of the source: `git clone https://github.com/evanmroche/agent-sign.git`. Every part
-  builds from source.
+- A Mac with a checkout of the source: `git clone https://github.com/evanmroche/agent-sign.git`. The steps build
+  every part from source. For the relay and the Mac app, you can also use a download: see
+  "Install from a download".
 - A Linux server with systemd, where the agent runs, and a user for the agent. For a relay on a Mac, see
   "macOS" in [relay/README.md](../relay/README.md#macos).
 - An https name for the relay that your devices can reach. Use a private network such as Tailscale.
@@ -115,6 +116,63 @@ Do the parts in this order. Steps 1 to 7 bring you to the first approved request
 11. **Second way in.** Make sure that you can reach every server without Agent Sign. See
     "A second way in".
 12. **Backup and monitoring.** Set up both. See the sections below.
+
+### Install from a download
+
+Each release on [GitHub](https://github.com/evanmroche/agent-sign/releases) has these files. They are a second way
+for a first install. The updaters never use them: they build from the source that the owner signed. The iPhone app
+has no download.
+
+| File | What |
+|------|------|
+| `agent-sign-<version>-linux-amd64.tar.gz`, `-linux-arm64` | The relay for a Linux server |
+| `agent-sign-<version>-darwin-arm64.tar.gz`, `-darwin-amd64` | The relay for a Mac with Apple silicon, or with Intel |
+| `agent-sign-desk-<version>-macos-arm64.zip`, `-macos-x86_64` | Agent Sign Desk for the same two kinds of Mac |
+| `agent-sign-contrib-<version>.tar.gz` | The unlock helper and the session cap |
+| `SHA256SUMS` | The hash of each file |
+
+#### Check a download
+
+`gh` needs a sign-in to GitHub (`gh auth login`). On a Mac, use `shasum -a 256` in place of `sha256sum`:
+
+```sh
+gh release download v1.4.0 --repo evanmroche/agent-sign --pattern '*-linux-amd64.tar.gz' --pattern SHA256SUMS
+gh attestation verify agent-sign-1.4.0-linux-amd64.tar.gz --repo evanmroche/agent-sign
+sha256sum --ignore-missing -c SHA256SUMS
+```
+
+The second command proves that a workflow of this repo on GitHub built the file. `SHA256SUMS` alone finds only a
+damaged download, because it comes from the same place. Neither one checks the signature of the owner. The
+workflow checked it before the build. The updaters check it themselves.
+
+#### The relay
+
+Unpack the file, and run `install.sh` in its folder. On Linux, use the values of step 4 above:
+
+```sh
+tar -xzf agent-sign-1.4.0-linux-amd64.tar.gz
+cd agent-sign-1.4.0-linux-amd64
+sudo ./install.sh build-vm https://signer.example.com 127.0.0.1 agent
+```
+
+On a Mac, name the folder, or the script looks for the source: `./install.sh --from . <phone URL>`. The automatic
+updates of a Linux relay need git and Go on the server, also after an install from a download.
+
+#### Agent Sign Desk
+
+```sh
+mkdir -p ~/Applications
+ditto -x -k agent-sign-desk-1.4.0-macos-arm64.zip ~/Applications
+open ~/Applications/"Agent Sign Desk.app"
+```
+
+- **The app has no Developer ID, and Apple did not notarize it.** After a download with a browser, macOS blocks it.
+  To open it, use **Open Anyway** in the system settings, under **Privacy & Security**. Check the download first.
+  `gh release download` does not set the mark that makes macOS block the app.
+- **It makes keys, pairs, and approves,** like an app from source. It does not update itself, start at login, or
+  add the command `agent-sign-desk`.
+- **For these,** run `./install.sh --mac` in a clone later. It replaces the app in `~/Applications`, and keeps the
+  keys and the pairings.
 
 ### Remove an older relay
 
@@ -203,7 +261,7 @@ before that. For a profile of a free account, it does so after half of its life.
 
 | Part | How |
 |------|-----|
-| Linux relay | Build the bundle from the release commit, copy it, and run the same `install.sh` command as before. It keeps the config, the relay's key, and the pairing. |
+| Linux relay | Build the bundle from the release commit, or [download it](#install-from-a-download). Copy it, and run the same `install.sh` command as before. It keeps the config, the relay's key, and the pairing. |
 | Linux relay with automatic updates on | `sudo agent-sign-update now` |
 | Mac relay | `git pull --ff-only && ./install.sh --relay` in the clone |
 | Desk | `git pull --ff-only && ./install.sh --mac` in the clone |
@@ -221,7 +279,8 @@ Then lock the phone and make a request. The notification must come, and **Approv
 
 ### What gets installed
 
-The updaters look only at the newest commit of the branch. All of these must be true:
+The updaters build from source, and never use the files on GitHub Releases. They look only at the newest commit of
+the branch. All of these must be true:
 
 - Its subject starts with `Agent Sign release: ` and has text after it.
 - It follows the installed commit. When the branch was rewritten, the check fails.

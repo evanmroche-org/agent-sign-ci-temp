@@ -39,7 +39,7 @@ owner allows the run.
 | Fuzz tests | `.github/scripts/fuzz.sh 20s` | Go |
 | Shell scripts | `.github/scripts/shellcheck.sh` | shellcheck, the version in `ci.yml` |
 | Workflow files | `go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12` | Go |
-| Shell tests | `.github/scripts/shell-tests.sh` | bash |
+| Shell tests | `.github/scripts/shell-tests.sh` | bash, and jq for the release scripts |
 | The keys that sign updates | `.github/scripts/allowed-signers.sh` | git, ssh-keygen |
 | Login, certificate, and git signature, end to end | `e2e/run.sh test` | Docker and Go |
 | Swift tests | `cd app/AgentSignCore && swift test` | A Mac |
@@ -161,15 +161,40 @@ what the updaters check.
 
 8. On one relay, run `sudo agent-sign-update now`, then `sudo agent-sign health`. When it is good, run
    `agent-sign-desk update now` on the Mac for the other parts.
-9. Push no other commit to `main` until every part has the release. A newer commit that is not a release
-   hides it.
+9. Push no other commit to `main` until every part has the release, and until the workflow `release` is done. A
+   newer commit that is not a release hides it from the updaters. A commit that changes a workflow file stops the
+   workflow `release`.
+
+The workflow `release` starts by itself when `ci` is green for the push to `main`. It checks the signature with the
+keys of the release before, builds the files, starts each one, and publishes them with the text of `CHANGELOG.md`.
+It makes the tag `v<version>`. The updaters do not wait for it, and do not use its files.
 
 A key that this release removes from `allowed_signers` cannot sign it. See "Replace a key" in
 [docs/operations.md](docs/operations.md#replace-a-key).
 
+### Publish the files of a release again
+
+A failed run leaves at most a draft. Run its failed jobs again on GitHub. The next run replaces the draft, and never
+changes a published release.
+
+For a release from before the workflow, start it by hand. GitHub does not let a workflow tag a commit with other
+workflow files than `main` has, so push the tag yourself first:
+
+```sh
+git push origin <commit>:refs/tags/v<version>
+gh workflow run release.yml --ref main -f commit=<commit>
+```
+
+After "All old keys are gone" in [docs/operations.md](docs/operations.md#a-key-that-signs-agent-sign-releases), the
+workflow refuses the next release, because no key of the last one signed it. Then publish by hand, or change
+`.github/scripts/release-verify.sh`.
+
 ### Settings on GitHub
 
 - A ruleset for `main`: no force pushes, no deletion, and the required check `check`.
+- A ruleset for the tags `v*`: no updates and no deletion. Do not block their creation, because the workflow
+  `release` makes them.
+- Releases: turn on release immutability.
 - Do not require signed commits for all commits, because commits from other people can have no
   signature.
 - Dependabot alerts and security updates: on. Land its pull requests as above.
