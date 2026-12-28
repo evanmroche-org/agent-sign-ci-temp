@@ -144,6 +144,14 @@ final class PhonePageTests: XCTestCase {
         for word in ["Mac", "cable", "Xcode"] { XCTAssertFalse(text.contains(word), word) }
     }
 
+    /// Another machine could answer the scan. It would then stand in for the server for good.
+    func testTheScannedHostKeyIsCompared() throws {
+        let commands = ServerSetup().page(.access).steps.flatMap(\.commands)
+        let scan = try XCTUnwrap(commands.firstIndex { $0.line.hasPrefix("ssh-keyscan ") }), check = commands[scan + 1]
+        XCTAssertEqual(check.line, "ssh-keygen -lf /etc/ssh/agent-sign_known_hosts")
+        XCTAssertTrue(check.lead?.contains("Compare") == true)
+    }
+
     /// What goes to the computer: every command of the page, and each other line is a comment.
     func testTheScriptOfAPage() {
         for p in ServerSetup(relay: "vm").pages {

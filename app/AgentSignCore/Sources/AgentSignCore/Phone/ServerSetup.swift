@@ -59,6 +59,9 @@ public struct ServerSetup {
                          .init("install -m 0755 vm/agent-sign-unlock vm/agent-sign-lock /usr/local/bin/"),
                          .init("install -m 0644 vm/50-agent-sign.conf /etc/ssh/ssh_config.d/"),
                          .init("ssh-keyscan -t ed25519 10.0.0.1 > /etc/ssh/agent-sign_known_hosts"),
+                         // Another machine could have answered the scan.
+                         .init("ssh-keygen -lf /etc/ssh/agent-sign_known_hosts",
+                               "Compare what this prints with ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub on the other server. Go on only when they are the same:"),
                          .init("loginctl enable-linger agent"),
                          values: ["10.0.0.1": "the address of the other server", "agent": user]),
                 HelpStep("On the other server, limit open sessions", "The time that you pick stops only new logins. The full guide has the steps, under On the server."),
