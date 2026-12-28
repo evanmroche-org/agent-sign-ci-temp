@@ -449,8 +449,9 @@ Each developer's settings live in one file, `~/.config/agent-sign/build.env` (or
 | `AGENT_SIGN_KEY_PREFIX` | no | `<AGENT_SIGN_BUNDLE_ID>` | The first part of the Secure Enclave key tags (`<prefix>.login`, `.git`, `.ssh-ca`, `.transport`). Do not change it after you make keys on a phone. |
 | `AGENT_SIGN_URL_SCHEME` | no | `agentsign` | Another scheme for pairing links. The app takes links with this scheme and with `agentsign`. The relay writes `agentsign://` links. |
 | `AGENT_SIGN_DEVICE` | no | | Your iPhone's UDID, for an install from Xcode (`xcrun devicectl list devices`) |
-| `AGENT_SIGN_PROFILE_APP`, `AGENT_SIGN_PROFILE_SERVICE`, `AGENT_SIGN_PROFILE_CONTENT` | for TestFlight | | The name or UUID of the App Store profile of the app and of each extension |
-| `AGENT_SIGN_APPLE_ID` | for TestFlight | | The number of the app in App Store Connect (App Information, Apple ID) |
+| `AGENT_SIGN_PROFILE_APP`, `AGENT_SIGN_PROFILE_SERVICE`, `AGENT_SIGN_PROFILE_CONTENT` | no | Xcode makes them | The name or UUID of the App Store profile of the app and of each extension. Set all three or none. |
+| `AGENT_SIGN_PRIVACY_URL`, `AGENT_SIGN_SUPPORT_URL` | for `archive` | | The `https` pages behind the privacy and support links in the app's settings |
+| `AGENT_SIGN_APPLE_ID` | for `upload` | | The number of the app in App Store Connect (App Information, Apple ID) |
 
 None of these is a secret. Never put a key, an issuer ID, or a password in this file.
 Make the file, and put your own values in it:
@@ -479,6 +480,7 @@ Then run `./install.sh --phone` from the root of the source. It checks the tools
 | `app/build.sh archive-check` | The same build, unsigned, with `build.env.example` |
 | `app/build.sh check <app or ipa> [--unsigned]` | Runs `check-app.sh` with your settings |
 | `app/build.sh upload <ipa>` | Checks the package, then sends it to App Store Connect. It always stops in CI. |
+| `app/build.sh upload-xcode <dir>` | Checks the package of `archive`, then sends its archive with the account in Xcode. It needs no key, and it always stops in CI. |
 
 `app/build.sh --help` lists the exit codes. The last line on stderr after a failure is the reason.
 
@@ -491,14 +493,43 @@ Then run `./install.sh --phone` from the root of the source. It checks the tools
 - An app from Xcode stops when its provisioning profile ends, one year with a paid account. Install it
   again before that. The keys stay on the phone.
 
+### For the App Store, with the account in Xcode
+
+You make no certificate, no profile, and no key. Use a second settings file, so your daily app stays as it is.
+
+1. In Xcode, open Settings, Accounts, and sign in to your team.
+2. Copy `app/build.env.example` to `~/.config/agent-sign/store.env`.
+3. In that file, set the team, the bundle ID of the store app, and the two pages. Set no `AGENT_SIGN_PROFILE_*`.
+4. In App Store Connect, make the app record for that bundle ID. The upload needs it.
+5. Build the app: `AGENT_SIGN_BUILD_ENV=~/.config/agent-sign/store.env app/build.sh archive ~/agent-sign-store`.
+6. Send it: `AGENT_SIGN_BUILD_ENV=~/.config/agent-sign/store.env app/build.sh upload-xcode ~/agent-sign-store`.
+   Type the build number to agree.
+
+`archive` needs Xcode 26, a release version, and a clean checkout with its whole history. It can make bundle
+IDs, the App Group, certificates, and profiles in your developer account. It writes three things:
+
+- `AgentSign.ipa`: the package that passed `check-app.sh`, with its signature for the App Store.
+- `AgentSign.xcarchive`: the archive that the package comes from. It has a development signature.
+- `build.json`: the versions, and the hashes of the other two.
+
+`upload-xcode` does not send `AgentSign.ipa`. Xcode exports the kept archive again, and sends the result:
+
+- **The same:** the archive, the version, the build number, and the export options. Only the destination differs.
+  The script stops when a hash is not the one in `build.json`.
+- **Not the same:** the signature and the hash of the package. Xcode can also use a newer certificate or profile.
+- **Not checked:** the package that Xcode sends. Xcode gives no copy of it before the upload.
+
+To send the checked file itself, use `upload` with a key. After exit code 46, look in App Store Connect before
+you try again.
+
 ### For TestFlight
 
 Agent Sign Desk does these steps for you
 ([../docs/operations.md](../docs/operations.md#the-iphone-app-through-testflight)). By hand:
 
-- `archive` needs Xcode 26, an Apple Distribution identity, and three App Store profiles that work for
-  more than 7 days. It also needs a commit with a release version and a clean checkout with its whole
-  history.
+- With the three `AGENT_SIGN_PROFILE_*` settings, `archive` needs Xcode 26, an Apple Distribution identity, and
+  profiles that work for more than 7 days.
+- It also needs the two pages, a commit with a release version, and a clean checkout with its whole history.
 - The build number is `<commits>.<rebuild>`. `AGENT_SIGN_REBUILD` sets the part after the period. For a
   tree with no history, `AGENT_SIGN_BUILD` sets the whole number.
 - `upload` needs `AGENT_SIGN_ASC_KEY_ID`, `AGENT_SIGN_ASC_ISSUER`, and `API_PRIVATE_KEYS_DIR`, the absolute
