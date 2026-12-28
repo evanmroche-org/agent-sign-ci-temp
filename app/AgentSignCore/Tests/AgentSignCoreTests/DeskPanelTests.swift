@@ -470,8 +470,8 @@ final class DeskCardControllerTests: XCTestCase {
         XCTAssertEqual(closed, 0)
         XCTAssertEqual(c.freeIn, 0, "the next request need not wait for a slow relay")
         c.show(card(commit(), .approved)) { _ in }
-        XCTAssertEqual(c.freeIn, 1.2, accuracy: 0.001)
-        wait(c, 1.1)
+        XCTAssertEqual(c.freeIn, 1.4, accuracy: 0.001)
+        wait(c, 1.3)
         XCTAssertEqual(closed, 0)
         wait(c, 0.2)
         XCTAssertEqual(closed, 1)

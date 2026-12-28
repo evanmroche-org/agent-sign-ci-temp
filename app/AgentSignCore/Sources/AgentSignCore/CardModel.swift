@@ -727,7 +727,8 @@ public struct CardModel: Equatable {
     /// The link, and how a card ends.
     private func addEnd(_ f: inout Footer, _ v: Review?, _ s: CardState, _ phase: RequestPhase, _ w: DeviceWords) {
         switch phase {
-        case .approved: f.closesAfter = v?.kind == .access ? 2.5 : 1.2
+        // The mark writes itself in the first 0.7 seconds.
+        case .approved: f.closesAfter = v?.kind == .access ? 2.7 : 1.4
         case .denied:
             f.closesAfter = w.isMac ? 1.2 : 4
             if !w.isMac { f.link = CardText.unexpectedLink }

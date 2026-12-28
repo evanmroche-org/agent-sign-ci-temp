@@ -111,6 +111,8 @@ public struct AgentSignMoment: View {
     @Environment(\.lessMotion) private var lessMotion
     @State private var written = false
     private let height: CGFloat
+    /// The time to write it. The card of an approval waits for it: `CardModel`.
+    static let seconds: TimeInterval = 0.675
 
     public init(height: CGFloat = 30) { self.height = height }
 
@@ -123,7 +125,7 @@ public struct AgentSignMoment: View {
             .frame(width: size.width, height: size.height)
             .onAppear {
                 guard !lessMotion else { written = true; return }
-                withAnimation(.easeOut(duration: 0.45)) { written = true }
+                withAnimation(.easeOut(duration: Self.seconds)) { written = true }
             }
             .accessibilityHidden(true)
     }
