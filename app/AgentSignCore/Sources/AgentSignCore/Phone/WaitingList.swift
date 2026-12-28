@@ -36,6 +36,8 @@ public struct WaitingList: Equatable {
     static let endStays: TimeInterval = 5
 
     public private(set) var items: [WaitingRequest] = []
+    /// What the last checks compared with, by rk.
+    private var contexts: [String: CheckContext] = [:]
 
     public init(_ items: [WaitingRequest] = []) { self.items = Self.sorted(items) }
 
@@ -46,8 +48,10 @@ public struct WaitingList: Equatable {
     }
 
     /// Takes the whole list of one relay. Returns the requests that are not in it any more: they
-    /// ended, and the list does not say how. They leave the rows until `ended` brings them back.
-    mutating func took(_ list: [SignRequest], of relay: Relay, context: () -> CheckContext) -> [WaitingRequest] {
+    /// ended, and the list does not say how. They leave the rows until `ended` brings them back. The checks of
+    /// a long message take time, so a request that did not change keeps its review.
+    mutating func took(_ list: [SignRequest], of relay: Relay, context: () -> CheckContext,
+                       check: (SignRequest, Relay, CheckContext) -> Review = { Checks.content($0, relay: $1, context: $2) }) -> [WaitingRequest] {
         let old = items.filter { $0.relay.rk == relay.rk }
         // A relay that lists one ID twice gets one row.
         var seen: Set<String> = []
@@ -55,8 +59,15 @@ public struct WaitingList: Equatable {
         var new: [WaitingRequest] = []
         // The context reads the keychain, so not for each empty list.
         if !requests.isEmpty {
-            let context = context()
-            new = requests.map { WaitingRequest(relay: relay, request: $0, review: Checks.content($0, relay: relay, context: context)) }
+            var context = context()
+            // The checks of the content do not look at the time.
+            context.now = .distantPast
+            let known = contexts[relay.rk] == context ? Dictionary(old.map { ($0.request.id, $0) }) { a, _ in a } : [:]
+            contexts[relay.rk] = context
+            new = requests.map { r in
+                if let k = known[r.id], k.request == r, k.relay.name == relay.name { return WaitingRequest(relay: relay, request: r, review: k.review) }
+                return WaitingRequest(relay: relay, request: r, review: check(r, relay, context))
+            }
         }
         let gone = old.filter { !seen.contains($0.request.id) }
         items = Self.sorted(items.filter { $0.relay.rk != relay.rk } + new + gone.filter { $0.end != nil })
@@ -80,5 +91,8 @@ public struct WaitingList: Equatable {
         if kept.count != items.count { items = kept }
     }
 
-    mutating func forget(_ rk: String) { items.removeAll { $0.relay.rk == rk } }
+    mutating func forget(_ rk: String) {
+        items.removeAll { $0.relay.rk == rk }
+        contexts[rk] = nil
+    }
 }

@@ -259,7 +259,7 @@ public enum Refusal: Equatable, Sendable {
 }
 
 /// The phone's own public keys and pinned hosts, which the checks compare against.
-public struct CheckContext {
+public struct CheckContext: Equatable {
     /// Key name to SSH public key blob, for every signing key on the phone.
     public var keyBlobs: [String: Data]
     /// Host key fingerprint ("SHA256:...") to the owner's name for it.

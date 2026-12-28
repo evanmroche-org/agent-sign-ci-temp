@@ -434,6 +434,36 @@ final class CheckHardeningTests: XCTestCase {
         timed("command line") { _ = login { $0.caller?.cmdline = "ssh " + String(repeating: "-o x ", count: n / 5) } }
     }
 
+    /// The phone asks for the list every 4 seconds.
+    func testARequestIsCheckedAgainOnlyAfterAChange() {
+        var list = WaitingList(), checked: [String] = [], relay = core.relay, context = core.context()
+        var r = core.request(key: "login", data: core.userAuth(session: session, user: "root", hostbound: core.hostBlob),
+                             publicKey: core.loginBlob, binds: [core.bind(session: session)])
+        func look(_ what: String, checks: Int) {
+            checked = []
+            _ = list.took([r], of: relay, context: { context }) {
+                checked.append($0.id)
+                return Checks.content($0, relay: $1, context: $2)
+            }
+            XCTAssertEqual(checked.count, checks, what)
+            XCTAssertEqual(list.items.map(\.review), [Checks.content(r, relay: relay, context: context)], what)
+        }
+        look("new", checks: 1)
+        context.now += 4
+        look("the time", checks: 0)
+        r.caller = .init(user: "ops")
+        look("the request", checks: 1)
+        context.hostPins = [(try? SSHPublicKey(blob: core.hostBlob).fingerprint) ?? "": "web-01"]
+        look("a host that is trusted now", checks: 1)
+        context.keyBlobs = [:]
+        look("the key is gone", checks: 1)
+        relay.name = "other"
+        look("the name of the relay", checks: 1)
+        look("nothing", checks: 0)
+        list.forget(relay.rk)
+        look("a new pairing", checks: 1)
+    }
+
     // MARK: Random input
 
     /// SplitMix64, so a failure repeats with its seed.
