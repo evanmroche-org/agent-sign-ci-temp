@@ -24,7 +24,16 @@ final class GalleryUITests: XCTestCase {
         }
 
         subscript(id: String) -> XCUIElementSnapshot? { elements.first { $0.identifier == id } }
+
+        /// Nil: there is none. Two with one ID are a fault.
+        func one(_ id: String) throws -> XCUIElementSnapshot? {
+            let all = elements.filter { $0.identifier == id }
+            if all.count > 1 { throw Several(errorDescription: "\(all.count) elements have the ID \(id)") }
+            return all.first
+        }
     }
+
+    private struct Several: LocalizedError { let errorDescription: String? }
 
     /// A finding of the audit that is no fault. It is still printed. Add a line only after a look at the
     /// picture, for as few states and elements as possible.
@@ -259,7 +268,8 @@ final class GalleryUITests: XCTestCase {
         var problems: [String] = [], count = 0
         func look(_ screen: Screen, _ name: String) throws -> ([String], Int) {
             var found: [String] = []
-            let frame = try XCTUnwrap(screen["sample.card"], name).frame
+            let frame: CGRect
+            do { frame = try XCTUnwrap(screen.one("sample.card"), name).frame } catch let e as Several { return (["\(name): \(e.localizedDescription)"], 0) }
             let buttons = screen.elements.filter { $0.elementType == .button && actions.contains($0.identifier) }
             if frame.height > room + 0.5 { found.append("\(name): the card is \(frame.height) high, and \(room) show") }
             for b in buttons where b.frame.minY < frame.minY || b.frame.maxY > frame.minY + room {
@@ -295,8 +305,8 @@ final class GalleryUITests: XCTestCase {
             guard states.contains(state.id) else { return }
             @MainActor func gap() throws -> CGFloat? {
                 let screen = try Screen(app)
-                let last = screen.elements.filter { ["card.result", "card.unexpected"].contains($0.identifier) }.map(\.frame.maxY).max()
-                return try last.map { try XCTUnwrap(screen["sample.card"]).frame.maxY - $0 }
+                let last = try ["card.result", "card.unexpected"].compactMap { try screen.one($0)?.frame.maxY }.max()
+                return try last.map { try XCTUnwrap(screen.one("sample.card")).frame.maxY - $0 }
             }
             // The card and its text move one after the other, so the space must stay the same for a second.
             var now = try gap(), since = Date()
