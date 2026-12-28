@@ -133,12 +133,27 @@ want 0 "  signed by the thief" "--since-release lists what a deleted key signed"
 from_stdin() { bash -s -- --since-release <"$here/allowed-signers.sh"; }
 want 0 "  signed by the thief" "--since-release works from the stdin" from_stdin
 
+want 0 "" "--since-release has no warning when a key of now signed the release" lacks "no key that is in allowed_signers now"
+# The thief makes a release with the stolen key, before the owner deletes it.
+git reset -q --hard HEAD~1
+as other "Agent Sign release: 1.6.0"
+echo "owner namespaces=\"git\" $(cat "$T/key.pub")" > allowed_signers
+git add . && as key "revoke"
+want 0 "WARNING: no key that is in allowed_signers now signed this release" "--since-release warns about a release by a deleted key" since
+
 # zsh, the shell of a Mac, gives a comment behind a command to the command.
 # shellcheck disable=SC2016  # The backticks are the fence of a block, for awk.
-comments=$(cd "$here/../.." && git ls-files -z '*.md' | xargs -0 awk '
-  FNR == 1 { code = 0 }
-  /^ *```/ { code = !code && /```(sh|bash|zsh|console)?$/; next }
-  code && /(^|[[:space:]])#([[:space:]]|$)/ { print FILENAME ":" FNR }')
+comments() {
+  awk 'FNR == 1 { block = code = 0 }
+    /^ *```/ { if (block) block = code = 0; else { block = 1; code = /```(sh|bash|zsh|console)?$/ } next }
+    code && /(^|[[:space:]])#([[:space:]]|$)/ { print FILENAME ":" FNR }' "$@"
+}
+printf '%s\n' '```json' '{}' '```' '# Heading' '```sh' 'ls  # files' '```' 'a # b' > "$T/guide.md"
+want 0 "guide.md:6" "a comment behind a command is found, also after a json block" comments "$T/guide.md"
+want 0 "" "only that comment is found" [ "$(comments "$T/guide.md" | wc -l)" -eq 1 ]
+guides=()
+while IFS= read -r f; do guides+=("$here/../../$f"); done < <(git -C "$here/../.." ls-files '*.md')
+comments=$(comments "${guides[@]}")
 want 0 "" "no command in a guide has a comment: $comments" [ -z "$comments" ]
 
 # The last job of ci.yml must wait for every other job.

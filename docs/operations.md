@@ -55,7 +55,8 @@ Do the parts in this order. Steps 1 to 7 bring you to the first approved request
 3. **Mac app, optional.** Run `./install.sh --mac`. The window opens with its setup: **Make or add keys**,
    **Connect your server**, **Try it**, and **Connect your agent**. Make the keys now.
 4. **Relay.** On the server, build the relay, give it an https address, and run `install.sh`. With Tailscale on the
-   server and on your devices, `tailscale serve` prints the address:
+   server and on your devices, `tailscale serve` prints the address. For an ARM server, use
+   `GOARCH=arm64 relay/deploy/build.sh`, also when you build on that server:
 
    ```sh
    git clone https://github.com/evanmroche/agent-sign.git
@@ -67,8 +68,7 @@ Do the parts in this order. Steps 1 to 7 bring you to the first approved request
    sudo agent-sign health
    ```
 
-   The last command prints `ok`. To build for an ARM server on another machine, use
-   `GOARCH=arm64 relay/deploy/build.sh`.
+   The last command prints `ok`.
 
    Keep only one build in `relay/dist`. Else the `cd` line fails. Delete the older folder first.
 

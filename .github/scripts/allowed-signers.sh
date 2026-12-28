@@ -54,9 +54,14 @@ since_release() {
     echo "The last release:"
     show -1 --format='  %h  %an  %ad  %s' "$base"
     [ -z "$first" ] || echo "  It is the first release, so no earlier key vouches for it. Make sure that it is yours."
-    echo
     # A key that was deleted since then can be a stolen one.
     git cat-file blob HEAD:allowed_signers >"$tmp/head" 2>/dev/null || : >"$tmp/head"
+    if ! signed "$base" "$tmp/head"; then
+      echo "  WARNING: no key that is in allowed_signers now signed this release. If the key was stolen, a thief can have"
+      echo "  made it, and this list leaves out what is below it. Compare it with \"Installed commit\" in"
+      echo "  \"sudo agent-sign-update status\". When it is not the same, read: git log --stat <installed commit>..HEAD"
+    fi
+    echo
     echo "Commits since then with no signature by a key that is in allowed_signers then and now:"
     git rev-list --topo-order "$base..HEAD" >"$tmp/list"
     while read -r c; do
