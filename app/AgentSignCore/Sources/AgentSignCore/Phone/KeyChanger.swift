@@ -62,11 +62,19 @@ public final class KeyChanger {
         await alone {
             let now = try services.health()
             let wanted = (now.transport == nil ? [.transport] : []) + (now.signing.isEmpty ? PhoneKey.defaults : [])
-            for k in wanted {
-                try services.create(k, false)
-                Store.log(.madeKey, k.raw)
+            var made: [PhoneKey] = []
+            do {
+                for k in wanted {
+                    try services.create(k, false)
+                    made.append(k)
+                }
+            } catch {
+                // All or none: with one signing key, nothing would offer the others again. Nobody knows the new ones yet.
+                for k in made where services.delete(k) { Store.forgetKeyState(k.raw) }
+                throw error
             }
-            return .made(wanted)
+            for k in made { Store.log(.madeKey, k.raw) }
+            return .made(made)
         }
     }
 

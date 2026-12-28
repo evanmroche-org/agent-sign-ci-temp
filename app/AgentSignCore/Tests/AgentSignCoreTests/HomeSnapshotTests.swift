@@ -645,6 +645,7 @@ final class KeyChangerTests: XCTestCase {
         s.delete = { [unowned self] k in
             steps.append("delete \(k)")
             keys.signing.removeAll { $0.key == k }
+            if k == .transport { keys.transport = nil }
             return true
         }
         s.confirmOwner = { [unowned self] _ in
@@ -668,6 +669,24 @@ final class KeyChangerTests: XCTestCase {
         fails = ["transport"]
         out = await changer().makeMissing()
         XCTAssertEqual(out, .failed(CardText.Keys.notMade("No space.")))
+    }
+
+    /// The next try must make every key again.
+    func testAFailureLeavesNoPartOfTheFirstKeys() async {
+        keys = PhoneKeys()
+        fails = ["git"]
+        var out = await changer().makeMissing()
+        XCTAssertEqual(out, .failed(CardText.Keys.notMade("No space.")))
+        XCTAssertFalse(keys.isReady)
+        XCTAssertEqual(steps, ["make transport", "make login", "make git", "delete transport", "delete login"])
+        fails = []
+        out = await changer().makeMissing()
+        XCTAssertEqual(out, .made([.transport, .login, .git, .sshCA]))
+        // A key that was there before stays.
+        keys = PhoneKeys(signing: [], transport: .init(key: .transport))
+        fails = ["ssh-ca"]
+        _ = await changer().makeMissing()
+        XCTAssertEqual(keys, PhoneKeys(signing: [], transport: .init(key: .transport)))
     }
 
     func testADeleteNeedsTheNameAndTheOwner() async {
