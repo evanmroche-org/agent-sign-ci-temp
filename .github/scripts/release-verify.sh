@@ -140,7 +140,7 @@ awk -v version="$version" '
     if (fence == "") fence = mark
     else if (index(mark, fence) == 1 && substr($0, RLENGTH + 1) ~ /^[ \t]*$/) fence = ""
   }
-  fence == "" && /^## / { on = ($2 == version || $2 == version ","); next }
+  fence == "" && /^## / { on = ($2 "" == version "" || $2 == version ","); next }
   on && (n || NF) { n++; print }' "$T/changelog" |
   sed -E "s,\]\(([A-Za-z0-9_./-]+(#[^)]*)?)\),](https://github.com/$repo/blob/$commit/\1),g" >"$notes"
 if [ ! -s "$notes" ]; then

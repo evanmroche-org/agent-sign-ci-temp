@@ -381,6 +381,13 @@ Built from the commit $(git rev-parse HEAD). Before you use a file,
 NOTES
 as owner "Agent Sign release: 1.5.0"
 want 0 "has no text below the heading of version 1.5.0" "a version that the changelog does not have gives a warning" verify
+before=$(git rev-parse HEAD)
+printf '%s\n' '## 1.10' 'text of 1.10' '## 1.6' 'text of 1.6' '## 1.60' 'text of 1.60' >CHANGELOG.md
+git add . && as owner "Agent Sign release: 1.60"
+verify >/dev/null
+want 0 "text of 1.60" "the version 1.60 has notes" head -n 1 "$T/notes"
+want 1 "" "the version 1.6 is another one" grep -Fx "text of 1.6" "$T/notes"
+git reset -q --hard "$before"
 
 # --- Publish.
 commit=$(git rev-parse HEAD)
