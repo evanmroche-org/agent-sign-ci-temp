@@ -72,8 +72,7 @@ extension AppModel {
             closedCards.insert(s.id)
             UserDefaults.appGroup.set(cardCloses + 1, forKey: Self.closesKey)
         }
-        // This question comes by itself, so a closed sheet is a "Not now". Else it would come again.
-        if case .banners(let r, .gateway) = s { Task { await setBanners(false, rk: r.rk, asked: .gateway) } }
+        if case .banners(let r, let offer) = s { Task { await engine.closedQuestion(offer, rk: r.rk) } }
         screens.close(s.id)
     }
 
@@ -134,12 +133,6 @@ extension AppModel {
             return say(CardText.trouble(.notReached, relay: relay.name, words), .init(title: "Try again", action: .tryAgain))
         }
         screens.show(.banners(relay, offer))
-    }
-
-    /// Asks once when a paired relay starts to offer the push service. It never comes over something else.
-    func askAboutPushService() {
-        guard !showsDemo, screens.all.isEmpty, screens.notice == nil, let r = engine.relayToAsk else { return }
-        screens.show(.banners(r, .gateway))
     }
 
     // MARK: One relay

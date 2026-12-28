@@ -71,4 +71,7 @@ public enum BannerOffer: Equatable, Sendable {
     /// True when a yes gives the relay the push address, in a build whose relays need only a ticket. Then only
     /// the publisher's own relays have a use for it. Any relay can claim to be one, also with no push state.
     public func needsSwitch(hasGateway: Bool) -> Bool { hasGateway && (self == .direct || self == .olderRelay) }
+
+    /// True when `Turn on banners` works. `isOwnRelay`: the switch is on.
+    public func mayTurnOn(hasGateway: Bool, isOwnRelay: Bool) -> Bool { self != .notPossible && (isOwnRelay || !needsSwitch(hasGateway: hasGateway)) }
 }

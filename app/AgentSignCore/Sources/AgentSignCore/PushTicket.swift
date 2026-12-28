@@ -10,10 +10,7 @@ public struct PushGateway: Equatable, Sendable {
     /// The X25519 key that seals the tickets.
     var key: Data
 
-    /// Nil: this build has none, and offers none.
-    public static let current = PushGateway(info: Bundle.main.infoDictionary ?? [:])
-
-    /// Both settings or none. app/build.sh and app/check-app.sh have the same rules.
+    /// Both settings or none. Nil: this build has no push service, and offers none. app/build.sh and app/check-app.sh have the same rules.
     init?(info: [String: Any]) {
         guard let host = info["AgentSignPushGateway"] as? String, let text = info["AgentSignPushGatewayKey"] as? String,
               host.utf8.count <= 253, host.range(of: #"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*\z"#, options: .regularExpression) != nil,

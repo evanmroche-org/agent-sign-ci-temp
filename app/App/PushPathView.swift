@@ -37,7 +37,7 @@ struct PushPathPage: View {
                 } else if offer == .gateway || needsSwitch {
                     // Somebody else handles the banner or gets the address, so a no is the main button.
                     SheetButton("Not now") { answer(false) }
-                    SheetButton("Turn on banners", .neutral, isReady: !needsSwitch || isOwnRelay) { answer(true) }
+                    SheetButton("Turn on banners", .neutral, isReady: offer.mayTurnOn(hasGateway: hasGateway, isOwnRelay: isOwnRelay)) { answer(true) }
                 } else {
                     SheetButton("Turn on banners") { answer(true) }
                     SheetButton("Not now", .neutral) { answer(false) }

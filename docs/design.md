@@ -1038,14 +1038,17 @@ In the status, `push` is then
 - The question about the service says what the service sees. **Not now** is the main button. A closed question counts
   as **Not now**.
 - The app asks about the service once, also for a relay that was paired before it had the service. This question comes
-  while the app is open, no request waits, and nothing else is on the screen.
+  while the app is open, no request waits, and nothing is open over the home screen: no sheet, no notice, and no page.
 - In a build with the service, a `direct` relay and a relay with no `push` in its status get a warning first. The owner
   must turn on a switch before **Turn on banners** works. The bundle ID is public, so any relay can say `direct`. A relay
-  that has a yes from before keeps it.
+  that has a yes from before keeps it, also when it tries the push service in between. An address that version 1.0 sent
+  counts as such a yes.
 - The app never sends the push address to a relay in the mode `gateway`.
 - A new ticket goes out after 30 days, and when the push address, the push key, or the key of the service changes. It
   also goes out when the relay reports `no_address`, at most once in 10 minutes. **Send now** does not wait.
-- The app must run for that. A person who answers only on the notification card gets no new ticket.
+- The app must run for that. A person who answers only on the notification card gets no new ticket. So in the last 14
+  days of a ticket, the service extension adds `Open Agent Sign once to keep banners on.` to each banner of that relay.
+  The extension makes no ticket itself.
 - The keychain holds the `id` and the secret of the tickets for each relay. Removing the relay deletes them.
 - Turning banners off sends the empty choice, and the relay then deletes the ticket. The service does not hear of it.
 

@@ -223,6 +223,27 @@ final class GalleryUITests: XCTestCase {
         XCTAssertEqual(problems, ["shows Approve, and must not"])
     }
 
+    // MARK: The question about banners
+
+    /// A relay asks for the push address. `Turn on banners` works only after the owner turned the switch on.
+    func testTheSwitchUnlocksTheBanners() throws {
+        var seen: [String] = []
+        let app = try walk("sheet.banners.direct.switch,sheet.banners.older.switch", looks: "light") { app, state, _ in
+            seen.append(state.id)
+            let yes = app.buttons["Turn on banners"], own = app.descendants(matching: .any)["banners.switch.own"], startsOn = state.id.hasSuffix(".on")
+            XCTAssertTrue(app.buttons["Not now"].isEnabled, state.id)
+            XCTAssertEqual(yes.isEnabled, startsOn, state.id)
+            for isOn in [!startsOn, startsOn] {
+                own.tap()
+                let end = Date().addingTimeInterval(10)
+                while yes.isEnabled != isOn, Date() < end { Thread.sleep(forTimeInterval: 0.1) }
+                XCTAssertEqual(yes.isEnabled, isOn, "\(state.id) after a tap on the switch")
+            }
+        }
+        app.terminate()
+        XCTAssertEqual(Set(seen), ["sheet.banners.direct.switch", "sheet.banners.direct.switch.on", "sheet.banners.older.switch"])
+    }
+
     // MARK: The room of a notification
 
     /// iOS cuts off a card that is higher than its room, and says nothing. So every button must stand inside.

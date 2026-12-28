@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import UserNotifications
 import XCTest
 @testable import AgentSignCore
 
@@ -87,7 +88,6 @@ final class PushGatewayTests: XCTestCase {
         XCTAssertNil(Self.gateway("a.com", 1, Data(count: 31)))
         XCTAssertNil(PushGateway(info: ["AgentSignPushGateway": "a.com"]))
         XCTAssertNil(PushGateway(info: ["AgentSignPushGateway": "", "AgentSignPushGatewayKey": ""]))
-        XCTAssertNil(PushGateway.current, "the tests have no push service")
     }
 
     // MARK: What the relay gets
@@ -260,10 +260,117 @@ final class PushGatewayTests: XCTestCase {
 
     // MARK: The question
 
+    /// The app makes its engine with `ofApp`, so a build with the settings asks about the service.
+    func testTheAppUsesThePushServiceOfItsBuild() {
+        func engine(_ info: [String: Any]) -> PhoneEngine { PhoneEngine(.ofApp(info: info, app: { nil }, topic: push.topic, deviceName: "phone")) }
+        let e = engine(["AgentSignPushGateway": gateway.host, "AgentSignPushGatewayKey": "7:\(gateway.key.base64EncodedString())"])
+        XCTAssertEqual(e.services.gateway, gateway)
+        XCTAssertTrue(e.hasGateway)
+        XCTAssertFalse(engine([:]).hasGateway)
+    }
+
     private func engine(_ g: PushGateway?? = .none) -> PhoneEngine {
         let signer = push.signer, now = clock, core = CoreTests()
-        return PhoneEngine(.init(client: { RelayClient(relay: $0, signer: signer) }, keyLines: { [:] }, checkContext: { core.context() }, app: { nil }, topic: push.topic,
-                                 gateway: g ?? gateway, deviceName: "phone", now: { now }))
+        var s = PhoneEngine.Services(client: { RelayClient(relay: $0, signer: signer) }, keyLines: { [:] }, checkContext: { core.context() }, app: { nil }, topic: push.topic,
+                                 gateway: g ?? gateway, deviceName: "phone", now: { now })
+        s.pause = { try? await Task.sleep(for: .milliseconds(1)) }
+        return PhoneEngine(s)
+    }
+
+    /// Waits up to 10 seconds.
+    private func until(_ what: String, _ isTrue: () -> Bool) async {
+        let end = Date() + 10
+        while !isTrue() {
+            if Date() > end { return XCTFail(what) }
+            try? await Task.sleep(for: .milliseconds(1))
+        }
+    }
+
+    /// The app comes to the front. The question opens by itself, once, and only when nothing else is on the screen.
+    func testTheQuestionComesOnceAfterTheStart() async throws {
+        let r = try push.pushRelay(status()), rk = r.fake.relay.rk, e = engine()
+        var isFree = false, looks = 0, asked: [String] = []
+        let front = Task {
+            await e.stayInFront(look: { looks += 1 }, isFree: { isFree }, ask: { asked.append($0.rk); XCTAssertEqual($1, .gateway); isFree = false })
+        }
+        defer { front.cancel() }
+        await until("the relay did not answer") { e.offer(rk) == .gateway }
+        var last = looks
+        await until("no look") { looks > last + 3 }
+        XCTAssertEqual(asked, [], "something else is on the screen")
+        isFree = true
+        await until("no question") { !asked.isEmpty }
+        XCTAssertEqual(asked, [rk])
+        // The owner swipes the sheet away.
+        await e.closedQuestion(.gateway, rk: rk)
+        isFree = true
+        last = looks
+        await until("no look") { looks > last + 3 }
+        XCTAssertEqual(asked, [rk], "a closed question does not come again")
+    }
+
+    /// Only the question that comes by itself takes a closed sheet as `Not now`.
+    func testAClosedQuestion() async throws {
+        Store.apnsToken = address
+        let r = try push.pushRelay(status()), rk = r.fake.relay.rk, e = engine()
+        await e.syncPush()
+        for o in [BannerOffer.direct, .olderRelay, .notPossible] { await e.closedQuestion(o, rk: rk) }
+        XCTAssertNil(Store.banners(rk))
+        XCTAssertNil(Store.banners(rk, by: .gateway))
+        XCTAssertEqual(e.relayToAsk?.rk, rk)
+        await e.closedQuestion(.gateway, rk: rk)
+        XCTAssertEqual(Store.banners(rk, by: .gateway), false)
+        XCTAssertEqual(e.banners(rk), .off)
+        XCTAssertNil(e.relayToAsk)
+        XCTAssertNil(r.sent.last?["ticket"])
+    }
+
+    /// Version 1.0 kept the push address that it sent, and no answer to a question.
+    private func storeAddressOf10(_ rk: String) {
+        Store.testDefaults?.set(Data(#"{"token":"\#(address)","env":"production","at":0}"#.utf8), forKey: "pushSent.\(rk)")
+    }
+
+    /// The relay had the address before the question. It tries the push service, and then goes back.
+    func testAStoredAddressStaysAYes() async throws {
+        Store.apnsToken = address
+        let r = try push.pushRelay(status()), rk = r.fake.relay.rk
+        storeAddressOf10(rk)
+        try await sync(r)
+        XCTAssertEqual(r.sent.last?["apns_token"] as? String, "")
+        XCTAssertNil(r.sent.last?["ticket"], "this yes is not one to the push service")
+        XCTAssertEqual(Store.banners(rk), true)
+        r.push = push.direct("no_address")
+        try await sync(r, after: 3600)
+        XCTAssertEqual(r.sent.last?["apns_token"] as? String, address)
+        // A no from after that counts, and a new pairing asks again.
+        await engine().setBanners(false, rk: rk)
+        XCTAssertEqual(Store.banners(rk), false)
+        RelayClient.forgetPush(rk)
+        XCTAssertNil(Store.banners(rk))
+    }
+
+    // MARK: The end of a ticket
+
+    /// The owner who answers only on the notification card must open the app once.
+    func testTheBannerSaysWhenTheTicketEndsSoon() async throws {
+        let r = try push.pushRelay(status()), relay = r.fake.relay, day: TimeInterval = 86400
+        Store.apnsToken = address
+        func body(after: TimeInterval, _ b: CardText.Banner = .timeout(relay: "vm")) -> String {
+            let c = UNMutableNotificationContent()
+            Banners.write(b, from: relay, now: clock + after, into: c)
+            return c.body
+        }
+        let plain = "Press and hold to get the details."
+        XCTAssertEqual(body(after: 80 * day), plain, "no ticket")
+        Store.setBanners(true, relay.rk, by: .gateway)
+        try await sync(r)
+        XCTAssertFalse(PushWire.ticketEndsSoon(relay.rk, now: clock + 76 * day))
+        XCTAssertTrue(PushWire.ticketEndsSoon(relay.rk, now: clock + 76 * day + 1))
+        XCTAssertEqual(body(after: 76 * day), plain)
+        XCTAssertEqual(body(after: 77 * day), plain + " Open Agent Sign once to keep banners on.")
+        // The app is open once.
+        try await sync(r, after: 77 * day)
+        XCTAssertEqual(body(after: 77 * day), plain)
     }
 
     private func home(_ e: PhoneEngine) -> RelayState? {
@@ -353,9 +460,14 @@ final class PushGatewayTests: XCTestCase {
     func testADirectRelayStaysOn() async throws {
         Store.apnsToken = address
         let r = try push.pushRelay(push.direct()), rk = r.fake.relay.rk, e = engine()
-        Store.setBanners(true, rk)
+        storeAddressOf10(rk)
+        XCTAssertEqual(Store.banners(rk), true)
+        // The relay lost the address, so the app sends it again.
+        r.push = push.direct("no_address")
         await e.syncPush()
         XCTAssertEqual(r.sent.last?["apns_token"] as? String, address)
+        r.push = push.direct()
+        await e.syncPush()
         XCTAssertEqual(e.banners(rk), .on)
         XCTAssertNil(e.relayToAsk)
         XCTAssertEqual(home(e)?.bannersByService, false)
@@ -367,6 +479,14 @@ final class PushGatewayTests: XCTestCase {
             XCTAssertFalse(o.needsSwitch(hasGateway: false), "version 1.0 has none")
         }
         for o in [BannerOffer.gateway, .notPossible] { XCTAssertFalse(o.needsSwitch(hasGateway: true)) }
+        // `Turn on banners` is locked until the switch is on.
+        for o in [BannerOffer.direct, .olderRelay] {
+            XCTAssertFalse(o.mayTurnOn(hasGateway: true, isOwnRelay: false))
+            XCTAssertTrue(o.mayTurnOn(hasGateway: true, isOwnRelay: true))
+            XCTAssertTrue(o.mayTurnOn(hasGateway: false, isOwnRelay: false))
+        }
+        XCTAssertTrue(BannerOffer.gateway.mayTurnOn(hasGateway: true, isOwnRelay: false))
+        XCTAssertFalse(BannerOffer.notPossible.mayTurnOn(hasGateway: true, isOwnRelay: true))
     }
 
     func testTheWordsAboutTheService() throws {
@@ -376,6 +496,10 @@ final class PushGatewayTests: XCTestCase {
         let off = try XCTUnwrap(RelayPageModel.bannersOffQuestion("vm", byService: true).sentence)
         XCTAssertTrue(off.contains("vm forgets its permission") && off.contains("91 days"), off)
         XCTAssertFalse(off.contains("push service"))
+        // The notification key stays, so a banner can have every word.
+        XCTAssertFalse(off.contains("A request is waiting"))
+        let warning = try XCTUnwrap(PhoneText.directWarning(relay: "vm").sentence)
+        XCTAssertTrue(warning.contains("Another relay could use it to send false banners."), warning)
         XCTAssertEqual(RelayPageModel.bannersOffQuestion("vm").sentence, "Requests still show while this app is open.")
         func page(_ b: BannerState) -> RelayPageModel {
             let h = HomeSnapshotTests.ready { $0.relays = [HomeSnapshotTests.relay("vm") { ($0.banners, $0.bannersByService) = (b, true) }] }
