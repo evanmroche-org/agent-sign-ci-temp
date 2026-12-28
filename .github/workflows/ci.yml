@@ -198,8 +198,7 @@ jobs:
         run: contrib/tests/containers.sh
 
   # GitHub runs 5 macOS jobs at a time, and all other runs of the account count too. So the work is in jobs of about
-  # the same length, the app for the UI tests has one build, and the long parts of "ui" come first: three of
-  # them can start as soon as the app is there.
+  # the same length, the app for the UI tests has one build, and the long parts of "ui" come first.
   macos:
     runs-on: macos-26
     timeout-minutes: 45
@@ -319,9 +318,10 @@ jobs:
           - "card.,selftest.,icons.,pair."
           - "sheet.,demo.,banner.,phase."
           - "detail.,motion.,refused.,fit.,stress."
-          # "rest": also the tests that choose their screens themselves: the room of the cards, and the notifications.
-          - "rest,install."
-          - "home.,setup."
+          # These two also have the tests that choose their screens themselves: the room of the cards, and the
+          # notifications.
+          - "room,install."
+          - "notifications,home.,setup."
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     steps:
@@ -348,10 +348,15 @@ jobs:
           AGENT_SIGN_UI_RESULT: ${{ runner.temp }}/ui.xcresult
           SCREENS: ${{ matrix.screens }}
         run: |
-          export GALLERY_ONLY=${SCREENS#rest,}
-          tests=()
-          [ "$GALLERY_ONLY" != "$SCREENS" ] || tests=(-only-testing:AgentSignUITests/GalleryUITests/testEverySample)
-          app/build.sh ui-test "$RUNNER_TEMP/products" ${tests[@]+"${tests[@]}"} | tail -n 200
+          every=-only-testing:AgentSignUITests/GalleryUITests/testEverySample
+          case "$SCREENS" in
+            room,*) tests=(-skip-testing:AgentSignUITests/NotificationUITests) ;; # so a new test class runs here
+            notifications,*) tests=("$every" -only-testing:AgentSignUITests/NotificationUITests) ;;
+            *) tests=("$every") ;;
+          esac
+          SCREENS=${SCREENS#room,}
+          export GALLERY_ONLY=${SCREENS#notifications,}
+          app/build.sh ui-test "$RUNNER_TEMP/products" "${tests[@]}" | tail -n 200
       - name: Keep the pictures of a failed run
         if: ${{ failure() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

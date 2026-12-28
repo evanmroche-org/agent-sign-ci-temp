@@ -261,9 +261,19 @@ final class GalleryUITests: XCTestCase {
         var gaps: [String: CGFloat] = [:]
         let app = try walk(states.joined(separator: ","), looks: "light", size: "large", room: Self.room) { app, state, _ in
             guard states.contains(state.id) else { return }
-            Self.waitUntilStill(app.descendants(matching: .any)["sample.card"])
-            let last = ["card.result", "card.unexpected"].map { app.descendants(matching: .any)[$0] }.filter(\.exists).map(\.frame.maxY).max()
-            gaps[state.id] = app.descendants(matching: .any)["sample.card"].frame.maxY - (try XCTUnwrap(last, state.id))
+            func gap() -> CGFloat? {
+                let last = ["card.result", "card.unexpected"].map { app.descendants(matching: .any)[$0] }.filter(\.exists).map(\.frame.maxY).max()
+                return last.map { app.descendants(matching: .any)["sample.card"].frame.maxY - $0 }
+            }
+            // The card and its text move one after the other, so the space must stay the same for a second.
+            var now = gap(), since = Date()
+            let end = Date().addingTimeInterval(20)
+            while Date().timeIntervalSince(since) < 1, Date() < end {
+                Thread.sleep(forTimeInterval: 0.1)
+                let next = gap()
+                if next != now { (now, since) = (next, Date()) }
+            }
+            gaps[state.id] = try XCTUnwrap(now, state.id)
         }
         app.terminate()
         print("the space under the result: \(gaps.sorted { $0.key < $1.key })")
@@ -276,11 +286,11 @@ final class GalleryUITests: XCTestCase {
     /// The card finds its height in steps. A slow Mac can show one of them, so this waits until two looks are equal.
     private static func waitUntilStill(_ card: XCUIElement) {
         var last = CGRect.null
-        for _ in 0..<50 {
+        for _ in 0..<20 {
             let now = card.frame
             if now == last { return }
             last = now
-            Thread.sleep(forTimeInterval: 0.1)
+            Thread.sleep(forTimeInterval: 0.25)
         }
     }
 
