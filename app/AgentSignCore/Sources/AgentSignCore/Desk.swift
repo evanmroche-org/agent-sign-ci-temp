@@ -1524,6 +1524,8 @@ public final class DeskSigner: @unchecked Sendable {
         /// The request as the relay listed it, once it could not be fetched. Nothing else is known
         /// of it when it ends.
         var listed: SignRequest?
+        /// A signature left this Mac. Nothing that the relay says later clears it.
+        var signed: SentSignature?
     }
 
     private struct State {
@@ -1912,8 +1914,21 @@ public final class DeskSigner: @unchecked Sendable {
 
     private func entry(_ r: SignRequest, _ v: Review, seen: Seen, relay: Relay, _ result: HistoryEntry.Result, granted: Int? = nil,
                        reason: String? = nil, signedID: String? = nil) -> HistoryEntry {
-        HistoryEntry(date: Date(), v, request: r, relay: relay, result: result, asked: seen.first, granted: granted,
+        let signed = signed(relay.rk + r.id)
+        return HistoryEntry(date: Date(), v, request: r, relay: relay, result: signed == nil ? result : result.afterSignature, asked: seen.first,
+                     granted: granted ?? signed?.granted,
                      reason: reason.map { ShownText.oneLine($0) }, signedID: signedID, words: .mac)
+    }
+
+    private func signed(_ id: String) -> SentSignature? { locked { $0.seen[id]?.signed } }
+
+    /// Before the signature leaves this Mac: the relay can use it, whatever it answers.
+    private func signatureLeaves(_ job: Job, seconds: Int?, accessUntil: Date?) {
+        let sent = SentSignature(at: Date(), granted: seconds, after: signed(job.id))
+        locked { $0.seen[job.id]?.signed = sent }
+        guard let accessUntil else { return }
+        let a = OpenAccess(id: job.r.id, relay: job.relay.name, rk: job.relay.rk, key: job.r.key, until: accessUntil)
+        try? store.updateData { $0.access = OpenAccess.adding(a, to: $0.access, now: Date()) }
     }
 
     private func save(_ e: HistoryEntry) {
@@ -1934,8 +1949,11 @@ public final class DeskSigner: @unchecked Sendable {
         locked { s in
             let k = relay.rk + r.id
             switch end {
-            case .done(let e, _):
+            case .done(var e, _):
                 s.seen[k]?.phase = .done
+                if s.seen[k]?.signed != nil, e.outcome != .approved, e.outcome != .approvedElsewhere {
+                    e = DeskEvent("\(e.line). A signature had left this Mac, so it may have been used", e.outcome)
+                }
                 s.events.append(e)
             case .retry(let line):
                 s.seen[k]?.phase = .waiting
@@ -2067,16 +2085,13 @@ public final class DeskSigner: @unchecked Sendable {
                 let until = seconds == nil ? nil : SSHCertificate.end(of: sig)
                 let id = GitObjectID.of(fresh, signature: sig)
                 func show(_ p: RequestPhase) { self.show(job, review, p, picked: seconds, until: until, signedID: id) }
+                signatureLeaves(job, seconds: seconds, accessUntil: until)
                 show(.sending(.approve))
                 switch await deliver(job, approve: true, signature: sig, unsent: { poke in
                     self.show(job, review, .notConfirmed(timeOver: false), picked: seconds) { if $0 == .checkAgain { poke.poke() } }
                 }) {
                 case .done(let now) where now.state == "approved":
                     if let fp = review.newlyNamedHost { try? store.updateHosts { $0.noteNamed(fp) } }
-                    if let until {
-                        let a = OpenAccess(id: fresh.id, relay: relay.name, rk: relay.rk, key: fresh.key, until: until)
-                        try? store.updateData { $0.access = OpenAccess.adding(a, to: $0.access, now: Date()) }
-                    }
                     show(.approved)
                     return .done(DeskEvent("\(tag): \(now.state)\(more)", .approved), note(.approved, granted: seconds, signedID: id))
                 case .done(let now):
@@ -2090,7 +2105,7 @@ public final class DeskSigner: @unchecked Sendable {
                     // The relay did not take it, so the request is still open. The card says why.
                     log("\(tag): not taken (\(why))")
                     guard seen.deadline.timeIntervalSinceNow > Self.minCardTime else {
-                        show(.signFailed(t))
+                        show(.notConfirmed(timeOver: true))
                         return .done(DeskEvent("\(tag): failed (\(why))", .failed), note(.failed, reason: why))
                     }
                     trouble = t
@@ -2168,11 +2183,12 @@ public final class DeskSigner: @unchecked Sendable {
 
     /// `entry`: for a denial that the relay took.
     private func deny(_ job: Job, _ review: Review, line: String, _ outcome: DeskEvent.Outcome, _ entry: HistoryEntry) async -> End {
+        let signed = signed(job.id) != nil
         /// A check of this Mac stands, however the relay ended the request. A Deny does not.
         func instead(_ result: @autoclosure () -> HistoryEntry.Result) -> HistoryEntry {
             var e = entry
-            if case .request(var r) = e.content, r.result == .denied {
-                r.result = result()
+            if case .request(var r) = e.content, r.result == .denied || signed {
+                r.result = signed ? result().afterSignature : result()
                 e.content = .request(r)
             }
             return e
@@ -2287,7 +2303,7 @@ public final class DeskSigner: @unchecked Sendable {
 
     private func show(_ job: Job, _ review: Review, _ phase: RequestPhase, picked: Int? = nil, until: Date? = nil, signedID: String? = nil,
                       press: @escaping (CardModel.Button.Action) -> Void = { _ in }) {
-        var c = card(job, review, phase)
+        var c = card(job, review, signed(job.id) == nil ? phase : phase.afterSignature)
         c.picked = picked
         c.accessUntil = until
         c.signedID = signedID

@@ -330,7 +330,7 @@ final class StoredDataTests: XCTestCase {
         XCTAssertEqual(Store.openAccess(now: now).map(\.id), ["short", "long"])
         XCTAssertEqual(Store.openAccess(now: now + 60).map(\.id), ["long"])
         try Store.addAccess(access("long", 100), now: now + 61)
-        XCTAssertEqual(try JSONDecoder().decode([OpenAccess].self, from: XCTUnwrap(defaults.data(forKey: "openAccess"))), [access("long", 100)])
+        XCTAssertEqual(try JSONDecoder().decode([OpenAccess].self, from: XCTUnwrap(defaults.data(forKey: "openAccess"))), [access("long", 900)], "the first certificate still works")
     }
 
     /// iOS gives the notification card another value than the app for the same faces.

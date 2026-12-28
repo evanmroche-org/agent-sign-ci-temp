@@ -619,7 +619,7 @@ public enum CardText {
         case .agentFailed: return Words(.danger, "The ssh-agent did not answer", "Log out and in again, or run yk-load. Then try again.")
         case .noLibrary(let path): return Words(.danger, "The YubiKey library is missing", "Install yubico-piv-tool, so that this file is there: \(path)")
         case .notAccepted:
-            return Words(.danger, "\(relay) did not accept the signature",
+            return Words(.danger, "\(relay) says it did not accept the signature",
                          w.isMac ? "Compare the versions on the page Updates. Then try again." : "Compare the versions in Settings, Versions. Then try again.")
         case .relayRenamed(let x): return Words(.danger, "\(relay) has a new name", "It now calls itself \(x). Remove it and pair it again.")
         case .clockAhead: return Words(.notice, "The clocks differ", "This device is ahead of \(relay). Set both clocks to automatic. Then try again.")
@@ -724,7 +724,7 @@ public enum CardText {
         case .notConfirmed(timeOver: false):
             return Words(.notice, "Signed, but not confirmed", "\(relay) did not reply. It may have the signature.")
         case .notConfirmed(timeOver: true):
-            return Words(.notice, "Signed, but not confirmed", "The time is over. The signature may have been used.")
+            return Words(.notice, "Signed, but not confirmed", "The request is over. The signature may have been used.")
         case .pin(let s): return pin(s)
         case .noYubiKey(let key): return Words(.plain, "Plug in the YubiKey", "This request needs the key \(key).")
         case .notPaired: return Words(.gray, "Agent Sign cannot check this request", "Nothing can be signed here.")

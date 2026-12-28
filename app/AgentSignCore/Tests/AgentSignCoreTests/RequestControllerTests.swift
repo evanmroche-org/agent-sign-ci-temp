@@ -65,6 +65,10 @@ final class RequestControllerTests: XCTestCase {
         func deniedMinutesAgo(_ review: Review, now: Date) -> Int? { nil }
         func denied(_ review: Review, at now: Date) { denials.append(review) }
         func log(_ entry: HistoryEntry) { entries.append(entry) }
+        /// What a card before this one sent, and the ends of the certificates.
+        var left: SentSignature?, ends: [Date?] = []
+        func signatureLeft(_ r: SignRequest, _ sent: SentSignature, relay: Relay, accessUntil: Date?) { left = sent; ends.append(accessUntil) }
+        func signatureSent(rk: String, id: String) -> SentSignature? { left }
         var approvals: [(id: String, until: Date?)] = []
         func approved(_ r: SignRequest, _ review: Review, relay: Relay, accessUntil: Date?) { approvals.append((r.id, accessUntil)) }
 
@@ -267,12 +271,12 @@ final class RequestControllerTests: XCTestCase {
                 words: "Approved", log: [.approved], haptic: [.success]),
             Row(name: "approve, 409 approved elsewhere", step: .approve, answer: conflict(w.ended("failed", "approved on mac-desk")),
                 phase: .elsewhere(.approve, on: "mac-desk"), words: "Approved on mac-desk", log: [.approvedOn("mac-desk")], haptic: []),
-            Row(name: "approve, 409 denied elsewhere", step: .approve, answer: conflict(w.ended("failed", "denied on mac-desk")),
-                phase: .elsewhere(.deny, on: "mac-desk"), words: "Denied on mac-desk", log: [.deniedOn("mac-desk")], haptic: []),
+            Row(name: "approve, 409 denied elsewhere", step: .approve, answer: conflict(w.ended("failed", "denied on mac-desk")), phase: .notConfirmed(timeOver: true),
+                words: "Signed, but not confirmed | The request is over. The signature may have been used.", log: [.notConfirmed], haptic: []),
             Row(name: "approve, 409 expired", step: .approve, answer: conflict(w.ended("expired")), phase: .notConfirmed(timeOver: true),
-                words: "Signed, but not confirmed | The time is over. The signature may have been used.", log: [.notConfirmed], haptic: []),
-            Row(name: "approve, 409 key removed", step: .approve, answer: conflict(w.ended("failed", "key removed")), phase: .ended(.keyRemoved),
-                words: "Ended. The key was removed.", log: [.ended], haptic: []),
+                words: "Signed, but not confirmed | The request is over. The signature may have been used.", log: [.notConfirmed], haptic: []),
+            Row(name: "approve, 409 key removed", step: .approve, answer: conflict(w.ended("failed", "key removed")), phase: .notConfirmed(timeOver: true),
+                words: "Signed, but not confirmed | The request is over. The signature may have been used.", log: [.notConfirmed], haptic: []),
             Row(name: "approve, 409 unreadable", step: .approve, answer: conflict(nil), phase: .notConfirmed(timeOver: false),
                 words: notConfirmed, log: [], haptic: [.error]),
             Row(name: "approve, still pending", step: .approve, answer: .success(w.login()), phase: .notConfirmed(timeOver: false),
@@ -286,12 +290,12 @@ final class RequestControllerTests: XCTestCase {
             Row(name: "approve, other content", step: .approve, answer: .success(w.login { $0.state = "approved"; $0.remote = "x" }),
                 phase: .notConfirmed(timeOver: false), words: notConfirmed, log: [], haptic: [.error]),
             Row(name: "approve, bad signature", step: .approve, answer: refused("bad signature"), phase: .signFailed(.notAccepted),
-                words: "build-vm did not accept the signature | Compare the versions in Settings, Versions. Then try again.", log: [], haptic: [.error]),
+                words: "build-vm says it did not accept the signature | Compare the versions in Settings, Versions. Then try again.", log: [], haptic: [.error]),
             Row(name: "approve, not paired any more", step: .approve, answer: refused("unauthorized", 401),
                 phase: .signFailed(.other("build-vm no longer knows this device. Pair it again.")),
                 words: "Signing failed | build-vm no longer knows this device. Pair it again.", log: [], haptic: [.error]),
-            Row(name: "approve, 404", step: .approve, answer: refused("not found", 404), phase: .ended(.gone),
-                words: "This request is gone.", log: [.ended], haptic: []),
+            Row(name: "approve, 404", step: .approve, answer: refused("not found", 404), phase: .notConfirmed(timeOver: true),
+                words: "Signed, but not confirmed | The request is over. The signature may have been used.", log: [.notConfirmed], haptic: []),
             Row(name: "denied", step: .deny, answer: .success(w.ended("denied")), phase: .denied,
                 words: "Denied. Nothing was signed.", log: [.denied], haptic: [.light]),
             Row(name: "deny, 409 denied", step: .deny, answer: conflict(w.ended("denied")), phase: .denied,
@@ -771,7 +775,7 @@ final class RequestControllerTests: XCTestCase {
         XCTAssertEqual(world.answers.count, 1)
         await world.pass(38)
         XCTAssertEqual(c.phase, .notConfirmed(timeOver: true))
-        XCTAssertEqual(words(c), "Signed, but not confirmed | The time is over. The signature may have been used.")
+        XCTAssertEqual(words(c), "Signed, but not confirmed | The request is over. The signature may have been used.")
         XCTAssertEqual(world.results, [.notConfirmed])
         XCTAssertFalse(world.haptics.contains(.success))
     }
@@ -823,6 +827,114 @@ final class RequestControllerTests: XCTestCase {
         await world.pass(0.4)
         XCTAssertEqual(c.phase, .notConfirmed(timeOver: true))
         XCTAssertEqual(world.results, [.notConfirmed])
+    }
+
+    /// The relay has the signature and says "not accepted". What it says after that is no proof.
+    private func refusedOnce(_ w: World) async -> RequestController {
+        w.answerReply = .failure(RelayError("bad signature", status: 400))
+        let c = await w.ready()
+        c.approve()
+        await w.attempts[0].finish(.success(signature), w)
+        XCTAssertEqual(c.phase, .signFailed(.notAccepted))
+        XCTAssertEqual(w.results, [])
+        return c
+    }
+
+    func testNothingClearsASignatureThatLeft() async {
+        let ways: [(String, (RequestController, World) async -> Void)] = [
+            ("deny", { c, w in w.answerReply = .success(w.ended("denied")); c.deny(); await w.run() }),
+            ("deny, gone", { c, w in w.answerReply = .failure(RelayError("not found", status: 404)); c.deny(); await w.run() }),
+            ("denied elsewhere", { _, w in w.reply = .success(w.ended("failed", "denied on mac-desk")); await w.pass(4) }),
+            ("expired", { _, w in w.reply = .success(w.ended("expired")); await w.pass(4) }),
+            ("ended", { _, w in w.reply = .success(w.ended("failed", "client went away")); await w.pass(4) }),
+            ("gone", { _, w in w.reply = .failure(RelayError("not found", status: 404)); await w.pass(4) }),
+            ("silent", { _, w in w.reply = nil; await w.pass(47 + 36) }),
+        ]
+        for (name, way) in ways {
+            let w = World()
+            defer { w.stopped = true }
+            let c = await refusedOnce(w)
+            await way(c, w)
+            XCTAssertEqual(c.phase, .notConfirmed(timeOver: true), name)
+            XCTAssertEqual(words(c), "Signed, but not confirmed | The request is over. The signature may have been used.", name)
+            XCTAssertEqual(c.card.footer.link, CardText.unexpectedLink, name)
+            XCTAssertEqual(w.results, [.notConfirmed], name)
+            XCTAssertEqual(w.denials.count, name == "deny" ? 1 : 0, name)
+            c.disappeared()
+            XCTAssertEqual(w.results, [.notConfirmed], name)
+        }
+    }
+
+    func testAChangedRequestAfterASignatureIsNotConfirmed() async {
+        let c = await refusedOnce(world)
+        world.reply = .success(world.login { $0.remote = "x" })
+        await world.pass(4)
+        XCTAssertEqual(c.phase, .changed)
+        world.answerReply = .success(world.login { $0.remote = "x"; $0.state = "denied" })
+        c.deny()
+        await world.run()
+        XCTAssertEqual(world.results, [.notConfirmed])
+    }
+
+    func testARefusedSignatureAndThenAGoodOne() async {
+        let c = await refusedOnce(world)
+        world.answerReply = .success(world.ended("approved"))
+        c.perform(.tryAgain)
+        await world.attempts[1].finish(.success(signature), world)
+        XCTAssertEqual(c.phase, .approved)
+        XCTAssertEqual(words(c), "Approved")
+        XCTAssertEqual(world.results, [.approved])
+    }
+
+    /// The relay called the first signature bad, and it still counts as approved.
+    func testApprovedAfterARefusedSignature() async {
+        let c = await refusedOnce(world)
+        world.reply = .success(world.ended("approved"))
+        await world.pass(4)
+        XCTAssertEqual(c.phase, .approved)
+        XCTAssertEqual(world.results, [.approved])
+        let w = World()
+        defer { w.stopped = true }
+        let d = await refusedOnce(w)
+        w.answerReply = .success(w.ended("approved"))
+        d.deny()
+        await w.run()
+        XCTAssertEqual(d.phase, .tooLate(by: nil))
+        XCTAssertEqual(w.results, [.approved], "never: not signed here")
+    }
+
+    /// Also another card for the same request, in the app or in the notification.
+    func testANewCardKnowsTheSignature() async {
+        let first = await refusedOnce(world)
+        first.disappeared()
+        XCTAssertEqual(world.results, [.notConfirmed], "the line is there when the card goes")
+        world.left?.isLogged = true
+        world.answerReply = .success(world.ended("denied"))
+        let c = await world.ready()
+        c.deny()
+        await world.run()
+        XCTAssertEqual(c.phase, .notConfirmed(timeOver: true))
+        XCTAssertEqual(world.results, [.notConfirmed])
+    }
+
+    /// A certificate that left counts until its end, and the help has the steps against it.
+    func testACertificateThatLeftIsPossiblyOpen() async throws {
+        let cert = try SSHCertificate.build(.init(subject: world.core.hostBlob, caKey: world.core.loginBlob, serial: 1, keyID: "k", principal: "p",
+                                                  validAfter: 5, validBefore: 1_900)) { _ in Data("s".utf8) }
+        world.answerReply = .failure(RelayError("bad signature", status: 400))
+        let c = await world.ready(world.access())
+        c.approve()
+        await world.attempts[0].finish(.success(cert), world)
+        XCTAssertEqual(world.ends, [Date(timeIntervalSince1970: 1_900)])
+        var denied = world.access()
+        denied.state = "denied"
+        world.answerReply = .success(denied)
+        c.deny()
+        await world.run()
+        let r = try XCTUnwrap(world.entries.first?.request)
+        XCTAssertEqual(r.result, .notConfirmed)
+        XCTAssertEqual(r.granted, 15 * 60)
+        XCTAssertEqual(UnexpectedHelp(r, relay: r.relay, rk: r.rk).steps.first?.title, "On each server, remove the key")
     }
 
     func testACardThatClosesKeepsTheOpenSignatureInTheHistory() async {
@@ -930,6 +1042,7 @@ final class RequestControllerTests: XCTestCase {
         XCTAssertEqual(world.approvals.map(\.id), [CoreTests.requestID])
         XCTAssertNil(world.approvals[0].until, "a login gives no access")
         for r in [world.ended("failed", "approved on mac"), world.ended("approved"), world.ended("denied"), world.ended("expired")] {
+            world.left = nil
             c = await world.ready()
             world.reply = .success(r)
             await world.pass(4)
@@ -954,5 +1067,19 @@ final class RequestControllerTests: XCTestCase {
         XCTAssertEqual(Store.openAccess(), [])
         SharedStore().approved(r, v, relay: relay, accessUntil: end)
         XCTAssertEqual(Store.openAccess(), [OpenAccess(id: r.id, relay: "build-vm", rk: relay.rk, key: "login", until: end)])
+    }
+
+    /// The real store keeps a signature that left, for the next card, and the later end of two certificates.
+    func testTheStoreAfterASignature() throws {
+        Store.testDefaults = try XCTUnwrap(MemoryDefaults(suiteName: nil))
+        defer { Store.testDefaults = nil }
+        let r = world.access(), relay = world.core.relay, now = Date(), s = SharedStore()
+        XCTAssertNil(s.signatureSent(rk: relay.rk, id: r.id))
+        let first = SentSignature(at: now, granted: 3600)
+        s.signatureLeft(r, first, relay: relay, accessUntil: now + 3600)
+        s.signatureLeft(r, SentSignature(at: now, granted: 900, after: first), relay: relay, accessUntil: now + 900)
+        XCTAssertEqual(s.signatureSent(rk: relay.rk, id: r.id)?.granted, 3600)
+        XCTAssertNil(s.signatureSent(rk: "other", id: r.id))
+        XCTAssertEqual(Store.openAccess().map(\.until), [now + 3600])
     }
 }

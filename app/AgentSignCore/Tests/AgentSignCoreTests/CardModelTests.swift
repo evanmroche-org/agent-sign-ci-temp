@@ -688,7 +688,7 @@ final class CardModelTests: XCTestCase {
         XCTAssertEqual(words(.elsewhere(.deny, on: "Ada’s Mac mini")), ["Denied on Ada’s Mac mini", nil])
         XCTAssertEqual(words(.elsewhere(.deny, on: "this Mac and it is safe")), ["Denied on another device", nil])
         XCTAssertEqual(words(.timeUp(gaveUp: false)), ["The time is over", "Asking build-vm how it ended."])
-        XCTAssertEqual(words(.notConfirmed(timeOver: true)), ["Signed, but not confirmed", "The time is over. The signature may have been used."])
+        XCTAssertEqual(words(.notConfirmed(timeOver: true)), ["Signed, but not confirmed", "The request is over. The signature may have been used."])
         XCTAssertEqual(words(.denyNotSent, .iPhone, checks.login { $0.others = ["mac-desk"] }),
                        ["Your Deny did not reach build-vm", "The request can still be open on mac-desk. 48 s left"])
         XCTAssertEqual(words(.pin(.wrong), .mac), ["That PIN did not work", "1 try left here. The YubiKey locks after 3 wrong PINs."])
@@ -725,13 +725,15 @@ final class CardModelTests: XCTestCase {
         XCTAssertEqual(end("approved", nil, .deny), .tooLate(by: nil))
         XCTAssertEqual(end("approved"), .elsewhere(.approve, on: nil))
         XCTAssertEqual(end("denied", "denied on iphone", .deny), .denied)
-        XCTAssertEqual(end("denied", nil, .approve), .elsewhere(.deny, on: nil))
+        // A signature left this device, so no other end may say that nothing was signed.
+        for (state, result) in [("denied", nil), ("expired", nil), ("failed", "denied on mac-desk"), ("failed", "key removed"), ("new", nil)] as [(String, String?)] {
+            XCTAssertEqual(end(state, result, .approve), .notConfirmed(timeOver: true), state)
+        }
         XCTAssertEqual(end("failed", "approved on mac-desk", .deny), .tooLate(by: "mac-desk"))
         XCTAssertEqual(end("failed", "approved on mac-desk", .approve), .elsewhere(.approve, on: "mac-desk"))
         XCTAssertEqual(end("failed", "denied on mac-desk"), .elsewhere(.deny, on: "mac-desk"))
         XCTAssertEqual(end("failed", "approved on  "), .elsewhere(.approve, on: "another device"))
         XCTAssertEqual(end("expired", "no answer in time"), .expired)
-        XCTAssertEqual(end("expired", nil, .approve), .notConfirmed(timeOver: true))
         XCTAssertEqual(end("failed", "client went away"), .ended(.clientLeft))
         XCTAssertEqual(end("failed", "unpaired"), .ended(.deviceRemoved))
         XCTAssertEqual(end("failed", "new reason"), .ended(.other(Claim("new reason"))))

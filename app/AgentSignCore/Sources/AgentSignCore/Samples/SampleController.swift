@@ -71,6 +71,8 @@ public final class SampleController: RequestRelay, RequestStore, SigningAttempt 
     public func requestNumber(rk: String, id: String, now: Date) -> Int { 1 }
     public func deniedMinutesAgo(_ review: Review, now: Date) -> Int? { nil }
     public func denied(_ review: Review, at now: Date) {}
+    public func signatureLeft(_ r: SignRequest, _ sent: SentSignature, relay: Relay, accessUntil: Date?) {}
+    public func signatureSent(rk: String, id: String) -> SentSignature? { nil }
     public func approved(_ r: SignRequest, _ review: Review, relay: Relay, accessUntil: Date?) {}
     public func log(_ entry: HistoryEntry) {}
     public let waiting = RequestPhase.Waiting.biometry

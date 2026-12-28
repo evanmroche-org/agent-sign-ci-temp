@@ -13,6 +13,15 @@ public struct HistoryEntry: Codable, Equatable, Identifiable, Sendable {
         /// The relay says that this device approved, and this device sent no signature. No device has an
         /// empty name.
         static let approvedNotHere = approvedOn("")
+
+        /// The same rule as `RequestPhase.afterSignature`.
+        var afterSignature: Result {
+            switch self {
+            case .approvedNotHere: return .approved
+            case .approved, .approvedOn: return self
+            default: return .notConfirmed
+            }
+        }
     }
 
     public enum Event: String, Codable, Sendable {
@@ -34,7 +43,7 @@ public struct HistoryEntry: Codable, Equatable, Identifiable, Sendable {
         public var device: String?
         /// The key that was asked, and signed when the result is `approved`.
         public var key: String
-        /// The time that was given, in seconds. Only for SSH access.
+        /// The time that was signed, in seconds. Only for SSH access.
         public var granted: Int?
         /// The ID of the commit or tag that this device signed.
         public var signedID: String?
@@ -126,7 +135,7 @@ public struct HistoryEntry: Codable, Equatable, Identifiable, Sendable {
         self.init(id: id, date: date, .request(.init(
             id: r.id, act: CardText.oneLine(v), kind: v.kind, level: RiskLevel.of(v, picked: granted), result: result,
             reason: reason ?? why, relay: relay.name, rk: relay.rk, device: relay.device, key: r.key,
-            granted: result == .approved ? granted : nil, signedID: result == .approved ? signedID ?? state?.signedID : nil, asked: asked, from: from, checkedTitle: card.checkedTitle,
+            granted: result == .approved || result == .notConfirmed ? granted : nil, signedID: result == .approved ? signedID ?? state?.signedID : nil, asked: asked, from: from, checkedTitle: card.checkedTitle,
             checked: checked, claims: claims, unknownHostKey: v.refusal == nil ? v.unknownHostKey : nil)))
     }
 

@@ -64,8 +64,7 @@ public enum RequestPhase: Equatable, Sendable {
         case "denied":
             self = sent == .deny ? .denied : .elsewhere(.deny, on: nil)
         case "expired":
-            // Not "Nothing was signed" when a signature left this device.
-            self = sent == .approve ? .notConfirmed(timeOver: true) : .expired
+            self = .expired
         case "failed":
             if let d = on("approved") {
                 self = sent == .deny ? .tooLate(by: d) : .elsewhere(.approve, on: d)
@@ -83,6 +82,33 @@ public enum RequestPhase: Equatable, Sendable {
             }
         default: self = .ended(.other(Claim([r.state, r.result ?? ""].joined(separator: " "))))
         }
+        if sent == .approve { self = afterSignature }
+    }
+
+    /// This end, once a signature for the request left this device. The relay has the signature, and it can
+    /// say anything. So only an approval stays, and no other end says that nothing was signed.
+    var afterSignature: RequestPhase {
+        switch self {
+        case .elsewhere(.approve, on: nil): return .approved
+        case .approved, .tooLate, .elsewhere(.approve, _): return self
+        default: return isEnd ? .notConfirmed(timeOver: true) : self
+        }
+    }
+}
+
+/// What this device keeps when a signature for a request leaves it, until the request is over.
+public struct SentSignature: Codable, Equatable, Sendable {
+    public var at: Date
+    /// The longest time of SSH access in a certificate that left, in seconds.
+    public var granted: Int?
+    /// The history already has a line that says "Signed, not confirmed".
+    public var isLogged = false
+
+    /// `before`: an earlier signature for the same request.
+    init(at: Date, granted: Int?, after before: SentSignature? = nil) {
+        self.at = at
+        self.granted = [granted, before?.granted].compactMap { $0 }.max()
+        isLogged = before?.isLogged ?? false
     }
 }
 

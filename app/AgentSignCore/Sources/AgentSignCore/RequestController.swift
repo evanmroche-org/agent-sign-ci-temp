@@ -28,6 +28,10 @@ public protocol RequestStore {
     func requestNumber(rk: String, id: String, now: Date) -> Int
     func deniedMinutesAgo(_ review: Review, now: Date) -> Int?
     func denied(_ review: Review, at now: Date)
+    /// A signature for this request leaves this device now. `accessUntil`: as in `approved`.
+    func signatureLeft(_ r: SignRequest, _ sent: SentSignature, relay: Relay, accessUntil: Date?)
+    /// The signature that left this device for this request, also from another card.
+    func signatureSent(rk: String, id: String) -> SentSignature?
     /// The relay confirmed the approval. `accessUntil`: the end of new logins, for SSH access.
     func approved(_ r: SignRequest, _ review: Review, relay: Relay, accessUntil: Date?)
     func log(_ entry: HistoryEntry)
@@ -121,6 +125,8 @@ public final class RequestController: ObservableObject {
     private var attempt: SigningAttempt?
     /// The last answer that left this device, and that the relay did not refuse.
     private var sent: RequestPhase.Answer?
+    /// A signature left this device. Nothing that the relay says later clears it.
+    private var signed: SentSignature?
     private var unconfirmedSince = Date.distantPast
 
     /// `cached`: a checked answer of the relay, to show at once.
@@ -177,7 +183,8 @@ public final class RequestController: ObservableObject {
         ticker?.cancel()
         ticker = nil
         cancel()
-        if case .notConfirmed(timeOver: false) = phase { log(.notConfirmed) }
+        // While it is on its way, the reply says more.
+        if signed != nil, endedAt == nil, phase != .sending(.approve) { log(.notConfirmed) }
     }
 
     private func restartWait() {
@@ -282,6 +289,7 @@ public final class RequestController: ObservableObject {
     private func failed(_ why: SignTrouble) {
         state.phase = .signFailed(why)
         services.haptic(.error)
+        if signed != nil, !isOnScreen { log(.notConfirmed) }
     }
 
     /// Stops the prompt that is open, and goes back to the question.
@@ -303,6 +311,9 @@ public final class RequestController: ObservableObject {
         attempt = nil
         sent = .approve
         if review?.kind == .access { state.accessUntil = SSHCertificate.end(of: signature) }
+        let left = SentSignature(at: services.now(), granted: review?.time(picked: state.choices.time), after: signed)
+        signed = left
+        if let request { services.store.signatureLeft(request, left, relay: relay, accessUntil: state.accessUntil) }
         state.signedID = request.flatMap { GitObjectID.of($0, signature: signature) }
         state.phase = .sending(.approve)
         do {
@@ -497,6 +508,7 @@ public final class RequestController: ObservableObject {
         firstSeen = now
         request = r
         review = v
+        signed = services.store.signatureSent(rk: relay.rk, id: r.id)
         if let p = RequestPhase(endOf: r) { return end(p) }
         state.requestNumber = services.store.requestNumber(rk: relay.rk, id: r.id, now: now)
         state.deniedMinutesAgo = services.store.deniedMinutesAgo(v, now: now)
@@ -529,7 +541,8 @@ public final class RequestController: ObservableObject {
 
     // MARK: The end
 
-    private func end(_ p: RequestPhase) {
+    private func end(_ said: RequestPhase) {
+        let p = signed == nil ? said : said.afterSignature
         dropAttempt()
         endedAt = services.now()
         state.phase = p
@@ -542,18 +555,25 @@ public final class RequestController: ObservableObject {
                 services.store.approved(request, review, relay: relay, accessUntil: review.kind == .access ? state.accessUntil : nil)
             }
         case .tooLate: services.haptic(.warning)
-        case .denied:
+        default: break
+        }
+        // The owner denied it, also when an earlier signature may count.
+        if said == .denied {
             services.haptic(.light)
             if let review { services.store.denied(review, at: services.now()) }
-        default: break
         }
     }
 
     private func log(_ result: HistoryEntry.Result) {
         guard let review, let request else { return }
+        let result = signed == nil ? result : result.afterSignature
+        if result == .notConfirmed {
+            guard signed?.isLogged != true else { return }
+            signed?.isLogged = true
+        }
         services.store.log(HistoryEntry(
             date: services.now(), review, request: request, relay: relay, result: result, asked: firstSeen,
-            granted: sent == .approve ? review.time(picked: state.choices.time) : nil,
+            granted: result == .approved ? review.time(picked: state.choices.time) : signed?.granted,
             reason: result == .ended ? card.footer.result?.words.fact : nil, words: words, state: state))
     }
 
@@ -651,8 +671,8 @@ final class KeychainAttempt: SigningAttempt {
 
 struct SharedStore: RequestStore {
     private static var count = RequestCount()
-    private static let denialsKey = "recentDenials"
-    private var defaults: UserDefaults { UserDefaults(suiteName: Store.appGroup) ?? .standard }
+    private static let denialsKey = "recentDenials", signaturesKey = "sentSignatures"
+    private var defaults: UserDefaults { Store.testDefaults ?? UserDefaults(suiteName: Store.appGroup) ?? .standard }
 
     func checkContext() -> CheckContext { Store.checkContext() }
 
@@ -671,9 +691,31 @@ struct SharedStore: RequestStore {
         defaults.set(try? JSONEncoder().encode(d), forKey: Self.denialsKey)
     }
 
+    /// The app and the notification card share it, for a day.
+    private var signatures: [String: SentSignature] {
+        defaults.data(forKey: Self.signaturesKey).flatMap { try? JSONDecoder().decode([String: SentSignature].self, from: $0) } ?? [:]
+    }
+
+    func signatureLeft(_ r: SignRequest, _ sent: SentSignature, relay: Relay, accessUntil: Date?) {
+        var all = signatures.filter { abs(sent.at.timeIntervalSince($0.value.at)) < 24 * 3600 }
+        all[relay.rk + r.id] = sent
+        defaults.set(try? JSONEncoder().encode(all), forKey: Self.signaturesKey)
+        keepAccess(r, relay, accessUntil)
+    }
+
+    func signatureSent(rk: String, id: String) -> SentSignature? {
+        var s = signatures[rk + id]
+        if s != nil { s?.isLogged = Store.entries.contains { $0.request?.id == id && $0.request?.rk == rk && $0.request?.result == .notConfirmed } }
+        return s
+    }
+
+    private func keepAccess(_ r: SignRequest, _ relay: Relay, _ until: Date?) {
+        if let until { try? Store.addAccess(OpenAccess(id: r.id, relay: relay.name, rk: relay.rk, key: r.key, until: until)) }
+    }
+
     func approved(_ r: SignRequest, _ review: Review, relay: Relay, accessUntil: Date?) {
         Store.noteApproved(review)
-        if let accessUntil { try? Store.addAccess(OpenAccess(id: r.id, relay: relay.name, rk: relay.rk, key: r.key, until: accessUntil)) }
+        keepAccess(r, relay, accessUntil)
     }
 
     func log(_ entry: HistoryEntry) { Store.add(entry) }

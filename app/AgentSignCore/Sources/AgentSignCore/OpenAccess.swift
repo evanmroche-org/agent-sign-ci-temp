@@ -1,7 +1,7 @@
 import Foundation
 
-/// SSH access that this device approved and that still takes new logins. Nothing here can cancel
-/// it, so it stays also when the owner removes the relay.
+/// SSH access that this device signed and that can still take new logins, also when the relay did not
+/// confirm it. Nothing here can cancel it, so it stays also when the owner removes the relay.
 public struct OpenAccess: Codable, Equatable, Identifiable, Sendable {
     /// The ID of the request.
     public var id: String
@@ -25,8 +25,11 @@ public struct OpenAccess: Codable, Equatable, Identifiable, Sendable {
         list.filter { $0.until > now }.sorted { ($0.until, $0.id) < ($1.until, $1.id) }
     }
 
-    /// The list with one more, and without those that are over.
+    /// The list with one more, and without those that are over. A second certificate for the same request
+    /// does not end the first one, so the later end counts.
     static func adding(_ a: OpenAccess, to list: [OpenAccess], now: Date) -> [OpenAccess] {
-        open(list.filter { $0.id != a.id || $0.rk != a.rk } + [a], now: now)
+        var a = a
+        a.until = list.filter { $0.id == a.id && $0.rk == a.rk }.map(\.until).reduce(a.until, max)
+        return open(list.filter { $0.id != a.id || $0.rk != a.rk } + [a], now: now)
     }
 }

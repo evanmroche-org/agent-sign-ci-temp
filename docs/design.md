@@ -675,10 +675,16 @@ Only the signed answer of the relay says how a request ended. The clock of the d
   that the relay did not say how the request ended.
 - **Approved.** The card says it only after the relay answers with the state `approved`.
 - **Nothing was signed.** The card says it only when the relay says `denied` or `expired`, and this device
-  sent no signature.
+  sent no signature for this request, also not in an earlier try.
 - **A denial that did not arrive.** The card says so, and offers Deny again.
-- **Signed, but not confirmed.** The device sent the signature and got no reply. The card asks the relay
-  again. It never turns this into "expired", because the client may have the signature.
+- **Signed, but not confirmed.** The device sent the signature, and the relay did not confirm it. With no reply,
+  the card asks the relay again. When the relay refuses the signature, the card says so, and the owner can try
+  again or deny.
+- **A signature that left stays in memory** for the whole life of the request, also after a refusal, a Deny, or a new
+  card on the iPhone. The relay has the signature then, and it can lie. So every end is "Signed, but not confirmed",
+  except an approval here or on another device. The history says the same.
+- **A certificate that left** stands in the list of open access from that moment until its end time, whatever the
+  relay answers. When two certificates left for one request, the later end counts.
 - **Another device answered.** The card names that device.
 - Each approval has its own prompt. A signature that arrives after the end of the request, or after a
   cancel, is thrown away and never sent.

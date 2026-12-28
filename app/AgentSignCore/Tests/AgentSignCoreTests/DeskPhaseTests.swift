@@ -229,6 +229,41 @@ final class DeskPhaseTests: XCTestCase {
         XCTAssertEqual(results(), [.approved])
     }
 
+    /// The relay has the signature and says "not accepted". What it says after that is no proof.
+    func testNothingClearsASignatureThatLeft() async throws {
+        let h = try q.relay("vm")
+        try q.store.saveKeys(q.store.keys.map { .init(name: "mac-ssh-ca", line: $0.line, source: .enclave) })
+        let user = SSHSignature.p256PublicKeyBlob(x963: P256.Signing.PrivateKey().publicKey.x963Representation)
+        nonisolated(unsafe) var refusals = 0
+        for (id, state, result) in [("deny", nil, nil), ("lost", nil, nil), ("expired", "expired", nil), ("other", "failed", "denied on iphone"), ("key", "failed", "key removed"),
+                                    ("yes", "approved", nil)] as [(String, String?, String?)] {
+            q.add(id, to: h, key: "mac-ssh-ca")
+            refusals = 0
+            FakeRelays.locked {
+                (h.requests[rid(id)]!.relay, h.requests[rid(id)]!.data, h.requests[rid(id)]!.payload) = ("vm", user.base64EncodedString(), nil)
+                h.script = { c in
+                    guard c.path.hasSuffix("/answer") else { return nil }
+                    refusals += 1
+                    return refusals == 1 ? .json(400, Data(#"{"error":"bad signature"}"#.utf8)) : id == "lost" ? .json(404, Data(#"{"error":"not found"}"#.utf8)) : nil
+                }
+            }
+            q.owner.onAsk = { _ in .approved }
+            q.owner.onFailure = { _ in
+                guard let state else { return .denied }
+                FakeRelays.locked { (h.requests[rid(id)]!.state, h.requests[rid(id)]!.result) = (state, result) }
+                return .timedOut
+            }
+            _ = await q.desk().pollOnce()
+            let r = try XCTUnwrap(q.store.history.entries().first?.request)
+            XCTAssertEqual(r.id, rid(id))
+            XCTAssertEqual(r.result, id == "yes" ? .approved : .notConfirmed, id)
+            XCTAssertEqual(q.owner.shown.last, id == "yes" ? .approved : .notConfirmed(timeOver: true), id)
+            XCTAssertEqual(r.granted, SSHCertCheck(keyName: "mac-ssh-ca").durations.first, id)
+            XCTAssertTrue(q.store.data.access.contains { $0.id == rid(id) }, id)
+            FakeRelays.locked { h.requests = [:] }
+        }
+    }
+
     /// The time is over here. Only the relay says how the request ended.
     func testTheEndOfTheTime() async throws {
         let h = try q.relay("vm")
