@@ -245,13 +245,12 @@ jobs:
         run: go test -race ./...
       - name: Test the core package against this relay
         timeout-minutes: 20 # A test that waits for a person must not use the time of the whole job.
-        working-directory: app/AgentSignCore
         env:
           NSUnbufferedIO: "YES" # Without it, a test that hangs leaves no test output in the log.
           AGENT_SIGN_RELAY_BIN: ${{ runner.temp }}/bin/agent-sign
           AGENT_SIGN_GIT_BIN: ${{ runner.temp }}/bin/agent-sign-git
         run: |
-          swift test 2>&1 | tee "$RUNNER_TEMP/swift.log"
+          app/AgentSignCore/Tests/run.sh 2>&1 | tee "$RUNNER_TEMP/swift.log"
           # A skip for a missing relay would hide a broken contract.
           if grep -E 'AGENT_SIGN_(RELAY|GIT)_BIN.* not set' "$RUNNER_TEMP/swift.log"; then
             echo "tests against the relay did not run" >&2
@@ -278,17 +277,8 @@ jobs:
           cache: false
       - name: Shell tests
         run: .github/scripts/shell-tests.sh
-      - name: Build the desk app as its updater does
-        # From here on, each step runs after a failure too, so one run shows every failure.
-        if: ${{ !cancelled() }}
-        run: |
-          ./install.sh --mac --stage "$RUNNER_TEMP/stage" --commit "$GITHUB_SHA"
-          app="$RUNNER_TEMP/stage/Agent Sign Desk.app"
-          codesign --verify --strict "$app"
-          mkdir "$RUNNER_TEMP/desk-home"
-          AGENT_SIGN_DESK_HOME="$RUNNER_TEMP/desk-home" "$app/Contents/MacOS/agent-sign-desk" list
-          app/ui/check.sh no-samples "$app"
       - name: Install XcodeGen
+        # From here on, each step runs after a failure too, so one run shows every failure.
         if: ${{ !cancelled() }}
         run: |
           cd "$RUNNER_TEMP"
@@ -296,9 +286,25 @@ jobs:
           echo "$XCODEGEN_SHA256  xcodegen.zip" | shasum -a 256 -c
           unzip -q xcodegen.zip
           echo "$PWD/xcodegen/bin" >> "$GITHUB_PATH"
-      - name: Archive the iPhone app as for the App Store, unsigned
+      - name: Build the desk app as its updater does, and archive the iPhone app as for the App Store, unsigned
+        # At the same time: each of them keeps only one or two cores busy.
         if: ${{ !cancelled() }}
-        run: app/build.sh archive-check | tail -n 80
+        run: |
+          app/build.sh archive-check >"$RUNNER_TEMP/archive.log" 2>&1 & archive=$!
+          desk=0 phone=0
+          ./install.sh --mac --stage "$RUNNER_TEMP/stage" --commit "$GITHUB_SHA" || desk=$?
+          wait "$archive" || phone=$?
+          tail -n 80 "$RUNNER_TEMP/archive.log"
+          echo "exit status: desk app $desk, iPhone app $phone"
+          if [ "$desk" != 0 ] || [ "$phone" != 0 ]; then exit 1; fi
+      - name: Start the desk app
+        if: ${{ !cancelled() }}
+        run: |
+          app="$RUNNER_TEMP/stage/Agent Sign Desk.app"
+          codesign --verify --strict "$app"
+          mkdir "$RUNNER_TEMP/desk-home"
+          AGENT_SIGN_DESK_HOME="$RUNNER_TEMP/desk-home" "$app/Contents/MacOS/agent-sign-desk" list
+          app/ui/check.sh no-samples "$app"
 
   ui-build:
     # Builds the iPhone app for the simulator with its UI tests, once for all parts of the job "ui".

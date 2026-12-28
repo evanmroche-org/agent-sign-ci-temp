@@ -42,7 +42,7 @@ owner allows the run.
 | Shell tests | `.github/scripts/shell-tests.sh` | bash, and jq for the release scripts |
 | The keys that sign updates | `.github/scripts/allowed-signers.sh` | git, ssh-keygen |
 | Login, certificate, and git signature, end to end | `e2e/run.sh test-all` | Docker and Go |
-| Swift tests | `cd app/AgentSignCore && swift test` | A Mac |
+| Swift tests | `app/AgentSignCore/Tests/run.sh` | A Mac |
 | Swift tests, Mac pictures, and the simulator build in one run | `app/desk/check.sh` | A Mac with Xcode and XcodeGen |
 | The screens of the Mac | `app/ui/check.sh quick` | A Mac with a person signed in |
 | The screens of the iPhone | `app/build.sh ui` | A Mac with Xcode, XcodeGen, and the simulator |
