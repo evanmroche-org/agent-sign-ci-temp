@@ -186,6 +186,13 @@ final class DeskSafetyTests: XCTestCase {
         _ = await d.pollOnce()
         XCTAssertTrue(q.owner.cards.last?.rows.contains { $0.label == "ssh knows" && $0.value == "server" } == true)
         XCTAssertEqual(q.owner.trustOffered, [true])
+        // The log names a host that the owner trusted on this card.
+        q.owner.onAsk = { [q] _ in _ = try? q.owner.asked.last?.trust?("db-02"); return .denied }
+        add("trusted")
+        let named = await d.pollOnce()
+        XCTAssertTrue(named.contains { $0.contains("root@db-02") && $0.hasSuffix(": denied") }, "\(named)")
+        q.owner.onAsk = { _ in .denied }
+        try q.store.savePins([:])
         try "server \(hostKey.line(comment: ""))\n@revoked * \(hostKey.line(comment: ""))\n".write(toFile: file, atomically: true, encoding: .utf8)
         var lines: [String] = []
         add("revoked")
@@ -195,9 +202,9 @@ final class DeskSafetyTests: XCTestCase {
         lines += await d.pollOnce()
         add("certified", hostKey: String(cert))
         lines += await d.pollOnce()
-        XCTAssertEqual(q.owner.phases, [.notReady, .refused], "one card a minute for refused requests")
-        XCTAssertEqual(q.owner.asked[1].review.refusal, .revoked(file: file))
-        XCTAssertEqual(q.owner.trustOffered, [true, false])
+        XCTAssertEqual(q.owner.phases, [.notReady, .notReady, .refused], "one card a minute for refused requests")
+        XCTAssertEqual(q.owner.asked[2].review.refusal, .revoked(file: file))
+        XCTAssertEqual(q.owner.trustOffered, [true, true, false])
         XCTAssertEqual(lines.filter { $0.contains("refused (\(file) marks the host key as revoked)") }.count, 3, "\(lines)")
         for id in ["revoked", "pinned", "certified"] {
             XCTAssertEqual(FakeRelays.locked { a.requests[rid(id)]?.state }, "denied", id)

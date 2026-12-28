@@ -1972,7 +1972,8 @@ public final class DeskSigner: @unchecked Sendable {
         }
         guard fresh.id == r.id else { return .done(DeskEvent("\(relay.name) \(r.id): fetch failed (another request came back)", .failed)) }
         var review = review(fresh, seen: seen, relay: relay)
-        let tag = "\(relay.name) \(review.kindLabel.lowercased()) \"\(review.title)\""
+        // The title changes when the owner trusts the host on the card.
+        var tag: String { "\(relay.name) \(review.kindLabel.lowercased()) \"\(review.title)\"" }
         func note(_ result: HistoryEntry.Result, granted: Int? = nil, reason: String? = nil, signedID: String? = nil) -> HistoryEntry {
             entry(fresh, review, seen: seen, relay: relay, result, granted: granted, reason: reason, signedID: signedID)
         }
