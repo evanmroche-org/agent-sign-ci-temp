@@ -385,15 +385,16 @@ final class CheckHardeningTests: XCTestCase {
 
     // MARK: Time
 
-    /// Each input is as large as a relay takes (1 MiB). Quadratic work on one takes minutes.
+    /// Each input is as large as a relay takes (1 MiB). Quadratic work on one takes minutes. The limits are for the time
+    /// that this thread computes, so other work on the machine does not count.
     func testLargeInputsStayFast() throws {
         let n = 1 << 20
         let nl = Data(repeating: 0x0A, count: n)
         let head = Data(commit("Subject\n").utf8)
         func timed(_ what: String, limit: Double = 20, _ body: () throws -> Void) rethrows {
-            let start = Date()
+            let start = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
             try body()
-            XCTAssertLessThan(Date().timeIntervalSince(start), limit, what)
+            XCTAssertLessThan(Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - start) / 1e9, limit, what)
         }
         timed("newlines") {
             let v = git(head + nl + Data("x".utf8))
