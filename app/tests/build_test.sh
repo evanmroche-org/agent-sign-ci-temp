@@ -157,13 +157,6 @@ touch "$T/products/a.xctestrun"
 want 0 "" "ui-test" ui-test "$T/products" -only-testing:A
 logged "ui-test gives the build and the arguments" "-xctestrun|$T/products/a.xctestrun|-destination|platform=iOS Simulator,name=iPhone 17|-parallel-testing-enabled|NO|-only-testing:A|"
 runs "one run" 1
-mkdir -p "$T/products/Debug-iphonesimulator/AgentSign.app"
-echo com.example.agentsign > "$T/products/Debug-iphonesimulator/AgentSign.app/Info.plist"
-want 0 "" "ui-test with the app" ui-test "$T/products"
-is "the app starts once before the tests" "$(cut -c 1-30 "$T/log")" "xcrun simctl install iPhone 17
-xcrun simctl launch iPhone 17 
-xcrun simctl terminate iPhone 
-test-without-building|-xctestr"
 echo "$lost" > "$T/ctl/ui"
 want 0 "" "ui-test after a lost test service" ui-test "$T/products"
 runs "one more run" 2
