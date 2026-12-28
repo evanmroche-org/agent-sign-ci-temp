@@ -141,6 +141,23 @@ echo "owner namespaces=\"git\" $(cat "$T/key.pub")" > allowed_signers
 git add . && as key "revoke"
 want 0 "WARNING: no key that is in allowed_signers now signed this release" "--since-release warns about a release by a deleted key" since
 
+# A merged branch from before the first release has a release of a stranger.
+repo
+echo "owner namespaces=\"git\" $(cat "$T/key.pub")" > allowed_signers
+git add . && as key one
+git checkout -q -b pr
+echo "owner namespaces=\"git\" $(cat "$T/other.pub")" > allowed_signers
+git add . && as other "Agent Sign release: 0.1"
+echo "owner namespaces=\"git\" $(cat "$T/key.pub")" > allowed_signers
+git add . && git commit -q -m restore
+git checkout -q main && as key "Agent Sign release: 1.0"
+real=$(git log -1 --format=%h)
+git checkout -q pr && git merge -q -m "merge main" main
+git checkout -q main && git merge -q --no-ff -m land pr
+want 0 $'The last release:\n  '"$real" "--since-release takes no release of a merged branch" since
+want 0 "Agent Sign release: 0.1" "--since-release still lists that release as a commit" since
+want 0 "  restore" "--since-release lists the other commits of that branch" since
+
 # zsh, the shell of a Mac, gives a comment behind a command to the command.
 # shellcheck disable=SC2016  # The backticks are the fence of a block, for awk.
 comments() {

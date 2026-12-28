@@ -34,8 +34,8 @@ since_release() {
     [[ "$line" == "$marker"*[![:space:]]* ]]
   }
   # Everybody can make a commit with this subject and a key of their own in it. So a release counts only
-  # when a key of the release before it signed it too.
-  git rev-list --reverse --topo-order --fixed-strings --grep="$marker" HEAD >"$tmp/list"
+  # when a key of the release before it signed it too, and a merged branch cannot have one: --first-parent.
+  git rev-list --first-parent --reverse --fixed-strings --grep="$marker" HEAD >"$tmp/list"
   while read -r c; do
     is_release "$c" || continue
     git cat-file blob "$c:allowed_signers" >"$tmp/own" 2>/dev/null || continue
