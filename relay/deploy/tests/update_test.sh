@@ -372,6 +372,68 @@ test_unsigned_change_of_the_keys() {
   check; eq $rc 0 rc; has "ignore the allowed_signers of $u"; eq "$(installed)" "$n" installed
 }
 
+# A trusted commit vouches for the change in an unsigned commit before it. The desk has the same
+# cases in UpdaterTests.swift: testARevokedKeyInstallsNothing and testAnUntrustedCommitRevokesNothing.
+test_unsigned_revocation_then_a_release() {
+  local r n
+  signer good > "$T/work/allowed_signers"
+  commit none "Revoke the second key" > /dev/null
+  r=$(commit good "Agent Sign release: without the second key")
+  n=$(commit second "Agent Sign release: signed by the revoked key")
+  check; eq $rc 1 rc; has "refuse $n: $r revoked the key"; eq "$(installed)" "$A" installed
+  { signer good; signer second; } > "$T/work/allowed_signers"
+  n=$(commit second "Agent Sign release: puts the key back")
+  check; eq $rc 1 "rc, the key is back"; has "refuse $n: $r revoked the key"; eq "$(installed)" "$A" installed
+  n=$(commit good "Agent Sign release: signed by the good key")
+  check; eq $rc 0 rc; eq "$(installed)" "$n" installed
+}
+
+# Nobody vouched for the unsigned commit before the release of the good key.
+test_unsigned_revocation_then_the_good_key() {
+  local n
+  signer good > "$T/work/allowed_signers"
+  commit none "Revoke the second key" > /dev/null
+  n=$(commit good "Agent Sign release: without the second key")
+  check; eq $rc 0 rc; eq "$(installed)" "$n" installed
+  cmp "$T/work/allowed_signers" "$R/etc/agent-sign/update/allowed_signers" || fail "the pinned keys"
+}
+
+# Somebody who can only push must not stop the updates, also with many commits.
+test_attacker_revokes_the_good_key() {
+  local n k
+  signer second > "$T/work/allowed_signers"; commit none "Revoke the good key" > /dev/null
+  signer stranger > "$T/work/allowed_signers"; commit stranger "Only my key" > /dev/null
+  { signer good; signer second; } > "$T/work/allowed_signers"
+  for k in none stranger; do commit $k "More" > /dev/null; done
+  n=$(commit good "Agent Sign release: signed by the good key")
+  check; eq $rc 0 rc; has "ignore the allowed_signers of"; eq "$(installed)" "$n" installed
+}
+
+# A merge with --no-ff: the signed merge vouches for the unsigned commit of the branch.
+test_revoked_in_a_merge() {
+  local r n
+  git -C "$T/work" checkout -q -b topic
+  signer good > "$T/work/allowed_signers"; commit none "Revoke the second key" > /dev/null
+  git -C "$T/work" checkout -q main
+  git -C "$T/work" -c user.signingkey="$top/good" merge -q --no-ff -S -m "Merge the branch" topic
+  r=$(git -C "$T/work" rev-parse HEAD)
+  { signer good; signer second; } > "$T/work/allowed_signers"
+  n=$(commit second "Agent Sign release: signed by the revoked key")
+  check; eq $rc 1 rc; has "refuse $n: $r revoked the key"; eq "$(installed)" "$A" installed
+  n=$(commit good "Agent Sign release: signed by the good key")
+  check; eq $rc 0 rc; eq "$(installed)" "$n" installed
+}
+
+# A signed commit with no file, or with a link in its place, holds no key.
+test_signed_commit_without_the_file() {
+  local r n
+  rm "$T/work/allowed_signers"; ln -s relay "$T/work/allowed_signers"
+  r=$(commit good "A link")
+  rm "$T/work/allowed_signers"; { signer good; signer second; } > "$T/work/allowed_signers"
+  n=$(commit second "Agent Sign release: two")
+  check; eq $rc 1 rc; has "refuse $n: $r revoked the key"; eq "$(installed)" "$A" installed
+}
+
 # A key that a signed commit adds can revoke another key.
 test_revoked_by_an_added_key() {
   local r n

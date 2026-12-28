@@ -308,6 +308,58 @@ is_release() {
   return 1
 }
 
+# signed <commit> <allowed_signers>: true when a key in the file signed the commit. When git cannot
+# finish the check, that is no answer, and the check ends.
+signed() {
+  rc=0
+  verify src.git "$1" "$2" >/dev/null 2>&1 || rc=$?
+  [ "$rc" -le 1 ] || die "cannot check the signature of $1: git ended with $rc"
+  return "$rc"
+}
+
+# keeps_key <commit>: true when the allowed_signers of the commit holds the key that signed $newest.
+# Leaves the ID of the file in $blob. A commit with no plain file counts as one with an empty file.
+keeps_key() {
+  blob=$(g -C src.git ls-tree "$1" -- allowed_signers | sed -n 's/^100644 blob \([0-9a-f]*\).*/\1/p')
+  blob=${blob:-none}
+  case " $keeps " in *" $blob "*) return 0 ;; esac
+  case " $revokes " in *" $blob "*) return 1 ;; esac
+  : > "signers-$blob"
+  [ "$blob" = none ] || g -C src.git cat-file blob "$blob" > "signers-$blob" || die "cannot read the allowed_signers of $1"
+  if signed "$newest" "$checks/signers-$blob"; then keeps="$keeps $blob"; else revokes="$revokes $blob"; return 1; fi
+}
+
+# check_revoked: ends the check when a trusted commit after the installed one revoked the key that
+# signed $newest. The pinned file does not know that yet. Trusted: signed by a key in the pinned file, or
+# in the allowed_signers of a trusted commit before it. Other commits do not count, or all who can push
+# could stop the updates for good. The desk has the same rules: "revocation" in Updater.swift.
+check_revoked() {
+  keeps="" revokes="" vouched=""
+  g -C src.git rev-list --reverse --topo-order --full-history "$base..$newest" -- allowed_signers > changes ||
+    die "cannot list the commits up to $newest"
+  # The usual case: no change removes the key.
+  removed=0
+  while read -r c; do
+    [ "$c" = "$newest" ] || keeps_key "$c" || { removed=1; break; }
+  done < changes
+  [ "$removed" = 1 ] || return 0
+  # Every commit counts now, the oldest first. A trusted commit also vouches for a change in an
+  # unsigned commit before it.
+  cp "$etc/allowed_signers" trusted
+  g -C src.git rev-list --reverse --topo-order "$base..$newest" > commits || die "cannot list the commits up to $newest"
+  while read -r c; do
+    [ "$c" != "$newest" ] || continue
+    if ! signed "$c" "$checks/trusted"; then
+      if grep -qxF "$c" changes; then log "ignore the allowed_signers of $c: no trusted key signed that commit"; fi
+      continue
+    fi
+    keeps_key "$c" || die "refuse $newest: $c revoked the key that signed it"
+    case " $vouched " in *" $blob "*) continue ;; esac
+    { echo; cat "signers-$blob"; } >> trusted
+    vouched="$vouched $blob"
+  done < commits
+}
+
 # --- check: runs in the sandbox. Leaves $checks/export, or nothing. The last line is the result.
 cmd_check() {
   read_conf
@@ -329,24 +381,7 @@ cmd_check() {
   if ! out=$(verify src.git "$newest" "$etc/allowed_signers" 2>&1); then
     die "refuse $newest: no key in the pinned allowed_signers signed it: $(echo "$out" | tr '\n' ' ')"
   fi
-  # A commit after the installed one can revoke a key. The pinned file does not know that yet. So
-  # the signer must also be in each allowed_signers on the way to the newest commit. Only a commit
-  # that a trusted key signed counts. Otherwise all who can push could stop the updates for good.
-  # A key that such a commit adds can sign the next change, so the oldest commit is first.
-  cp "$etc/allowed_signers" trusted
-  g -C src.git rev-list --reverse --topo-order --full-history "$base..$newest" -- allowed_signers > changes
-  while read -r c; do
-    [ "$c" != "$newest" ] || continue
-    if ! verify src.git "$c" "$checks/trusted" >/dev/null 2>&1; then
-      log "ignore the allowed_signers of $c: no trusted key signed that commit"
-      continue
-    fi
-    g -C src.git cat-file blob "$c:allowed_signers" > signers 2>/dev/null ||
-      die "refuse $newest: $c has no allowed_signers"
-    verify src.git "$newest" "$checks/signers" >/dev/null 2>&1 ||
-      die "refuse $newest: $c revoked the key that signed it"
-    { echo; cat signers; } >> trusted
-  done < changes
+  check_revoked
   if ! is_release src.git "$newest"; then
     log "no update: the newest commit $newest is signed, but it is not a release"
     return 0
