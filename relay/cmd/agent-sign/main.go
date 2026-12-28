@@ -350,8 +350,9 @@ func control(sock, line string) error {
 	// The link has the rk, so the device checks it by itself. It shows it later as "Relay ID".
 	fmt.Printf("Relay ID (rk): %s\n", r.RK)
 	if q, err := exec.LookPath("qrencode"); err == nil {
-		qc := exec.Command(q, "-t", "ansiutf8", r.Link)
-		qc.Stdout, qc.Stderr = os.Stdout, os.Stderr
+		// The link is a secret, and every user can read the arguments of a program.
+		qc := exec.Command(q, "-t", "ansiutf8")
+		qc.Stdin, qc.Stdout, qc.Stderr = strings.NewReader(r.Link), os.Stdout, os.Stderr
 		if err := qc.Run(); err != nil {
 			fmt.Fprintln(os.Stderr, "qrencode:", err)
 		}
