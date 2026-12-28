@@ -200,6 +200,16 @@ as owner "Agent Sign release: 1.6.0"
 want 0 "version=1.6.0" "a commit with a broken signature revokes no key and blocks nothing" verify
 
 git reset -q --hard "$good"
+git commit -q --allow-empty -m "Agent Sign release: 1.6.0"
+unsigned=$(git rev-parse HEAD)
+git reset -q --hard "$good"
+as owner "Agent Sign release: 1.6.0"
+git replace "$unsigned" HEAD
+git reset -q --hard "$unsigned"
+want 1 "no key in its own allowed_signers signed it" "a replace object does not sign a release" verify "$unsigned"
+git replace -d "$unsigned" >/dev/null
+
+git reset -q --hard "$good"
 ln -sf "$(cat allowed_signers)" allowed_signers
 git add . && as owner "Agent Sign release: 1.6.0"
 want 1 "no key in its own allowed_signers signed it" "a link in place of allowed_signers holds no keys" verify
@@ -414,6 +424,8 @@ github
 jq -n '[{ref: "refs/tags/v1.5.0", object: {type: "tag", sha: "abc"}}]' >"$GH/refs.json"
 jq -n --arg c "$commit" '{peeled: $c}' >"$GH/tag.json"
 want 0 "Published v1.5.0" "an annotated tag counts as its commit" publish
+github
+GH_FAIL=retag want 1 "but its tag is on 0000000000000000000000000000000000000000" "a new tag on another commit is an error" publish
 
 # hook <commands>: they run between the upload and the publishing.
 hook() { github; printf '#!/bin/bash\nset -e\n%s\n' "$1" >"$GH/hook"; chmod +x "$GH/hook"; }
@@ -422,6 +434,15 @@ export other commit
 hook 'jq -n --arg c "$other" "[{ref: \"refs/tags/v1.5.0\", object: {type: \"commit\", sha: \$c}}]" >"$GH/refs.json"'
 want 1 "the tag v1.5.0 is on $other" "a tag that comes during the upload is an error" publish
 want 0 "" "and the draft stays a draft" is releases '.[0].draft'
+# Files and SHA256SUMS that fit each other, but are not the ones that the workflow built.
+# shellcheck disable=SC2016
+hook 'path() { echo "$GH/files/$(jq -r --arg n "$1" ".[0].assets[] | select(.name == \$n) | .id" "$GH/releases.json")"; }
+c=agent-sign-contrib-1.5.0.tar.gz
+echo evil >"$(path $c)"
+sum=$( (sha256sum "$(path $c)" 2>/dev/null || shasum -a 256 "$(path $c)") | cut -c 1-64)
+sed "s/^.*  $c\$/$sum  $c/" "$(path SHA256SUMS)" >"$GH/sums" && mv "$GH/sums" "$(path SHA256SUMS)"'
+want 1 "another SHA256SUMS" "files that changed together with SHA256SUMS fail" publish
+want 0 "" "and that draft stays a draft" is releases '.[0].draft'
 # main revokes the key during the upload.
 before=$(git rev-parse HEAD)
 git checkout -q --detach
@@ -465,6 +486,25 @@ workflow=$here/../workflows/release.yml
 in_scripts=$(awk '/^ *(- )?run: / { if (/\$\{\{/) print; match($0, /^ */); in_run = RLENGTH + 1; next }
   in_run { match($0, /^ */); if (RLENGTH < in_run && NF) in_run = 0; else if (/\$\{\{/) print }' "$workflow")
 want 0 "" "no script in release.yml has an expression: $in_scripts" [ -z "$in_scripts" ]
+# The condition of the job "verify", as jq reads it.
+condition=$(awk '/^    if: >-$/ { on = 1; next } on && /^    [a-z]/ { exit } on' "$workflow" |
+  sed "s/'/\"/g; s/&&/and/g; s/||/or/g; s/github\\./.github./g" | tr '\n' ' ')
+# starts <jq change>: true when the workflow starts for the usual event with this change.
+starts() {
+  jq -en '{github: {event_name: "workflow_run", ref: "refs/heads/main", repository: "owner/repo", event: {workflow_run: {
+    conclusion: "success", event: "push", head_branch: "main", head_repository: {full_name: "owner/repo"}}}}}
+    | '"$1 | $condition" >/dev/null
+}
+want 0 "" "a green push of main starts release.yml" starts .
+want 0 "" "a start by hand on main works" starts '.github.event_name = "workflow_dispatch"'
+for change in '.github.event.workflow_run.event = "pull_request"' '.github.event.workflow_run.event = "schedule"' \
+  '.github.event.workflow_run.head_repository.full_name = "fork/repo"' '.github.event.workflow_run.head_branch = "other"' \
+  '.github.event.workflow_run.conclusion = "failure"' '.github.event_name = "workflow_dispatch" | .github.ref = "refs/heads/other"'; do
+  want 1 "" "release.yml does not start with $change" starts "$change"
+done
+# The attestation counts only from this workflow.
+want 0 "" "the guide names the workflow of the attestation" \
+  grep -qF -- '--signer-workflow evanmroche/agent-sign/.github/workflows/release.yml' "$here/../../docs/operations.md"
 want 0 "1" "one job can write contents" grep -c 'contents: write' "$workflow"
 
 [ "$fails" = 0 ] || { echo "$fails failed"; exit 1; }
