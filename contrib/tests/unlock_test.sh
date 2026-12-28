@@ -17,7 +17,7 @@ printf '#!/bin/sh\nexit 0\n' | stub systemctl
 stub agent-sign <<J
 #!/bin/bash
 echo asked >>"$T/asked"
-while [ \$# -gt 0 ]; do case "\$1" in -in) in=\$2 ;; -out) out=\$2 ;; esac; shift; done
+while [ \$# -gt 0 ]; do case "\$1" in -key) echo "\$2" >"$T/key" ;; -in) in=\$2 ;; -out) out=\$2 ;; esac; shift; done
 sleep "\${WAIT:-0}"
 [ -z "\${DENY:-}" ] || { echo "agent-sign: certificate refused or timed out" >&2; exit 1; }
 until=\$((\$(date +%s) + \${DUR:-900}))
@@ -62,6 +62,25 @@ out=$(DENY=1 unlock); rc=$?
 eq "exit status" "$rc" 1
 eq "no connection" "$(logins)" 0
 has "with no master, ssh fails without a prompt" "$(on_server true)" "Permission denied"
+asked >/dev/null
+
+echo "== the CA key that it asks for"
+for k in iphone-agent-sign-ca yubikey-yk-ca; do ssh-keygen -q -t ecdsa -N '' -C "$k" -f "$T/$k"; done
+# asks_for NAME KEY WANT: WANT is the key that it asks for when the relay lists the keys KEY.
+asks_for() {
+  local name=$1 want=$2 k; shift 2
+  SSH_AUTH_SOCK=$T/agent.sock ssh-add -q -D 2>/dev/null
+  for k; do SSH_AUTH_SOCK=$T/agent.sock ssh-add -q "$T/$k" 2>/dev/null; done
+  out=$(DENY=1 unlock); eq "$name" "$(cat "$T/key")" "$want"
+}
+asks_for "only the phone" ssh-ca iphone-agent-sign-ca
+asks_for "only the YubiKey" yk-ca yubikey-yk-ca
+asks_for "both: the phone, as before" ssh-ca iphone-agent-sign-ca yubikey-yk-ca
+hasnt "both: no note" "$out" "Note: the relay lists"
+AGENT_SIGN_CA_KEY=yk-ca,ssh-ca asks_for "a list of the owner" yk-ca,ssh-ca iphone-agent-sign-ca
+asks_for "none" ssh-ca
+has "none: says so" "$out" "lists no SSH access key"
+AGENT_SIGN_UNLOCK_CONF=$contrib/vm/unlock.conf.example asks_for "the example config" yk-ca yubikey-yk-ca
 asked >/dev/null
 
 echo "== a key ID with more text after the end time"

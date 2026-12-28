@@ -8,4 +8,6 @@ SSH_CONFIG=/etc/ssh/ssh_config
 # The relay's agent socket.
 SOCK=/run/agent-sign/agent.sock
 # The name of the paired CA key: ssh-ca (the phone) or yk-ca (the YubiKey on the Mac).
-CA_KEY=ssh-ca
+# Empty: ssh-ca, or yk-ca when the relay lists only that one. With yk-ca,ssh-ca both devices get the
+# request. Then the server must trust both keys.
+CA_KEY=

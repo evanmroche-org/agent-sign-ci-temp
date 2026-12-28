@@ -11,7 +11,7 @@
 #
 # Windows:
 # - A connection that logged in with a certificate from the pinned Agent Sign CA ends at the
-#   certificate's own end time, which you picked on the phone. The end time comes from sshd's
+#   certificate's own end time, which you picked in the approval. The end time comes from sshd's
 #   own "Accepted publickey" line for the connection's client port, matched whole: the key ID
 #   holds "until=<unix>", and the line must end with a pinned CA fingerprint (the phone's
 #   ssh-ca, the YubiKey's yk-ca, or both: one per line in CA_FP_FILE). The end is
@@ -19,7 +19,7 @@
 # - A certificate from the pinned CA with a key ID that the cap cannot read (often a wrong
 #   RELAY_NAME) gets only 15 minutes, because its end time is not known.
 # - Optional: a connection that logged in with the per-login key (LOGIN_FP_FILE) skips the
-#   time picker on the phone, so it gets a short cap (LOGIN_MAX).
+#   time picker, so it gets a short cap (LOGIN_MAX).
 # - Every other connection from SRC ends after MAX_AGE.
 # - No connection from SRC outlives HARD_MAX (at most 8h05m).
 #

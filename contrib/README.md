@@ -1,16 +1,18 @@
 # contrib: time-limited SSH access with Agent Sign certificates
 
-These scripts give an agent SSH access to a server for a time that you pick on the phone. No
+These scripts give an agent SSH access to a server for a time that you pick on your phone or Mac. No
 long-lived private key is on the agent's machine. They are examples: read them, then change them for
 your setup.
 
-You need a paired relay first, see [../relay/README.md](../relay/README.md). You also need this folder of the
+You need a paired relay first, see [../relay/README.md](../relay/README.md). One of its
+devices must have an SSH access key: the iPhone (`ssh-ca`), or a Mac with a YubiKey (`yk-ca`). The Secure Enclave of the
+Mac has no such key. You also need this folder of the
 source on both machines, for example with `scp -r contrib <machine>:`. Run the commands below as root in
 that folder.
 
 | Path | Where | What |
 |------|-------|------|
-| `vm/agent-sign-unlock` | relay machine, `/usr/local/bin/` | Gets a certificate from the phone and opens an SSH master connection with it |
+| `vm/agent-sign-unlock` | relay machine, `/usr/local/bin/` | Gets a certificate from the phone or the YubiKey and opens an SSH master connection with it |
 | `vm/agent-sign-lock` | relay machine, `/usr/local/bin/` | Closes the master connection sooner |
 | `vm/unlock.conf.example` | relay machine, `/etc/agent-sign/unlock.conf` | Settings for both, all optional |
 | `vm/50-agent-sign.conf` | relay machine, `/etc/ssh/ssh_config.d/` | The `server` host stanza |
@@ -37,10 +39,10 @@ root. With the normal file, a session could add a key of its own and log in late
 ## How the pieces fit
 
 1. The agent (or you) runs `agent-sign-unlock` on the relay machine.
-2. It makes an ephemeral Ed25519 key in `$XDG_RUNTIME_DIR` and runs `agent-sign cert`. The phone shows
-   the request. You pick 15 minutes, 1 hour, 4 hours, or 8 hours, and approve with Face ID. With `yk-ca`,
+2. It makes an ephemeral Ed25519 key in `$XDG_RUNTIME_DIR` and runs `agent-sign cert`. The phone
+   shows the request. You pick 15 minutes, 1 hour, 4 hours, or 8 hours, and approve with Face ID. With `yk-ca`,
    Agent Sign Desk shows the request, with the same times.
-3. The phone signs an OpenSSH user certificate for the key with its `ssh-ca` key. The principal
+3. The device signs an OpenSSH user certificate for the key with its `ssh-ca` or `yk-ca` key. The principal
    is `agent-sign-<relay name>`. The key ID is `agent-sign <relay name> req=<id> until=<unix>`.
    The relay checks the certificate before it hands it over.
 4. `agent-sign-unlock` opens a master connection with that key only (`IdentityAgent=none`), then
@@ -81,10 +83,11 @@ The cap ends the SSH connection. A command that runs without a terminal can go o
    The key is the phone's `ssh-ca` public key. On the relay machine, after pairing:
    `SSH_AUTH_SOCK=/run/agent-sign/agent.sock ssh-add -L | grep ' iphone-agent-sign-ca$'`.
    The app calls it **SSH access key**. Compare its fingerprint with the one on the phone before the server
-   trusts it.
+   trusts it. For the YubiKey, take the line with ` yubikey-yk-ca`, and compare it with the page **Keys** on the Mac.
+   To use both, add one line for each key.
 
-2. Put the public key, from `ecdsa-sha2-nistp256` on, into the file `ssh-ca.pub`. Then pin its fingerprint for
-   the cap:
+2. Put the public key, from `ecdsa-sha2-nistp256` on, into the file `ssh-ca.pub`, one line for each key. Then pin its
+   fingerprint for the cap:
 
    ```sh
    install -d -m 0755 /etc/agent-sign
@@ -111,10 +114,11 @@ that connection. Then check `SSHD_UNIT`, sshd's `LogLevel` (`INFO` or higher), a
 With `NTFY_URL` set, the cap sends one message for each run that ends connections, and one for each
 connection with no login line.
 
-Optional: the phone's per-login key (`login`) skips the time picker. To give its sessions a short
+Optional: a per-login key (`login` on the phone, `mac-login`, or `yk-login`) skips the time picker. To give its sessions a short
 cap, put its fingerprint in a file and set `LOGIN_FP_FILE` (and `LOGIN_MAX`, 15 minutes by default).
 Its `authorized_keys` line is
-`from="10.0.0.30",no-agent-forwarding,no-port-forwarding,no-X11-forwarding <login key> iphone-agent-sign-login`.
+`from="10.0.0.30",no-agent-forwarding,no-port-forwarding,no-X11-forwarding <login key>`.
+Take the key from `ssh-add -L`: `iphone-agent-sign-login`, `mac-se-mac-login`, or `yubikey-yk-login`.
 
 ## On the relay machine
 
@@ -130,14 +134,16 @@ Its `authorized_keys` line is
    ```
 
 3. Optional: `install -m 0644 vm/unlock.conf.example /etc/agent-sign/unlock.conf` and change it.
+   With no `CA_KEY`, the unlock asks for `ssh-ca`, or for `yk-ca` when the relay lists only that one. With
+   `CA_KEY=yk-ca,ssh-ca`, both devices get the request.
    Keep every config file root-owned, so the agent cannot change where `ssh` connects.
 4. Let the agent user have its folder in `/run/user` with no open login:
    `loginctl enable-linger agent`.
-5. As the agent user: `agent-sign-unlock`, approve on the phone, then `ssh server`. `agent-sign-lock` ends
+5. As the agent user: `agent-sign-unlock`, approve on the phone or the Mac, then `ssh server`. `agent-sign-lock` ends
    the window sooner.
 
 - `agent-sign-unlock` needs `flock` (package `util-linux`), and the folder of the control socket. When
-  the folder does not exist, it stops before the phone is asked.
+  the folder does not exist, it stops before a device is asked.
 - Two unlocks at the same time: the second one waits, then prints `Already unlocked`.
 - With no systemd user manager (no `systemd-run --user`), `agent-sign-unlock` says so and opens the
   master all the same. The master then stays open while it is busy, and the server's cap ends it.

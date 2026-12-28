@@ -22,7 +22,7 @@ HARD_MAX=29100
 # distributions).
 SSHD_UNIT=ssh.service
 # Optional: the per-login key's fingerprint, one line, and its cap in seconds (15 min).
-# Logins with that key skip the time picker on the phone. Empty: they keep MAX_AGE.
+# Logins with that key skip the time picker. Empty: they keep MAX_AGE.
 LOGIN_FP_FILE=
 LOGIN_MAX=900
 # Optional: an ntfy topic URL that gets a message each time the cap ends a connection.
