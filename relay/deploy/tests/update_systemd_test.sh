@@ -409,7 +409,8 @@ requests() {
 
 # Many requests give one start in each gap.
 many_requests() {
-  request_gap 20
+  # Longer than this scenario, also on a slow machine. After the gap, the next start is right.
+  request_gap 120
   # shellcheck disable=SC2016
   in_c 'for _ in $(seq 100); do runuser -u agent-sign -- touch /run/agent-sign/update-request; sleep 0.05; done; sleep 12'
   eq "$(in_c 'journalctl -u agent-sign-update-request -o cat | grep -c "asked for a check"' || true)" 1 "starts after 100 requests"
@@ -440,6 +441,11 @@ request_in_check() {
 uninstall() {
   in_c 'agent-sign-update disable' >/dev/null; json_has '"mode":"off"'
   eq "$(in_c 'systemctl is-active agent-sign-update-request.path' || true)" inactive "the path unit when updates are off"
+  # install.sh refuses while a check runs, and the last one of a scenario can still run.
+  for _ in $(seq 120); do
+    [ "$(in_c 'systemctl show -p ActiveState --value agent-sign-update')" != activating ] || { sleep 0.5; continue; }
+    break
+  done
   in_c 'rm -rf /srv/keep /etc/systemd/system/agent-sign-update*.d; /t/bundle/install.sh --uninstall --purge' >/dev/null || fail uninstall
   eq "$(in_c 'find / -xdev -name "*agent-sign*" -not -path "/proc/*" -not -path "/usr/local/go/*" -not -path "/var/log/*" -not -path "/sys/*" -not -path "/tmp/*" -not -path "/run/*" -not -path "/var/tmp/*"')" "" "files after the uninstall"
   if in_c 'id agent-sign' >/dev/null 2>&1; then fail "the user stays"; fi
