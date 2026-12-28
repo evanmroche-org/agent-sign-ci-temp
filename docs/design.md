@@ -52,7 +52,9 @@ them. The owner can add more signing keys (see "Adding and deleting keys").
 
 A change of the Face ID enrolment makes the three signing keys unusable. iOS deletes them when
 the owner removes the passcode. The app keeps the state of the enrolment for each key, and warns when it
-changed. A state that it cannot read is not a change. It never replaces or deletes a key by itself. The
+changed. A state that it cannot read is not a change. A new major version of the system can give another state
+for the same faces, so the app then starts the record again. It keeps the mark of a key that refused to
+sign. It never replaces or deletes a key by itself. The
 owner taps **Replace all keys**, then installs the new public keys everywhere.
 The transport key stays, so the relays still know the phone and get the new public keys.
 

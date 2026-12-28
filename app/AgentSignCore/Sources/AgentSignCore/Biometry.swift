@@ -12,18 +12,22 @@ public enum Biometry {
     /// says nothing in the app. Only the app keeps values and compares them.
     static var isExtension = Bundle.main.bundleURL.pathExtension == "appex"
 
-    /// Names the set without telling it. Nil: not known, for example while Touch ID is locked, or in
-    /// an extension.
-    public static var state: String? { isExtension ? nil : read() }
+    /// For tests.
+    static var systemVersion = ProcessInfo.processInfo.operatingSystemVersion.majorVersion
+
+    /// Names the set without telling it, after the major version of the system: "27.<hash>". Nil: not known, for
+    /// example while Touch ID is locked, or in an extension.
+    public static var state: String? { isExtension ? nil : read().map { "\(systemVersion).\($0)" } }
 
     static func state(of context: LAContext) -> String? {
         guard context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil), let d = context.evaluatedPolicyDomainState else { return nil }
         return Data(SHA256.hash(data: d)).base64URL
     }
 
-    /// Something unknown is not a change.
+    /// Something unknown is not a change. A new major version of the system can give another value for the same
+    /// faces, so a value of another version, or an old one with no version, says nothing.
     public static func changed(_ kept: String?, now: String?) -> Bool {
-        guard let kept, let now else { return false }
+        guard let kept, let now, let version = now.firstIndex(of: "."), kept.hasPrefix(now[...version]) else { return false }
         return kept != now
     }
 

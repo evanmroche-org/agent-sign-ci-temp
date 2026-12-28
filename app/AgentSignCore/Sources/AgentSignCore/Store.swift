@@ -212,11 +212,18 @@ public enum Store {
         try? update { set(keyStates, keyBiometry.merging([name: dead]) { $1 }) }
     }
 
-    /// Starts the record of keys that have none. A later change then shows. It says nothing about now.
+    /// Starts the record of keys that have none, or one of another system version. A later change then shows. It says
+    /// nothing about now. A change that shows now stays as `dead`, so a good signature in the notification card can
+    /// take it away.
     public static func startKeyStates(_ names: [String]) {
-        let new = names.filter { keyBiometry[$0] == nil }
-        guard !new.isEmpty, let now = Biometry.state else { return }
-        try? update { set(keyStates, keyBiometry.merging(new.map { ($0, now) }) { old, _ in old }) }
+        guard let now = Biometry.state else { return }
+        func new() -> [String: String] {
+            let kept = keyBiometry
+            let other = names.filter { kept[$0] != now && kept[$0] != dead }
+            return Dictionary(other.map { ($0, Biometry.changed(kept[$0], now: now) ? dead : now) }) { $1 }
+        }
+        guard !new().isEmpty else { return }
+        try? update { set(keyStates, keyBiometry.merging(new()) { $1 }) }
     }
 
     public static func forgetKeyState(_ name: String) {

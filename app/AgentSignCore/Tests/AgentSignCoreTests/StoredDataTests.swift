@@ -29,6 +29,7 @@ final class StoredDataTests: XCTestCase {
         try? FileManager.default.removeItem(atPath: NSHomeDirectory() + "/Library/Preferences/\(suite).plist")
         try? FileManager.default.removeItem(at: dir)
         Biometry.read = { Biometry.state(of: .init()) }
+        Biometry.systemVersion = ProcessInfo.processInfo.operatingSystemVersion.majorVersion
     }
 
     private func write(_ name: String, _ text: String) throws { try Data(text.utf8).write(to: dir.appendingPathComponent(name)) }
@@ -83,7 +84,7 @@ final class StoredDataTests: XCTestCase {
         let s = DeskStore(dir: dir)
         Biometry.read = { "finger" }
         s.noteKeyWorks(s.keys[0])
-        XCTAssertEqual(s.keys[0].biometry, "finger")
+        XCTAssertEqual(s.keys[0].biometry, Biometry.state)
         XCTAssertEqual(try s.trust(print2, as: " db-01 ", relay: "vm"), [])
         XCTAssertEqual(try read("keys.json", [OldKey].self).map(\.name), ["mac-git", "yk-login"])
         XCTAssertEqual(try read("pins.json", [String: String].self), [print1: "server", print2: "db-01"])
@@ -377,7 +378,48 @@ final class StoredDataTests: XCTestCase {
         XCTAssertEqual(Store.deadKeys(["login", "git"]), [], "a new key")
     }
 
+    /// A new major version of iOS can give another value for the same faces.
+    func testANewSystemDoesNotMakeKeysDead() throws {
+        let names = ["login", "git", "ssh-ca"]
+        Biometry.systemVersion = 26
+        Biometry.read = { "a" }
+        Store.startKeyStates(names)
+        Store.noteKeyDead("git")
+        Biometry.systemVersion = 27
+        Biometry.read = { "b" }
+        XCTAssertEqual(Store.deadKeys(names), ["git"], "it refused to sign")
+        Store.startKeyStates(names)
+        XCTAssertEqual(Store.deadKeys(names), ["git"])
+        Biometry.read = { "c" }
+        XCTAssertEqual(Store.deadKeys(names), names, "the record started again")
+
+        // A record from before the version was in it.
+        defaults.set(try JSONEncoder().encode(["login": "a", "git": "dead"]), forKey: "keyStates")
+        XCTAssertEqual(Store.deadKeys(names), ["git"])
+        Store.startKeyStates(names)
+        XCTAssertEqual(Store.deadKeys(names), ["git"])
+        Biometry.read = { "d" }
+        XCTAssertEqual(Store.deadKeys(names), names)
+    }
+
+    /// The app called the keys dead, and then one of them signed in the notification card.
+    func testAGoodSignatureInTheCardTakesTheMarkAway() {
+        defer { Biometry.isExtension = false }
+        Biometry.read = { "a" }
+        Store.startKeyStates(["login", "git"])
+        Biometry.read = { "b" }
+        Store.startKeyStates(["login", "git"])
+        XCTAssertEqual(Store.deadKeys(["login", "git"]), ["login", "git"])
+        Biometry.isExtension = true
+        Store.noteKeyWorks("git")
+        Biometry.isExtension = false
+        XCTAssertEqual(Store.deadKeys(["login", "git"]), ["login"])
+        Store.startKeyStates(["login", "git"])
+        XCTAssertEqual(Store.deadKeys(["login", "git"]), ["login"])
+    }
+
     func testDeadKeys() throws {
+        Biometry.systemVersion = 26
         Biometry.read = { "a" }
         Store.noteKeyWorks("login")
         XCTAssertEqual(Store.deadKeys(["login", "git"]), [])
@@ -392,13 +434,13 @@ final class StoredDataTests: XCTestCase {
         XCTAssertEqual(Store.deadKeys(["login"]), [])
 
         let s = DeskStore(dir: dir)
-        let touch = DeskStore.DeskKey(name: "mac-git", line: "x", source: .enclave, protection: .touchID, biometry: "a")
-        let password = DeskStore.DeskKey(name: "mac-login", line: "y", source: .enclave, protection: .password, biometry: "a")
+        let touch = DeskStore.DeskKey(name: "mac-git", line: "x", source: .enclave, protection: .touchID, biometry: "26.a")
+        let password = DeskStore.DeskKey(name: "mac-login", line: "y", source: .enclave, protection: .password, biometry: "26.a")
         try s.saveKeys([touch, password])
         XCTAssertEqual(s.deadKeys(), ["mac-git"], "the login password still guards the other")
         s.noteKeyWorks(password)
         s.noteKeyWorks(touch)
-        XCTAssertEqual(s.keys.map(\.biometry), ["c", "a"])
+        XCTAssertEqual(s.keys.map(\.biometry), ["26.c", "26.a"])
         XCTAssertEqual(s.deadKeys(), [])
     }
 
