@@ -12,6 +12,7 @@ stub journalctl <<J
 #!/bin/bash
 [ ! -e "$T/journal-fails" ] || { echo "journalctl: stand-in failure" >&2; exit 1; }
 [ ! -e "$T/no-log" ] || exit 0
+[ ! -e "$T/own-units" ] || [[ "\$*" = *" + _UID=0 _SYSTEMD_SLICE=system-ssh.slice "* ]] || exit 0
 since=0; upto=99999999999; unix=0
 while [ \$# -gt 0 ]; do
   case "\$1" in --since) since=\${2#@}; shift ;; --until) upto=\${2#@}; shift ;; short-unix) unix=1 ;; esac
@@ -168,7 +169,8 @@ export RUNTIME_DIRECTORY=$T/run
 : >"$T/ntfy.log"
 has "no login line, new connection" "$(cap)" "^keep: .*not logged in yet"
 echo 200 >"$T/age"
-out=$(cap)
+out=$(cap); rc=$?
+eq "no login line: exit status" "$rc" 1
 has "no login line: says so" "$out" "^keep: .*no Accepted line found"
 cap >/dev/null
 eq "no login line: one message for two runs" "$(grep -c 'No Accepted line' "$T/ntfy.log")" 1
@@ -193,8 +195,10 @@ if command -v systemd-socket-activate >/dev/null; then
   open "the connection is there" "$pid_z"
   has "the listener is dual-stack" "$(PATH=$PATH:/usr/sbin ss -tnH state established "( sport = :$port )")" "::ffff:127\.0\.0\.1\]:$port_z"
   sleep 3
+  touch "$T/own-units"   # each connection logs in a unit of its own
   has "ends its connections" "$(CONF=$T/cap4.conf cap)" "^ending: 127\.0\.0\.1:$port_z "
   closed "it is gone" "$pid_z"
+  rm "$T/own-units"
   port=$first
 fi
 

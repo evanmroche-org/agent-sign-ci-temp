@@ -103,8 +103,8 @@ The cap ends the SSH connection. A command that runs without a terminal can go o
 4. Check it: `agent-sign-session-cap --dry-run`. It needs bash, `ss` (package `iproute2`), `journalctl`, and
    GNU `date`. If your sshd unit is `sshd.service`, set `SSHD_UNIT`.
 
-The cap exits 1, and its unit shows as failed, when `ss` or `journalctl` fails, or when `RELAY_NAME`
-is set and `ca.fp` has no fingerprint. It still applies `MAX_AGE` and `HARD_MAX`, and the timer runs
+The cap exits 1, and its unit shows as failed, when `ss` or `journalctl` fails, when `RELAY_NAME`
+is set and `ca.fp` has no fingerprint, or when it finds no login line for a connection. It still applies `MAX_AGE` and `HARD_MAX`, and the timer runs
 it again after a minute. `no Accepted line found` in its output means that only `MAX_AGE` applies to
 that connection. Then check `SSHD_UNIT`, sshd's `LogLevel` (`INFO` or higher), and the journal.
 

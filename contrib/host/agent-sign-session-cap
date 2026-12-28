@@ -180,8 +180,11 @@ use_log=0
 if [ "${#peers[@]}" -gt 0 ] && { [ -n "$CA_FP" ] || [ -n "$LOGIN_FP" ]; }; then
   use_log=1
   [ "$oldest" -le "$HARD_MAX" ] || oldest=$HARD_MAX
+  # With an ssh.socket that starts one sshd for each connection (as on Ubuntu 22.04), the unit is
+  # ssh@<connection>.service. All of these are in one slice.
+  slice=${SSHD_UNIT%.service}; slice=${slice%%@*}; slice=system-${slice//-/\\x2d}.slice
   log=$(set -o pipefail
-    journalctl _UID=0 _SYSTEMD_UNIT="$SSHD_UNIT" --since "@$((now - oldest - 600))" -o short-unix |
+    journalctl _UID=0 _SYSTEMD_UNIT="$SSHD_UNIT" + _UID=0 _SYSTEMD_SLICE="$slice" --since "@$((now - oldest - 600))" -o short-unix |
       { grep -F ': Accepted ' || true; }) || warn "journalctl failed. Certificate windows are not applied to every connection."
   while IFS= read -r l; do
     l=${l%$'\r'}   # sshd's own log file ends lines with CR LF
@@ -242,6 +245,7 @@ for c in "${!peers[@]}"; do
       note=" (not logged in yet)"                 # LoginGraceTime is 120 s, plus jitter
     else
       note=" (no Accepted line found: only the cap of $(dur "$MAX_AGE") applies. Check SSHD_UNIT, sshd's LogLevel, and the journal)"
+      rc=1
       unlogged="$unlogged$port ${procs[$c]}"$'\n'
       if [ -n "$warned" ] && ! grep -qxF "$port ${procs[$c]}" "$warned" 2>/dev/null; then
         new_unlogged="$new_unlogged $peer"
