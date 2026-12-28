@@ -173,6 +173,7 @@ jobs:
   publish:
     needs: [verify, smoke]
     runs-on: ubuntu-24.04
+    # The clone is main, not the release. The script reads the keys on main and the signature with git only.
     timeout-minutes: 15
     permissions:
       contents: write # the tag and the release
@@ -183,8 +184,8 @@ jobs:
         with:
           ref: ${{ github.workflow_sha }}
           path: tools
-          sparse-checkout: .github/scripts
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: files-*
@@ -203,10 +204,11 @@ jobs:
         with:
           subject-path: ${{ runner.temp }}/files/*
       - name: Publish
+        working-directory: tools
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.verify.outputs.version }}
           COMMIT: ${{ needs.verify.outputs.commit }}
         run: >-
-          tools/.github/scripts/release-publish.sh publish
+          .github/scripts/release-publish.sh publish
           "$RUNNER_TEMP/files" "$VERSION" "$COMMIT" "$RUNNER_TEMP/notes/notes.md"

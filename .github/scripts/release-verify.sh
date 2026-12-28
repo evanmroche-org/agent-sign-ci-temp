@@ -7,8 +7,10 @@
 #   a release with a problem           exit 1
 # The rules are those of agent-sign-update: is_release, verify, and check_revoked. The keys come from the
 # trusted release before this one, so a commit does not vouch for its own new key. The first release has only
-# its own keys. The version must also be higher than the last one.
-# It needs a full clone with origin/main, gh with a token that reads the repo, and jq.
+# its own keys. The version must also be higher than the last one, and the key must still be on main.
+# Only the line of first parents can have a release before this one. Another person can put a commit with a
+# release subject and a key of their own into a branch, and the merge brings it to main.
+# Run it in a full clone. It needs gh with a token that reads the repo, and jq.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 # shellcheck disable=SC1091
@@ -18,22 +20,12 @@ marker="Agent Sign release: "
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 
-g() { GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_NO_REPLACE_OBJECTS=1 git "$@"; }
-# signed <commit> <allowed_signers>: when git cannot finish the check, that is no answer.
-signed() {
-  local rc=0
-  g -c gpg.format=ssh -c "gpg.ssh.allowedSignersFile=$2" -c gpg.minTrustLevel=fully \
-    -c gpg.ssh.program=/usr/bin/ssh-keygen -c gpg.program=/bin/false \
-    -c gpg.openpgp.program=/bin/false -c gpg.x509.program=/bin/false verify-commit "$1" >/dev/null 2>&1 || rc=$?
-  [ "$rc" -le 1 ] || die "cannot check the signature of $1: git ended with $rc"
-  return "$rc"
-}
 subject() { g cat-file commit "$1" | awk 'body && !n++ { print } /^$/ { body = 1 }'; }
 is_release() { [[ "$(subject "$1")" == "$marker"*[![:space:]]* ]]; }
 version_of() { subject "$1" | awk '{ print $4 }'; }
 # keeps <commit> <release>: true when the allowed_signers of the commit holds the key that signed the release.
 keeps() {
-  g cat-file blob "$1:allowed_signers" >"$T/at" 2>/dev/null || : >"$T/at"
+  signers "$1" "$T/at"
   signed "$2" "$T/at"
 }
 # revoked <release> <base>: true when a trusted commit between the two removed the key that signed the
@@ -59,11 +51,11 @@ revoked() {
 # is no trusted release before it.
 trusted() {
   why="no key in its own allowed_signers signed it"
-  g cat-file blob "$1:allowed_signers" >"$T/own" 2>/dev/null || return 1
+  signers "$1" "$T/own"
   signed "$1" "$T/own" || return 1
   [ -n "$2" ] || return 0
   why="no key in the allowed_signers of the last release $2 signed it"
-  g cat-file blob "$2:allowed_signers" >"$T/base" || die "cannot read the allowed_signers of $2"
+  signers "$2" "$T/base"
   signed "$1" "$T/base" || return 1
   why="a later signed commit revoked the key that signed it"
   ! revoked "$1" "$2"
@@ -83,7 +75,7 @@ ci_passed() {
 }
 
 is_commit "$commit" || die "the commit must have 40 lower-case hex digits"
-g merge-base --is-ancestor "$commit" refs/remotes/origin/main 2>/dev/null || die "$commit is not on main"
+fetch_main
 if ! is_release "$commit"; then
   notice "$commit is not a release. There is nothing to publish."
   echo "release=false" >>"$GITHUB_OUTPUT"
@@ -91,8 +83,10 @@ if ! is_release "$commit"; then
 fi
 ci_passed || die "the job check of ci did not pass for the push of $commit to main"
 
+# First the release alone. So when git cannot check signatures at all, the script stops here.
+trusted "$commit" "" || die "refuse the release $commit: $why"
 base="" last="" why=""
-g rev-list --reverse --topo-order --fixed-strings --grep="$marker" "$commit" >"$T/releases"
+g rev-list --first-parent --reverse --fixed-strings --grep="$marker" "$commit" >"$T/releases"
 while read -r c; do
   [ "$c" != "$commit" ] || continue
   is_release "$c" || continue
@@ -104,6 +98,14 @@ while read -r c; do
   v=$(version_of "$c")
   if is_version "$v"; then last=$v; fi
 done <"$T/releases"
+# The releases on GitHub say if this script missed one. A release that came later does not matter.
+"$here/release-publish.sh" published >"$T/published" || { cat "$T/published"; exit 1; }
+while read -r v c; do
+  g merge-base --is-ancestor "$c" refs/remotes/origin/main 2>/dev/null || die "the published release v$v is on $c, which is not on main"
+  if g merge-base --is-ancestor "$commit" "$c"; then continue; fi
+  [ -n "$base" ] || die "$commit has no trusted release before it, but v$v is published"
+  g merge-base --is-ancestor "$c" "$base" || die "the last trusted release $base is older than the published release v$v"
+done <"$T/published"
 trusted "$commit" "$base" || die "refuse the release $commit: $why"
 if [ -n "$base" ]; then
   echo "the last release is $base${last:+, version $last}"
@@ -120,6 +122,8 @@ if [ "$state" = published ]; then
   echo "release=false" >>"$GITHUB_OUTPUT"
   exit 0
 fi
+
+main_has_key
 
 # The text below "## <version>" or "## <version>, <date>". Its links are relative to the root of the repo.
 g cat-file blob "$commit:CHANGELOG.md" 2>/dev/null >"$T/changelog" || : >"$T/changelog"

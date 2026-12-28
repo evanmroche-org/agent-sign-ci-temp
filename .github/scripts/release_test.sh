@@ -25,7 +25,8 @@ want() {
 }
 
 # --- The stand-in for gh. $GH has releases.json, refs.json, runs.json, jobs.json, and the uploaded files.
-# GH_FAIL: "upload" stops in the middle of the uploads, "damage" changes a file, "forbid" refuses a target.
+# GH_FAIL: "upload" stops in the middle of the uploads, "damage" changes a file, "forbid" refuses a target,
+# "retag" puts the new tag on another commit. The program $GH/hook runs when the uploads are there.
 mkdir -p "$T/bin"
 cat >"$T/bin/gh" <<'GH'
 #!/bin/bash
@@ -81,12 +82,13 @@ case "$method $path" in
   "GET git/matching-refs/tags/"*) jq --arg r "refs/tags/$id" '[.[] | select(.ref | startswith($r))]' "$GH/refs.json" ;;
   "GET git/tags/"*) jq '{object: {type: "commit", sha: .peeled}}' "$GH/tag.json" ;;
   "GET releases") cat "$GH/releases.json" ;;
-  "GET releases/"*/assets) id=${path#releases/}; jq --argjson i "${id%/assets}" '.[] | select(.id == $i) | .assets' "$GH/releases.json" ;;
+  "GET releases/"*/assets) if [ -x "$GH/hook" ]; then "$GH/hook"; fi; id=${path#releases/}; jq --argjson i "${id%/assets}" '.[] | select(.id == $i) | .assets' "$GH/releases.json" ;;
   "GET releases/assets/"*) cat "$GH/files/$id" ;;
   "DELETE releases/"*) change releases.json --argjson i "$id" 'map(select(.id != $i))' ;;
   "PATCH releases/"*)
     read -r tag target <<<"$(jq -r --argjson i "$id" '.[] | select(.id == $i) | "\(.tag_name) \(.target)"' "$GH/releases.json")"
     change releases.json --argjson i "$id" --arg l "$latest" 'map(if .id == $i then .draft = false | .latest = $l else . end)'
+    [ "${GH_FAIL:-}" != retag ] || target=0000000000000000000000000000000000000000
     [ -z "$target" ] || change refs.json --arg r "refs/tags/$tag" --arg c "$target" '. + [{ref: $r, object: {type: "commit", sha: $c}}]' ;;
   *) echo "gh stand-in: $method $path" >&2; exit 9 ;;
 esac
@@ -104,11 +106,12 @@ github() {
   echo '[]' >"$GH/refs.json"
   echo '{"jobs": [{"name": "go", "conclusion": "success"}, {"name": "check", "conclusion": "success"}]}' >"$GH/jobs.json"
 }
-repo() { rm -rf "$T/repo"; git init -q "$T/repo"; cd "$T/repo"; github; signers owner; as owner one; }
+# The repo is its own remote, so a fetch gets its branch main.
+repo() { rm -rf "$T/repo"; git init -q "$T/repo"; cd "$T/repo"; git remote add origin "$T/repo"; github; signers owner; as owner one; }
 # verify [commit]: as the workflow does it, after a push of HEAD to main.
 verify() {
   local c=${1:-$(git rev-parse HEAD)}
-  git update-ref refs/remotes/origin/main HEAD
+  git fetch -q origin +refs/heads/main:refs/remotes/origin/main
   : >"$GITHUB_OUTPUT"
   [ -n "${KEEP_RUNS:-}" ] || jq -n --arg c "$c" '{workflow_runs: [{id: 7, event: "push", head_branch: "main", head_sha: $c,
     head_repository: {full_name: "owner/repo"}}]}' >"$GH/runs.json"
@@ -179,7 +182,94 @@ signers owner
 as owner "Agent Sign release: 1.6.0"
 want 0 "version=1.6.0" "an unsigned commit revokes no key" verify
 
+# --- What a stranger can put into a merged branch, and what is on main after the release.
 git reset -q --hard "$good"
+bad=$( { git cat-file commit HEAD | sed '/^gpgsig /,/END SSH/d;/^$/,$d'; printf 'gpgsig garbage\n\nAgent Sign release: 1.5.5\n'; } |
+  git hash-object -t commit -w --stdin)
+git reset -q --hard "$bad"
+as owner "Agent Sign release: 1.6.0"
+want 0 "version=1.6.0" "an older release with a broken signature is no base and blocks nothing" verify
+want 1 "cannot check the signature of $bad" "a release with a broken signature stops the check" verify "$bad"
+git reset -q --hard "$good"
+signers second
+bad=$( { echo "tree $(git write-tree)"; echo "parent $good"; echo "author a <a@example.com> 1 +0000"; echo "committer a <a@example.com> 1 +0000"
+  printf 'gpgsig garbage\n\nx\n'; } | git hash-object -t commit -w --stdin)
+git reset -q --hard "$bad"
+signers owner
+as owner "Agent Sign release: 1.6.0"
+want 0 "version=1.6.0" "a commit with a broken signature revokes no key and blocks nothing" verify
+
+git reset -q --hard "$good"
+ln -sf "$(cat allowed_signers)" allowed_signers
+git add . && as owner "Agent Sign release: 1.6.0"
+want 1 "no key in its own allowed_signers signed it" "a link in place of allowed_signers holds no keys" verify
+
+git reset -q --hard "$good"
+signers owner second
+as owner "Agent Sign release: 1.6.0"
+as second "Agent Sign release: 1.7.0"
+late=$(git rev-parse HEAD)
+signers owner
+as owner "revoke"
+want 1 "is not in the allowed_signers of main" "a key that main revoked after the release does not count" verify "$late"
+
+git reset -q --hard "$good"
+git clone -q --depth 1 "file://$T/repo" "$T/shallow"
+want 1 "shallow" "a shallow clone stops the check" bash -c 'cd "$1" && "$2" "$3" "$4"' sh "$T/shallow" "$here/release-verify.sh" "$good" "$T/notes"
+
+# A pull request from before the first release has a release of its own, and does not show it in its changes.
+repo
+git checkout -q -b pr
+signers stranger
+as stranger "Agent Sign release: 0.1"
+stranger=$(git rev-parse HEAD)
+signers owner
+git commit -q -m "restore"
+git checkout -q main
+as owner "Agent Sign release: 1.0"
+first=$(git rev-parse HEAD)
+git checkout -q pr
+git merge -q -m "merge main" main
+git checkout -q main
+git merge -q --no-ff -m "land the pull request" pr
+as owner "Agent Sign release: 1.1"
+want 0 "the last release is $first, version 1.0" "a release in a merged branch is not the base" verify
+released() { jq -n --arg t "$1" '[{id: 1, tag_name: $t, draft: false, author: {login: "github-actions[bot]"}, assets: []}]' >"$GH/releases.json"
+  jq -n --arg r "refs/tags/$1" --arg c "$2" '[{ref: $r, object: {type: "commit", sha: $c}}]' >"$GH/refs.json"; }
+released v1.0 "$first"
+want 0 "version=1.1" "the published release is the base" verify
+released v1.0.5 "$(git rev-parse HEAD~1)"
+want 1 "older than the published release v1.0.5" "a base below the published release is an error" verify
+released v0.1 "$(git rev-list --max-parents=0 HEAD)"
+want 0 "version=1.1" "a published release below the base is fine" verify
+released v9 "$(git commit-tree -m x 'HEAD^{tree}')"
+want 1 "is not on main" "a published release off main is an error" verify
+# main went to a branch of another person with no merge commit, so its first parents miss the releases.
+git checkout -q -b forward "$stranger"
+git rm -q --cached allowed_signers
+signers owner
+as owner "restore"
+git merge -q --no-ff -m "merge main" main
+git checkout -q -B main forward
+as owner "Agent Sign release: 1.2"
+released v1.1 "$(git rev-parse HEAD^^2)"
+want 1 "older than the published release v1.1" "main on a branch of another person is an error" verify
+repo
+as owner "Agent Sign release: 1.0"
+first=$(git rev-parse HEAD)
+signers owner stranger
+git commit -q -m "a new key with no signature"
+as stranger "Agent Sign release: 1.1"
+released v0.9 "$(git rev-parse "$first~1")"
+want 1 "no trusted release before it" "no base next to a published release is an error, not a first release" verify "$first"
+released v1.1 "$(git rev-parse HEAD)"
+want 0 "This is the first release" "the first release can be published after a newer one" verify "$first"
+
+repo
+as owner "Agent Sign release: 1.4.0"
+as owner "between"
+as owner "Agent Sign release: 1.5.0 clearer cards"
+good=$(git rev-parse HEAD)
 git checkout -q --detach
 as owner "Agent Sign release: 3"
 side=$(git rev-parse HEAD)
@@ -302,6 +392,30 @@ github
 jq -n '[{ref: "refs/tags/v1.5.0", object: {type: "tag", sha: "abc"}}]' >"$GH/refs.json"
 jq -n --arg c "$commit" '{peeled: $c}' >"$GH/tag.json"
 want 0 "Published v1.5.0" "an annotated tag counts as its commit" publish
+
+# hook <commands>: they run between the upload and the publishing.
+hook() { github; printf '#!/bin/bash\nset -e\n%s\n' "$1" >"$GH/hook"; chmod +x "$GH/hook"; }
+export other commit
+# shellcheck disable=SC2016 # The hook expands it.
+hook 'jq -n --arg c "$other" "[{ref: \"refs/tags/v1.5.0\", object: {type: \"commit\", sha: \$c}}]" >"$GH/refs.json"'
+want 1 "the tag v1.5.0 is on $other" "a tag that comes during the upload is an error" publish
+want 0 "" "and the draft stays a draft" is releases '.[0].draft'
+# main revokes the key during the upload.
+before=$(git rev-parse HEAD)
+git checkout -q --detach
+signers stranger
+as owner "revoke"
+git update-ref refs/revoked HEAD
+git checkout -q main
+git reset -q --hard "$before"
+hook "git update-ref refs/heads/main refs/revoked"
+want 1 "is not in the allowed_signers of main" "a key that main revokes during the upload stops the release" publish
+want 0 "" "and also that draft stays a draft" is releases '.[0].draft'
+git reset -q --hard "$before"
+github
+want 1 "shallow" "a shallow clone cannot publish" bash -c 'cd "$1" && shift && "$@"' sh "$T/shallow" \
+  "$here/release-publish.sh" publish "$files" 1.5.0 "$commit" "$T/notes"
+
 echo x >>"$files/agent-sign-contrib-1.5.0.tar.gz"
 github
 want 1 "do not match SHA256SUMS" "a file that changed after SHA256SUMS fails" publish

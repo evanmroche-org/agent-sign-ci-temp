@@ -3,11 +3,14 @@
 #   .github/scripts/release-publish.sh state <version> <commit>
 #       Prints "published" when the release is complete, and "none" when it is not published yet. A tag on
 #       another commit, or a published release with other files, is an error.
+#   .github/scripts/release-publish.sh published
+#       Prints "<version> <commit>" for each published release with a tag v<version>.
 #   .github/scripts/release-publish.sh sums <folder> <version>
 #       Checks that the folder has each file of the release and no other one, and writes SHA256SUMS.
 #   .github/scripts/release-publish.sh publish <folder> <version> <commit> <notes file>
 #       Makes a draft, uploads, compares what GitHub holds with SHA256SUMS, and publishes the draft.
-#       After a run that stopped, run it again: it replaces the draft of that run.
+#       After a run that stopped, run it again: it replaces the draft of that run. Run it in a full clone,
+#       because it looks at the newest main just before it publishes the draft.
 # It needs gh, GITHUB_REPOSITORY, and jq. "publish" needs a token that can write contents.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -69,6 +72,16 @@ state() {
   download "$id" || die "the published release $tag does not have the files that this script makes. Nothing changed"
   state=published
 }
+cmd_published() {
+  local t
+  releases | jq -r '.[] | select(.draft == false) | .tag_name' >"$T/tags" || die "cannot read the releases"
+  while read -r tag; do
+    is_version "${tag#v}" && [ "$tag" != "${tag#v}" ] || continue
+    t=$(tag_commit </dev/null) || die "cannot read the tag $tag"
+    [ -n "$t" ] || die "the published release $tag has no tag"
+    echo "${tag#v} $t"
+  done <"$T/tags"
+}
 # highest: true when no published release has a higher version.
 highest() {
   local t
@@ -123,6 +136,11 @@ cmd_publish() {
   [[ "$id" =~ ^[0-9]+$ ]] || die "cannot find one draft for $tag"
   download "$id" || die "GitHub does not hold the files of the draft $id as they were built"
   cmp -s "$dir/SHA256SUMS" "$T/held/SHA256SUMS" || die "GitHub holds another SHA256SUMS"
+  # The upload took some time. So look again at what can change: the keys on main, and the tag.
+  fetch_main
+  main_has_key
+  tagged=$(tag_commit) || die "cannot read the tag $tag"
+  if [ -n "$tagged" ] && [ "$tagged" != "$commit" ]; then die "the tag $tag is on $tagged, not on $commit"; fi
   if highest; then latest=true; else latest=false; fi
   gh api -X PATCH "repos/$repo/releases/$id" -F draft=false -f make_latest="$latest" >/dev/null
   for _ in 1 2 3 4 5; do
@@ -139,7 +157,8 @@ case "$cmd" in
   state) version=$2 commit=$3 ;;
   sums) dir=$2 version=$3 commit="" ;;
   publish) dir=$2 version=$3 commit=$4 notes=$5 ;;
-  *) die "usage: release-publish.sh state|sums|publish" ;;
+  published) cmd_published; exit 0 ;;
+  *) die "usage: release-publish.sh state|published|sums|publish" ;;
 esac
 is_version "$version" || die "bad version"
 if [ "$cmd" != sums ] && ! is_commit "$commit"; then die "bad commit"; fi

@@ -110,6 +110,9 @@ Wait until the job `check` is green. Then push `main`:
 git push origin main
 ```
 
+Never fast-forward `main` to a branch of another person, because the release checks look for earlier releases only
+on the line of first parents.
+
 This is not a release, so nothing installs it now. The next release installs it on every part, as root on
 each relay. So read the whole change before you merge it.
 
