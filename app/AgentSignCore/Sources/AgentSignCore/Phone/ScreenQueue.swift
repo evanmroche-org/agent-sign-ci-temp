@@ -13,8 +13,24 @@ public struct ScreenQueue<Sheet: Identifiable, Notice> {
     private var notices: [Notice] = []
     /// A sheet or a notice still moves away.
     private var isClosing = false
+    /// A window of iOS has the screen.
+    private var isHeld = false
 
     public init() {}
+
+    /// Keeps the place for a window of iOS. False: something is open or waits, so it gets no place.
+    public mutating func hold() -> Bool {
+        guard sheet == nil, notice == nil, !isClosing, !isHeld, sheets.isEmpty, notices.isEmpty else { return false }
+        isHeld = true
+        return true
+    }
+
+    /// The window of iOS is gone. A second call changes nothing.
+    public mutating func release() {
+        guard isHeld else { return }
+        isHeld = false
+        next()
+    }
 
     /// The open sheet and those after it.
     public var all: [Sheet] { [sheet].compactMap { $0 } + sheets }
@@ -65,7 +81,7 @@ public struct ScreenQueue<Sheet: Identifiable, Notice> {
     }
 
     private mutating func next() {
-        guard sheet == nil, notice == nil, !isClosing else { return }
+        guard sheet == nil, notice == nil, !isClosing, !isHeld else { return }
         // The result of the last sheet comes before the next sheet.
         if !notices.isEmpty { notice = notices.removeFirst() }
         else if !sheets.isEmpty { sheet = sheets.removeFirst() }

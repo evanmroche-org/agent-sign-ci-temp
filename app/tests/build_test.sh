@@ -28,6 +28,8 @@ stub xcode-select <<'S'
 cat "$T/ctl/xcode"
 S
 stub xcodegen <<'S'
+mkdir -p App
+echo '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict/></plist>' > App/AgentSign.entitlements
 echo "xcodegen $AGENT_SIGN_BUNDLE_ID profiles '${AGENT_SIGN_PROFILE_APP-not set}' '${AGENT_SIGN_PROFILE_SERVICE-not set}' '${AGENT_SIGN_PROFILE_CONTENT-not set}' links '${AGENT_SIGN_PRIVACY_URL-not set}' '${AGENT_SIGN_SUPPORT_URL-not set}' push '${AGENT_SIGN_PUSH_GATEWAY-not set}' '${AGENT_SIGN_PUSH_GATEWAY_KEY-not set}' manifest '${AGENT_SIGN_PRIVACY_FOLDER-not set}'" >> "$T/log"
 S
 stub security <<'S'
@@ -211,6 +213,7 @@ rm "$env"; want 0 "iphonesimulator/AgentSign.app" "sim with no settings" sim
 logged "with empty settings for XcodeGen" "profiles '' '' '' links 'https://example.com/privacy' 'https://example.com/support'"
 good
 AGENT_SIGN_PRIVACY_URL=https://example.net want 0 "" "a build with no pages" build
+is "another build may not ask for the age range" "$(grep -c declared-age-range "$T/tree/app/App/AgentSign.entitlements" || true)" 0
 logged "with empty pages, not the ones of the environment" "links '' ''"
 # shellcheck disable=SC2016
 for v in http://example.com example.com 'https://' 'https://example.com/a b' 'https://example.com/$(HOME)' 'https://example.com/${HOME}' 'HTTPS://example.com'; do
@@ -300,6 +303,7 @@ cloud
 want 12 "set AGENT_SIGN_BUILD_ENV" "automatic signing with the file of the daily app" archive "$auto"
 export AGENT_SIGN_BUILD_ENV=$env
 want 0 "built: $auto/AgentSign.ipa" "archive with automatic signing" archive "$auto"
+is "the store app may ask for the age range" "$(grep -c declared-age-range "$T/tree/app/App/AgentSign.entitlements")" 1
 logged "the archive has a development signature" "|-allowProvisioningUpdates|CODE_SIGN_STYLE=Automatic|CODE_SIGN_IDENTITY=Apple Development|PROVISIONING_PROFILE_SPECIFIER=|AGENT_SIGN_APNS_RIGHT=development|"
 is "the archive and the export can make profiles" "$(grep -c -e '^archive|.*|-allowProvisioningUpdates|' -e '^-exportArchive|.*|-allowProvisioningUpdates|' "$T/log")" 2
 is "the options of automatic signing" "$(python3 -c 'import json, plistlib, sys
@@ -360,7 +364,7 @@ if command -v git >/dev/null; then
   tree=$T/tree
   git init -q "$T/clone"
   (cd "$tree" && tar -cf - app relay) | tar -C "$T/clone" -xf -
-  printf 'app/build/\n' > "$T/clone/.gitignore"
+  printf 'app/build/\napp/*/*.entitlements\n' > "$T/clone/.gitignore"
   save() { git -C "$T/clone" add -A; git -C "$T/clone" -c user.name=T -c user.email=t@example.com -c commit.gpgsign=false commit -q --allow-empty -m "$1"; }
   save one; save two; save "Agent Sign release: 1.5.0"
   mv "$tree" "$T/extracted"

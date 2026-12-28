@@ -140,6 +140,7 @@ def check_source():
 
 # --- The profiles.
 TIME_SENSITIVE = "com.apple.developer.usernotifications.time-sensitive"
+AGE_RANGE = "com.apple.developer.declared-age-range"
 
 
 def profile(path):
@@ -165,6 +166,8 @@ def check_profile(p, bid):
         why.append("it does not have production push")
     if bid == bundle and not e.get(TIME_SENSITIVE):
         why.append("it does not have time-sensitive notifications")
+    if bid == bundle and not e.get(AGE_RANGE):
+        why.append("it does not have the age range (Declared Age Range)")
     ends = p.get("ExpirationDate")
     if not isinstance(ends, datetime.datetime) or ends < datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None) + datetime.timedelta(days=7):
         why.append("it ends on %s" % (ends or "no date"))
@@ -215,6 +218,8 @@ def check_signature(path, name, bid, info):
         bad("%s has the push environment %s, not production" % (name, e.get("aps-environment")))
     if bid == bundle and not e.get(TIME_SENSITIVE):
         bad(name + " does not have time-sensitive notifications")
+    if bid == bundle and not e.get(AGE_RANGE):
+        bad(name + " does not have the right to ask for the age range")
     if e.get("keychain-access-groups") != [keychain] or info.get("AgentSignKeychainGroup") != keychain:
         bad("%s does not have the keychain group %s" % (name, keychain))
     if e.get("com.apple.security.application-groups") != [group]:
@@ -288,6 +293,8 @@ def check_app(app, package):
         bad("the app does not open pairing links (CFBundleURLTypes)")
     if main.get("AgentSignAPNSEnv") != "production":
         bad("the app asks for %s push, not production" % main.get("AgentSignAPNSEnv"))
+    if main.get("AgentSignAsksAge") != "YES":
+        bad("the app does not ask for the age range (AgentSignAsksAge)")
     for key, page in (("AgentSignPrivacyURL", "privacy policy"), ("AgentSignSupportURL", "support page")):
         if not re.match(r"https://[A-Za-z0-9]", str(main.get(key))):
             bad("the app has no https address of the %s (%s)" % (page, key))

@@ -142,9 +142,12 @@ broken "AgentSignContent.appex is not signed by the team" "another team" team
 broken "get-task-allow" "a debug right" set_key "$service/entitlements" get-task-allow true
 broken "push environment development" "development push in the signature" set_key "$app/entitlements" aps-environment '"development"'
 broken "AgentSign.app does not have time-sensitive notifications" "no time-sensitive right" set_key "$app/entitlements" com.apple.developer.usernotifications.time-sensitive ''
+broken "right to ask for the age range" "no age right" set_key "$app/entitlements" com.apple.developer.declared-age-range ''
+broken "does not ask for the age range" "a build that asks no age" set_key "$app/Info.plist" AgentSignAsksAge '"NO"'
 broken "bad profile: it does not have time-sensitive notifications" "a profile with no time-sensitive right" set_key "$app/embedded.mobileprovision" Entitlements/com.apple.developer.usernotifications.time-sensitive ''
 broken "does not have the keychain group ABCDE12345.com.example.agentsign" "another keychain group" set_key "$content/entitlements" keychain-access-groups '["ABCDE12345.other"]'
 broken "does not have the app group" "another app group" set_key "$service/entitlements" com.apple.security.application-groups '["group.other"]'
+broken "bad profile: it does not have the age range" "a profile with no age right" set_key "$app/embedded.mobileprovision" Entitlements/com.apple.developer.declared-age-range ''
 broken "bad profile: it is not an App Store profile" "a profile with devices" set_key "$app/embedded.mobileprovision" ProvisionedDevices '["0"]'
 broken "bad profile: it ends on" "a profile that ends in 6 days" set_key "$service/embedded.mobileprovision" ExpirationDate days:6
 broken "bad profile: it is not for com.example.agentsign.content" "the profile of another app" set_key "$content/embedded.mobileprovision" Entitlements/application-identifier '"ABCDE12345.*"'

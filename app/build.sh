@@ -528,6 +528,13 @@ xcb() {
 # make_archive [arguments]: the archive for the App Store, from a clean build. It changes the
 # developer account only with automatic signing.
 make_archive() {
+  # Only an app of the store may ask for the age range. Other builds keep their rights and profiles.
+  python3 -I -c 'import plistlib, sys
+with open(sys.argv[1], "rb") as f:
+    rights = plistlib.load(f)
+rights["com.apple.developer.declared-age-range"] = True
+with open(sys.argv[1], "wb") as f:
+    plistlib.dump(rights, f)' "$here/App/AgentSign.entitlements" || die 20 "cannot write the rights of the app"
   "${low[@]}" xcodebuild archive -project AgentSign.xcodeproj -scheme AgentSign -configuration Store -derivedDataPath "$tmp/dd" \
     -destination 'generic/platform=iOS' -archivePath "$tmp/AgentSign.xcarchive" "${settings[@]}" "$@" </dev/null ||
     die 20 "the build failed"

@@ -116,7 +116,11 @@ GitHub. The push service of version 1.1 keeps nothing about you for longer than 
 
 ## Children
 
-Agent Sign is a tool for people who run servers. It is not made for children. The app does not ask for your age.
+Agent Sign is a tool for people who run servers. It is not made for children. It is the same for every age.
+
+The law of some places, such as California and Texas, wants an app to ask for your age range. Only there, the app
+asks iOS for it, one time for each version. iOS can show a question, or give the range at once. The app does not
+use, keep, or send the answer. It keeps only the fact that this version asked.
 
 ## Contact
 

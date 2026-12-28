@@ -89,6 +89,8 @@ final class AppModel: ObservableObject {
     var closedCards: Set<String> = []
     var lastPushProblem: String?
     var asksChannel = false
+    /// Nil: only the App Store build asks for the age range.
+    let age = AppModel.newAgeSignal()
     private var watches: Set<AnyCancellable> = []
 
     init() {
@@ -121,6 +123,7 @@ final class AppModel: ObservableObject {
         await engine.stayInFront(look: {
             Banners.sweepExpired()
             reloadKeys(inFront: true)
+            askAge()
         }, isFree: { !showsDemo && screens.isFree(pages: path.count) }, ask: { screens.show(.banners($0, $1)) })
         await settings
     }
