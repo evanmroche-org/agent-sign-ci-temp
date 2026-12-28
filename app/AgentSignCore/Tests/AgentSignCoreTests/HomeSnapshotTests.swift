@@ -10,7 +10,7 @@ final class HomeSnapshotTests: XCTestCase {
     private static let day: TimeInterval = 24 * 3600
     private typealias Entry = PhoneKeys.Entry
 
-    private static func relay(_ name: String, _ change: (inout RelayState) -> Void = { _ in }) -> RelayState {
+    static func relay(_ name: String, _ change: (inout RelayState) -> Void = { _ in }) -> RelayState {
         let r = Relay(name: name, url: URL(string: "https://\(name).example.com")!, key: Data(repeating: UInt8(name.utf8.first!), count: 32).base64URL,
                       paired: now - 9 * day)
         var s = RelayState(relay: r, lastAnswer: now - 2)
@@ -30,7 +30,7 @@ final class HomeSnapshotTests: XCTestCase {
     private static let good = PhoneKeys(signing: PhoneKey.defaults.map { Entry(key: $0) }, transport: Entry(key: .transport))
 
     /// Everything works.
-    private static func ready(_ change: (inout HomeSnapshot) -> Void = { _ in }) -> HomeSnapshot {
+    static func ready(_ change: (inout HomeSnapshot) -> Void = { _ in }) -> HomeSnapshot {
         var h = HomeSnapshot(deviceName: "Ann’s iPhone", keys: good, relays: [relay("build-vm"), relay("mac-mini")],
                              app: AppLife(version: "1.4.0", channel: .appstore), time: time)
         change(&h)
@@ -552,7 +552,8 @@ final class HomeSnapshotTests: XCTestCase {
     func testBannerStates() {
         let t = Self.now, sent = PushSent(token: "aa", env: "production", key: nil, app: nil, at: t)
         func state(_ choice: Bool?, _ push: RelayStatus.Push?, at: Date? = nil, sent: PushSent?, token: String? = "aa") -> BannerState {
-            .of(choice: choice, status: push.map { RelayStatus(version: "1", commit: "", push: $0) }, at: at ?? t + 1, sent: sent, token: token, env: "production", topic: "app")
+            .of(push.map { .of($0, topic: "app", env: "production") }, path: .direct, choice: choice, status: push.map { RelayStatus(version: "1", commit: "", push: $0) },
+                at: at ?? t + 1, sent: sent, token: token, env: "production")
         }
         let ok = RelayStatus.Push(mode: "direct", topic: "app", state: "ok")
         XCTAssertEqual(state(nil, ok, sent: nil), .notAsked)

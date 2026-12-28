@@ -24,7 +24,7 @@ final class PushTests: XCTestCase {
     let now = Date(timeIntervalSince1970: 1_800_000_000)
     let app = AppBuild(channel: "testflight", build: "1234.0", ends: 1_807_776_000)
     var fakes: [FakeRelay] = []
-    /// The keychain items, by account.
+    /// The keychain items, by account. The items for the tickets have "ticket " before it.
     var items: [String: [String: Any]] = [:]
     /// What the keychain answers in place of the items.
     var broken: OSStatus?
@@ -34,7 +34,11 @@ final class PushTests: XCTestCase {
     override func setUpWithError() throws {
         RelayClient.resetRoutes()
         Store.testDefaults = try XCTUnwrap(MemoryDefaults(suiteName: nil))
-        func account(_ q: CFDictionary) -> String { (q as! [String: Any])[kSecAttrAccount as String] as! String }
+        func isTicket(_ d: [String: Any]) -> Bool { (d[kSecAttrService as String] as! String).hasSuffix(".ticket") }
+        func account(_ q: CFDictionary) -> String {
+            let d = q as! [String: Any]
+            return (isTicket(d) ? "ticket " : "") + (d[kSecAttrAccount as String] as! String)
+        }
         Keys.copyMatching = { [unowned self] q, out in
             let d = q as! [String: Any]
             XCTAssertEqual(d[kSecClass as String] as? String, kSecClassGenericPassword as String)
@@ -49,8 +53,9 @@ final class PushTests: XCTestCase {
             }
             // Apple does not allow the data of all passwords in one query.
             if data { return errSecParam }
-            out?.pointee = items.values.map { $0.filter { $0.key != kSecValueData as String } } as CFTypeRef
-            return items.isEmpty ? errSecItemNotFound : errSecSuccess
+            let found = items.values.filter { isTicket($0) == isTicket(d) }
+            out?.pointee = found.map { $0.filter { $0.key != kSecValueData as String } } as CFTypeRef
+            return found.isEmpty ? errSecItemNotFound : errSecSuccess
         }
         Keys.addItem = { [unowned self] q, _ in
             if let broken { return broken }
@@ -90,6 +95,16 @@ final class PushTests: XCTestCase {
 
     let rid = "abcdefghijklmnopqrstuv"
 
+    /// A file with test values of the relay. The Linux harness puts the package at another depth.
+    static func vectors(_ name: String) throws -> Data {
+        var dir = URL(fileURLWithPath: #filePath), file = dir
+        repeat {
+            dir.deleteLastPathComponent()
+            file = dir.appendingPathComponent("relay/internal/pushwire/testdata/\(name)")
+        } while dir.path != "/" && !FileManager.default.fileExists(atPath: file.path)
+        return try Data(contentsOf: file)
+    }
+
     // MARK: The sealed part
 
     /// The same file as the Go tests of the relay.
@@ -99,13 +114,7 @@ final class PushTests: XCTestCase {
             struct Case: Decodable { var name: String; var key, blob: Data; var want: Want? }
             var good, bad: [Case]
         }
-        // The Linux harness puts the package at another depth.
-        var dir = URL(fileURLWithPath: #filePath), file = dir
-        repeat {
-            dir.deleteLastPathComponent()
-            file = dir.appendingPathComponent("relay/internal/pushwire/testdata/blob.json")
-        } while dir.path != "/" && !FileManager.default.fileExists(atPath: file.path)
-        let v = try JSONDecoder().decode(Vectors.self, from: Data(contentsOf: file))
+        let v = try JSONDecoder().decode(Vectors.self, from: Self.vectors("blob.json"))
         XCTAssertGreaterThanOrEqual(v.good.count, 2)
         XCTAssertGreaterThanOrEqual(v.bad.count, 9)
         for c in v.good {
