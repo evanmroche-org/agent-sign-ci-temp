@@ -9,6 +9,10 @@ public struct HistoryEntry: Codable, Equatable, Identifiable, Sendable {
         // Only on the Mac.
         case noTouch, noAnswer, noYubiKey, noMorePINs, notFetched
         case leftTo(String)
+
+        /// The relay says that this device approved, and this device sent no signature. No device has an
+        /// empty name.
+        static let approvedNotHere = approvedOn("")
     }
 
     public enum Event: String, Codable, Sendable {
@@ -131,8 +135,8 @@ public struct HistoryEntry: Codable, Equatable, Identifiable, Sendable {
         switch p {
         case .approved: return .approved
         case .denied: return .denied
-        case .tooLate(let by): return by.map { .approvedOn($0) } ?? .approved
-        case .elsewhere(.approve, let on): return on.map { .approvedOn($0) } ?? .approved
+        case .tooLate(let by): return by.map { .approvedOn($0) } ?? .approvedNotHere
+        case .elsewhere(.approve, let on): return on.map { .approvedOn($0) } ?? .approvedNotHere
         case .elsewhere(.deny, let on): return on.map { .deniedOn($0) } ?? .denied
         case .expired: return .expired
         case .ended: return .ended
@@ -148,6 +152,7 @@ public extension CardText {
     static func result(_ r: HistoryEntry.Result) -> String {
         switch r {
         case .approved: return "Approved"
+        case .approvedNotHere: return "The relay says approved, not signed here"
         case .approvedOn(let d): return "Approved on \(device(d))"
         case .denied: return "Denied"
         case .deniedOn(let d): return "Denied on \(device(d))"
@@ -171,6 +176,7 @@ public extension CardText {
         switch r {
         case .approved: return .ok
         case .refused: return .danger
+        case .approvedNotHere: return .notice
         case .failed, .notConfirmed, .noTouch, .noYubiKey, .noMorePINs, .notFetched: return .notice
         case .approvedOn, .denied, .deniedOn, .expired, .notKnown, .ended, .noAnswer, .leftTo: return .gray
         }
@@ -178,6 +184,7 @@ public extension CardText {
 
     static func symbol(_ r: HistoryEntry.Result) -> Symbols {
         switch r {
+        case .approvedNotHere: return .notice
         case .approved, .approvedOn: return .approved
         case .denied, .deniedOn: return .denied
         case .expired, .noAnswer: return .expired

@@ -297,7 +297,7 @@ final class RequestControllerTests: XCTestCase {
             Row(name: "deny, 409 denied", step: .deny, answer: conflict(w.ended("denied")), phase: .denied,
                 words: "Denied. Nothing was signed.", log: [.denied], haptic: [.light]),
             Row(name: "deny, 409 approved here", step: .deny, answer: conflict(w.ended("approved")), phase: .tooLate(by: nil),
-                words: "Too late: approved on this iPhone | The signature was already sent.", log: [.approved], haptic: [.warning]),
+                words: "Too late: approved on this iPhone | The signature was already sent.", log: [.approvedNotHere], haptic: [.warning]),
             Row(name: "deny, 409 approved elsewhere", step: .deny, answer: conflict(w.ended("failed", "approved on mac-desk")),
                 phase: .tooLate(by: "mac-desk"), words: "Too late: approved on mac-desk | The signature was already sent.",
                 log: [.approvedOn("mac-desk")], haptic: [.warning]),

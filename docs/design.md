@@ -703,6 +703,8 @@ Only the signed answer of the relay says how a request ended. The clock of the d
 - Each device keeps the last 500 lines. A line says what was asked, by whom, and how it ended.
 - A relay can make requests that end with no answer of the owner. Such ends count on one line, when the relay and the
   end are the same and less than a minute lies between them and the first one.
+- `Approved` with no other device means that this device sent the signature, and the relay took it. When the relay
+  says that this device approved, but it sent no signature, the line says `The relay says approved, not signed here`.
 - When the history is full, the oldest lines go first. Lines with a signature of the device go last.
 
 ### The demo

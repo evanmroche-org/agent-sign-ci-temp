@@ -124,6 +124,33 @@ final class UntrustedInputTests: XCTestCase {
         XCTAssertEqual(lines, ["Refused, vm, 45 requests in a minute", "Approved, vm"])
     }
 
+    /// A relay says "approved" for requests that nobody here saw. Those lines count on one line, claim no signature of this
+    /// Mac, and never push out a real approval.
+    func testARelayCannotWriteApprovals() async throws {
+        let q = DeskQueueTests()
+        try q.setUpWithError()
+        defer { q.tearDown() }
+        let h = try q.relay("vm"), d = q.desk()
+        q.add("good", to: h)
+        _ = await d.pollOnce()
+        for i in 0..<5 { q.add("x\(i)", to: h) }
+        FakeRelays.locked {
+            h.script = { c in
+                guard c.method == "GET", let id = c.path.split(separator: "/").last.map(String.init), var r = h.requests[id] else { return nil }
+                r.state = "approved"
+                return .json(200, try! JSONEncoder().encode(r))
+            }
+        }
+        _ = await d.pollOnce()
+        XCTAssertEqual(q.owner.cardCount, 1)
+        let all = q.store.history.entries()
+        XCTAssertEqual(all.map { CardText.history($0, withKey: true).second },
+                       ["The relay says approved, not signed here, vm, 5 requests in a minute", "Approved with mac-git, vm"])
+        XCTAssertEqual(all.map(\.hasSignature), [false, true])
+        XCTAssertEqual(HistoryEntry.result(.tooLate(by: nil)), .approvedNotHere)
+        XCTAssertEqual([CardText.tone(.approvedNotHere), CardText.tone(.approved)], [.notice, .ok])
+    }
+
     // MARK: known_hosts
 
     func testAByteThatIsNoUTF8HidesNoLine() throws {
