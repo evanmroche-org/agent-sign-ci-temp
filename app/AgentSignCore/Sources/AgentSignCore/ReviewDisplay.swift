@@ -103,7 +103,8 @@ enum ShownText {
         var spaces = 0, start = true
         func flush() {
             guard spaces > 0 else { return }
-            out.append(contentsOf: repeatElement(" ", count: keepIndent && start ? min(spaces, 4) : 1))
+            // `append(contentsOf:)` copies the whole text each time.
+            for _ in 0..<(keepIndent && start ? min(spaces, 4) : 1) { out.append(" ") }
             spaces = 0
         }
         for i in s.indices {

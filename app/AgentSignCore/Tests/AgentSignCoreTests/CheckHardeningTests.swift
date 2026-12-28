@@ -387,10 +387,10 @@ final class CheckHardeningTests: XCTestCase {
         let n = 1 << 20
         let nl = Data(repeating: 0x0A, count: n)
         let head = Data(commit("Subject\n").utf8)
-        func timed(_ what: String, _ body: () throws -> Void) rethrows {
+        func timed(_ what: String, limit: Double = 20, _ body: () throws -> Void) rethrows {
             let start = Date()
             try body()
-            XCTAssertLessThan(Date().timeIntervalSince(start), 20, what)
+            XCTAssertLessThan(Date().timeIntervalSince(start), limit, what)
         }
         timed("newlines") {
             let v = git(head + nl + Data("x".utf8))
@@ -424,6 +424,12 @@ final class CheckHardeningTests: XCTestCase {
                 r.caller = .init(user: long, cmdline: "ssh " + long, cwd: long, chain: [String](repeating: long, count: 3))
             }
             for r in v.rows { XCTAssertLessThan(r.value.unicodeScalars.count, 600, r.label) }
+        }
+        // One letter that is not ASCII takes the slow path. The phone draws a request again every 4 seconds.
+        let words = "é" + String(repeating: " a", count: n / 2 - 200)
+        timed("words", limit: 5) { XCTAssertEqual(git(commit(words)).status, .approvable) }
+        timed("words of the caller", limit: 5) {
+            _ = git(Data(commit().utf8), remote: words) { $0.caller = .init(user: words, cmdline: "ssh a " + words, cwd: "/" + words) }
         }
         timed("command line") { _ = login { $0.caller?.cmdline = "ssh " + String(repeating: "-o x ", count: n / 5) } }
     }
