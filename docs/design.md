@@ -661,6 +661,9 @@ Only the signed answer of the relay says how a request ended. The clock of the d
 - **Time left.** The iPhone counts to `expires`. It corrects its clock with the `Date` header that came
   with the last signed answer, and never shows more than `expires` minus `created`. The relay does not
   sign that header, so it changes only the number on the screen. "The desk signer" says how the Mac counts.
+- **Face ID and the signature.** The iPhone first asks for the face, and then signs with the same `LAContext`. So it
+  can close the window of Face ID. iOS does not close a window that the key itself opened. While Face ID is open, the
+  iPhone still asks the relay each 3 seconds. When another device answers, Face ID closes.
 - **The time is over.** The buttons go, and the device closes an open Face ID or Touch ID prompt. The card
   says `The time is over`, not "expired", and asks the relay for 35 seconds. When the relay says that the
   request is still open, the buttons come back after a new wait of 1 second. With no answer, the card says

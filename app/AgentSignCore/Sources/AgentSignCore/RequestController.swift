@@ -416,9 +416,11 @@ public final class RequestController: ObservableObject {
 
     // MARK: Asking the relay
 
-    /// Nil: not now. Never while the owner is asked or an answer is on its way.
+    /// Nil: not now. Never while an answer is on its way.
     private func askEvery(_ now: Date) -> TimeInterval? {
         switch phase {
+        // When another device answers, Face ID goes away.
+        case .waitingForOwner: return Self.refreshEvery
         case .loading, .loadFailed, .notReady, .ready, .signFailed, .denyNotSent, .notConfirmed: return Self.refreshEvery
         // Another request than the one that was opened.
         case .refused: return request == nil ? nil : Self.refreshEvery
@@ -614,7 +616,7 @@ struct RelayCalls: RequestRelay {
     var clockAhead: TimeInterval? { RelayClient.clockAhead(client.relay.rk) }
 }
 
-/// Signs with a key of the Secure Enclave. Face ID shows when the key is used.
+/// Signs with a key of the Secure Enclave, after Face ID.
 final class KeychainAttempt: SigningAttempt {
     let waiting = RequestPhase.Waiting.biometry
     private nonisolated let context = LAContext()
@@ -624,6 +626,7 @@ final class KeychainAttempt: SigningAttempt {
         return try await Task.detached(priority: .userInitiated) {
             guard let key = PhoneKey(name: r.key), let data = Data(base64Encoded: r.data) else { throw KeyError("Agent Sign cannot read the request.") }
             let sign = { (data: Data) in
+                try Keys.askOwner(key, reason: reason, context: context)
                 let signature = try Keys.sshSign(key, data, reason: reason, context: context)
                 Store.noteKeyWorks(key.raw)
                 return signature

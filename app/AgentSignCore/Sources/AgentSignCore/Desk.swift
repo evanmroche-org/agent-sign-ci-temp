@@ -521,17 +521,13 @@ public struct DeskStore {
     /// Asks for a finger with `ctx`. The signature after it then needs no prompt. A view of Touch ID works
     /// only with this call: a signature alone always opens the window of macOS.
     static func askTouchID(_ ctx: LAContext, reason: String) throws {
-        let done = DispatchSemaphore(value: 0)
-        nonisolated(unsafe) var failure: Error?
-        ctx.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: reason) { ok, e in
-            if !ok { failure = e ?? KeyError("Touch ID gave no answer.") }
-            done.signal()
+        do {
+            try Keys.evaluate(ctx, reason: reason)
+        } catch {
+            var e = KeyError(system: error)
+            if !e.canceled { e.trouble = signTrouble(error as NSError, biometry: Keys.biometryProblem()) }
+            throw e
         }
-        done.wait()
-        guard let failure else { return }
-        var e = KeyError(system: failure)
-        if !e.canceled { e.trouble = signTrouble(failure as NSError, biometry: Keys.biometryProblem()) }
-        throw e
     }
 
     /// The cause of a failed signature with a Mac key. A closed lid or a locked screen is no lost setup.

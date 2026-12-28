@@ -481,13 +481,27 @@ final class RequestControllerTests: XCTestCase {
         XCTAssertEqual(world.fetches.count, count, "an ended request is not asked again")
     }
 
-    func testNoRefreshWhileTheOwnerIsAskedOrAnAnswerIsOnItsWay() async {
+    /// Face ID goes away when the Mac answers first, and its late signature is not sent.
+    func testAnAnswerElsewhereEndsFaceID() async {
         let c = await world.ready()
-        let count = world.fetches.count
+        c.approve()
+        await world.pass(4)
+        XCTAssertEqual(c.phase, .waitingForOwner(.biometry), "the request is still open")
+        XCTAssertFalse(world.attempts[0].isInvalid)
+        world.reply = .success(world.ended("failed", "approved on mac-desk"))
+        await world.pass(4)
+        XCTAssertEqual(c.phase, .elsewhere(.approve, on: "mac-desk"))
+        XCTAssertTrue(world.attempts[0].isInvalid)
+        await world.attempts[0].finish(.success(signature), world)
+        XCTAssertEqual(world.answers.count, 0)
+    }
+
+    func testNoRefreshWhileAnAnswerIsOnItsWay() async {
+        let c = await world.ready()
         c.approve()
         await world.pass(10)
         XCTAssertEqual(c.phase, .waitingForOwner(.biometry))
-        XCTAssertEqual(world.fetches.count, count)
+        let count = world.fetches.count
         await world.attempts[0].finish(.success(signature), world)
         XCTAssertEqual(c.phase, .sending(.approve))
         await world.pass(10)

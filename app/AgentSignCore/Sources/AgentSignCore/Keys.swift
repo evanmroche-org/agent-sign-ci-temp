@@ -311,6 +311,33 @@ public enum Keys {
         publicKeyBlob(k).flatMap { try? SSHPublicKey(blob: $0) }?.fingerprint
     }
 
+    /// Asks for the face or the finger, and blocks until the answer. A signature with `context` then needs no prompt.
+    /// `invalidate` takes this prompt away. A prompt that the key opened itself can stay on the iPhone.
+    static func evaluate(_ context: LAContext, reason: String) throws {
+        // No key takes the passcode in place of the face.
+        context.localizedFallbackTitle = ""
+        let done = DispatchSemaphore(value: 0)
+        nonisolated(unsafe) var failure: Error?
+        context.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: reason) { ok, e in
+            if !ok { failure = e ?? LAError(.authenticationFailed) }
+            done.signal()
+        }
+        done.wait()
+        if let failure { throw failure }
+    }
+
+    /// Before a signature with `k`. A missing key asks for no face: the signature then says that it is missing.
+    static func askOwner(_ k: PhoneKey, reason: String, context: LAContext) throws {
+        guard publicKeyBlob(k) != nil else { return }
+        do {
+            try evaluate(context, reason: reason)
+        } catch {
+            var e = KeyError(system: error, canceledText: "Face ID was canceled.")
+            if !e.canceled { e.trouble = signTrouble(error as NSError, biometry: biometryProblem()) }
+            throw e
+        }
+    }
+
     /// Signs with the key. A signing key asks for Face ID, in the prompt of `context`.
     /// Returns the DER ECDSA signature over SHA-256(data).
     public static func signDER(_ k: PhoneKey, _ data: Data, reason: String? = nil, context: LAContext? = nil) throws -> Data {
