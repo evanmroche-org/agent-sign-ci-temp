@@ -73,6 +73,7 @@ final class DeskState {
         diskReading = true
         let store = store, last = historyStamp
         Task.detached { () async -> Void in
+            store.startKeyStates()
             let stamp = store.history.stamp, dead = store.deadKeys()
             let entries = stamp != last ? store.history.entries() : nil
             await MainActor.run {

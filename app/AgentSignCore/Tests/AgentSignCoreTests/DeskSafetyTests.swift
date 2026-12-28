@@ -77,6 +77,27 @@ final class DeskSafetyTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: dir.appendingPathComponent("transport.se")), Data("no key".utf8))
     }
 
+    // MARK: Dead keys
+
+    /// A new major version of macOS can give another value for the same fingers. That makes no key dead.
+    func testANewSystemMakesNoKeyDead() throws {
+        let read = Biometry.read, version = Biometry.systemVersion
+        defer { (Biometry.read, Biometry.systemVersion) = (read, version) }
+        (Biometry.read, Biometry.systemVersion) = ({ "b" }, 27)
+        func key(_ name: String, _ kept: String?) -> DeskStore.DeskKey { .init(name: name, line: name, source: .enclave, protection: .touchID, biometry: kept) }
+        try store.saveKeys([key("older", "26.a"), key("noversion", "a"), key("none", nil), key("same", "27.b"), key("changed", "27.a")])
+        XCTAssertEqual(store.deadKeys(), ["changed"])
+        store.startKeyStates()
+        XCTAssertEqual(store.keys.map(\.biometry), ["27.b", "27.b", "27.b", "27.b", "27.a"])
+        XCTAssertEqual(store.deadKeys(), ["changed"], "a change that shows stays")
+        Biometry.read = { "c" }
+        store.startKeyStates()
+        XCTAssertEqual(store.deadKeys(), ["older", "noversion", "none", "same", "changed"])
+        // A good signature stores the value of now.
+        store.noteKeyWorks(key("older", nil))
+        XCTAssertEqual(store.keys[0].biometry, "27.c")
+    }
+
     // MARK: PIN tries
 
     func testPINTriesStopAtTheLimitAndAfterTwoAtOnce() {

@@ -705,6 +705,19 @@ extension DeskStore {
         }
     }
 
+    /// Starts the record of Touch ID keys that have none, or one of another system version. A later change then shows.
+    /// A change that shows now stays, so the key still counts as dead.
+    public func startKeyStates() {
+        guard let now = Biometry.state else { return }
+        func isOld(_ k: DeskKey) -> Bool { k.isEnclave && k.protection == .touchID && k.biometry != now && !Biometry.changed(k.biometry, now: now) }
+        guard keys.contains(where: isOld) else { return }
+        _ = try? updateKeys { keys in
+            var keys = keys
+            for i in keys.indices where isOld(keys[i]) { keys[i].biometry = now }
+            return keys
+        }
+    }
+
     /// The Mac keys that stopped working because Touch ID was set up again. Not a key whose state is
     /// not known.
     public func deadKeys() -> Set<String> {

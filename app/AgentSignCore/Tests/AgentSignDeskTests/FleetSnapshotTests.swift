@@ -104,12 +104,25 @@ final class FleetSnapshotTests: XCTestCase {
         XCTAssertTrue(ok(), what)
     }
 
+    /// After a new macOS the record starts again, so a later change of the fingers still shows.
+    func testANewSystemStartsTheRecordOfTheKeysAgain() async throws {
+        let store = DeskStore(dir: dir)
+        try store.saveKeys([.init(name: "mac-git", line: "x", source: .enclave, protection: .touchID, biometry: "1.old")])
+        Biometry.read = { "new" }
+        defer { Biometry.read = { Biometry.state(of: .init()) } }
+        let state = DeskState(store: store)
+        try await settle("the record") { store.keys.first?.biometry == Biometry.state }
+        try await settle("the key") { state.model.snapshot.keys.first?.dead == false }
+        Biometry.read = { "other" }
+        XCTAssertEqual(store.deadKeys(), ["mac-git"])
+    }
+
     func testTheSnapshotShowsWhatIsStored() async throws {
         let store = DeskStore(dir: dir), fp = "SHA256:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE", now = Date()
         var relay = Relay(name: "vm", url: URL(string: "https://vm.test")!, key: Data(repeating: 7, count: 32).base64URL)
         relay.device = "mac-desk"
         try store.saveRelays([relay])
-        try store.saveKeys([.init(name: "mac-git", line: "x", source: .enclave, protection: .touchID, biometry: "old")])
+        try store.saveKeys([.init(name: "mac-git", line: "x", source: .enclave, protection: .touchID, biometry: "\(ProcessInfo.processInfo.operatingSystemVersion.majorVersion).old")])
         try store.updateData {
             $0.relays[relay.rk] = RelayRecord(lastAnswer: now, fault: RelayFault(RelayError("unauthorized", status: 401), at: now), sentKeys: ["mac-git": "x"])
             $0.access = [OpenAccess(id: "a", relay: "vm", rk: relay.rk, key: "yk-ca", until: now + 60),
