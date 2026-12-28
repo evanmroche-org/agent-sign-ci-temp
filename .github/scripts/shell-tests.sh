@@ -8,6 +8,7 @@ set -euo pipefail
 # seconds, and its name in one line. A shell cannot trap a signal that its caller ignores, as nohup and a background
 # job do. Some tests send signals to scripts, so each test starts with the default signals.
 if [ "${1:-}" = --one ]; then
+  echo "start $3" >&2 # so the log of a run that hangs names the test
   code=0
   perl -e '$SIG{$_} = "DEFAULT" for qw(HUP INT QUIT TERM); exec {$ARGV[0]} @ARGV or die "$ARGV[0]: $!\n"' \
     "./$3" >"$2/${3//\//_}" 2>&1 </dev/null || code=$?

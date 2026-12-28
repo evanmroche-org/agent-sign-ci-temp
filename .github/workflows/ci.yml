@@ -61,46 +61,13 @@ jobs:
           echo "tested=$tested" | tee -a "$GITHUB_OUTPUT"
 
   go:
+    # Both modules in one job: the second one, and govulncheck, find most of what they need already compiled.
     needs: landed
     if: ${{ !cancelled() && needs.landed.outputs.tested != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        module: [relay, e2e/phone]
-    defaults:
-      run:
-        working-directory: ${{ matrix.module }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: ${{ matrix.module }}/go.mod
-          cache: false
-      - name: Format
-        run: |
-          gofmt -d .
-          test -z "$(gofmt -l .)"
-      - name: Module files are tidy
-        run: go mod tidy -diff
-      - name: Vet
-        run: |
-          for os in linux darwin; do GOOS=$os go vet -tags e2e ./...; done
-      - name: Staticcheck
-        run: |
-          go install "$STATICCHECK"
-          for os in linux darwin; do GOOS=$os "$(go env GOPATH)/bin/staticcheck" -tags e2e ./...; done
-      - name: Test with the race detector
-        run: go test -race -shuffle=on ./...
-
-  vulnerabilities:
-    needs: landed
-    if: ${{ !cancelled() && needs.landed.outputs.tested != 'true' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    env:
+      TMPDIR: /dev/shm # in memory: the relay writes each change of its state to the disk and waits for it
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -109,7 +76,35 @@ jobs:
         with:
           go-version-file: relay/go.mod
           cache: false
+      - name: Format
+        run: |
+          gofmt -d relay e2e/phone
+          test -z "$(gofmt -l relay e2e/phone)"
+      - name: Module files are tidy
+        run: for m in relay e2e/phone; do (cd $m && go mod tidy -diff); done
+      - name: Vet
+        run: |
+          for m in relay e2e/phone; do
+            for os in linux darwin; do (cd $m && GOOS=$os go vet -tags e2e ./...); done
+          done
+      - name: Staticcheck
+        # From here on, each step runs after a failure too, so one run shows every failure.
+        if: ${{ !cancelled() }}
+        run: |
+          go install "$STATICCHECK"
+          for m in relay e2e/phone; do
+            for os in linux darwin; do (cd $m && GOOS=$os "$(go env GOPATH)/bin/staticcheck" -tags e2e ./...); done
+          done
+      - name: Test the relay with the race detector
+        if: ${{ !cancelled() }}
+        working-directory: relay
+        run: go test -race -shuffle=on ./...
+      - name: Test the phone of the end-to-end test with the race detector
+        if: ${{ !cancelled() }}
+        working-directory: e2e/phone
+        run: go test -race -shuffle=on ./...
       - name: Govulncheck
+        if: ${{ !cancelled() }}
         run: |
           go install "$GOVULNCHECK"
           for os in linux darwin; do
@@ -132,6 +127,7 @@ jobs:
           cache: false
       - name: Fuzz each target
         env:
+          TMPDIR: /dev/shm # in memory: FuzzHTTP saves the state of the relay, and then waits for the disk
           FUZZ_TIME: ${{ github.event_name == 'schedule' && '5m' || '20s' }}
         run: .github/scripts/fuzz.sh "$FUZZ_TIME"
 
@@ -161,27 +157,18 @@ jobs:
       - name: Actionlint
         run: go run "$ACTIONLINT"
       - name: Shell tests
+        env:
+          TMPDIR: /dev/shm # in memory
         run: .github/scripts/shell-tests.sh
       - name: The keys that may sign updates
         run: .github/scripts/allowed-signers.sh
-
-  bundle:
-    needs: landed
-    if: ${{ !cancelled() && needs.landed.outputs.tested != 'true' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: relay/go.mod
-          cache: false
       - name: Build the Linux bundles
+        # Here, because the shell tests compiled the same packages.
+        if: ${{ !cancelled() }}
         run: |
           for arch in amd64 arm64; do GOARCH=$arch relay/deploy/build.sh "$RUNNER_TEMP/$arch"; done
       - name: Check them
+        if: ${{ !cancelled() }}
         run: |
           want=go$(cd relay && go list -m -f '{{.GoVersion}}')
           for arch in amd64 arm64; do
@@ -410,7 +397,7 @@ jobs:
 
   check:
     if: always()
-    needs: [landed, go, vulnerabilities, fuzz, shell, bundle, e2e, containers, macos, apps, ui-build, ui]
+    needs: [landed, go, fuzz, shell, e2e, containers, macos, apps, ui-build, ui]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}
