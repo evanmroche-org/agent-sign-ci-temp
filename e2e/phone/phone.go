@@ -7,9 +7,11 @@ import (
 	"bytes"
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/ecdh"
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
+	"crypto/hpke"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/sha512"
@@ -243,7 +245,12 @@ func (p *Phone) Pair(code, device string) error {
 }
 
 // Push is how the relay sends banners to this phone.
-type Push struct{ Mode, Topic, State, Error string }
+type Push struct {
+	Mode, Topic, State, Error string
+	Host                      string // the push service
+	PushKey                   string `json:"push_key"`
+	Ends                      int64  // when the ticket ends
+}
 
 // App is what the phone says about its build.
 type App struct {
@@ -255,6 +262,41 @@ type App struct {
 // Banners asks for direct pushes to token, sealed with the phone's notification key.
 func (p *Phone) Banners(token, env string, app App) error {
 	return p.call("POST", "/v1/token", map[string]any{"apns_token": token, "apns_env": env, "notify_key": p.NotifyKey, "app": app}, &struct{}{})
+}
+
+// Ticket is what the phone seals for the push service.
+type Ticket struct {
+	V      int    `json:"v"`
+	Token  string `json:"tok"`
+	Key    []byte `json:"pk"` // the push key of the relay
+	ID     string `json:"id"` // b64url of 16 bytes
+	Exp    int64  `json:"exp"`
+	Revoke []byte `json:"rev"` // SHA-256 of the secret that ends the ticket
+}
+
+// Seal seals the ticket to the key of the push service at host.
+func (t Ticket) Seal(keyID byte, service *ecdh.PublicKey, host string) ([]byte, error) {
+	t.V = 1
+	text, err := json.Marshal(t)
+	if err != nil {
+		return nil, err
+	}
+	if len(text) > 512 {
+		return nil, errors.New("the ticket is too long")
+	}
+	text = append(text, bytes.Repeat([]byte(" "), 512-len(text))...)
+	pub, err := hpke.NewDHKEMPublicKey(service)
+	if err != nil {
+		return nil, err
+	}
+	sealed, err := hpke.Seal(pub, hpke.HKDFSHA256(), hpke.ChaCha20Poly1305(), []byte("agent-sign-push-ticket-v1\n"+host), text)
+	return append([]byte{keyID}, sealed...), err
+}
+
+// BannersThrough gives the relay a sealed ticket for the push service.
+func (p *Phone) BannersThrough(ticket []byte, ends int64, app App) error {
+	return p.call("POST", "/v1/token", map[string]any{"apns_token": "", "apns_env": "production", "ticket": ticket, "ticket_ends": ends,
+		"notify_key": p.NotifyKey, "app": app}, &struct{}{})
 }
 
 // Pushed is what a push says after the phone opened it.

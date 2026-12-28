@@ -20,13 +20,16 @@ type Config struct {
 	URL  string `json:"url"`
 	// LocalURL is the relay's own loopback address, for a desk app on the same
 	// Mac (design: "Offline fallback"). The pairing link carries it. Optional.
-	LocalURL       string      `json:"local_url"`
-	Listen         string      `json:"listen"`
-	AllowFrom      []string    `json:"allow_from"`
-	APNs           *APNsConfig `json:"apns"`
-	NtfyURL        string      `json:"ntfy_url"`
-	TimeoutSeconds int         `json:"timeout_seconds"`
-	Rate           RateConfig  `json:"rate"`
+	LocalURL  string      `json:"local_url"`
+	Listen    string      `json:"listen"`
+	AllowFrom []string    `json:"allow_from"`
+	APNs      *APNsConfig `json:"apns"`
+	// PushGateway is the push service of the app's publisher, for a relay with no APNs key of its
+	// own. A relay from before this field does not start with it: take it out before a rollback.
+	PushGateway    string     `json:"push_gateway"`
+	NtfyURL        string     `json:"ntfy_url"`
+	TimeoutSeconds int        `json:"timeout_seconds"`
+	Rate           RateConfig `json:"rate"`
 }
 
 // APNsConfig names the push key and the app it pushes to.
@@ -142,6 +145,14 @@ func (c *Config) Check() error {
 	}
 	if c.APNs != nil && c.APNs.Sandbox != nil && (c.APNs.Sandbox.KeyFile == "" || c.APNs.Sandbox.KeyID == "") {
 		return errors.New("apns.sandbox: key_file and key_id must both be set")
+	}
+	if c.PushGateway != "" {
+		if _, err := gatewayHost(c.PushGateway); err != nil {
+			return err
+		}
+		if c.APNs != nil {
+			return errors.New("apns and push_gateway: use only one. The relay sends direct or through the push service")
+		}
 	}
 	return nil
 }

@@ -28,9 +28,22 @@ import (
 //
 // The keys and the clock are fixed: each fuzz worker runs the setup again, and the signatures in
 // the seeds must be good there too.
+//
+// Each input goes to a relay that sends direct, and to one that sends through the push service.
 func FuzzHTTP(f *testing.F) {
-	cfg := Config{Name: "test-relay", URL: "https://signer.test", Listen: "127.0.0.1:0",
-		APNs: &APNsConfig{KeyID: "K", TeamID: "T", Topic: "com.example.agentsign"}}
+	cfg := Config{Name: "test-relay", URL: "https://signer.test", Listen: "127.0.0.1:0"}
+	direct, through := cfg, cfg
+	direct.APNs = &APNsConfig{KeyID: "K", TeamID: "T", Topic: "com.example.agentsign"}
+	through.PushGateway = "https://push.example.com"
+	checkDirect, checkThrough := fuzzRelay(f, direct), fuzzRelay(f, through)
+	f.Fuzz(func(t *testing.T, signed bool, method, path string, body []byte) {
+		checkDirect(t, signed, method, path, body)
+		checkThrough(t, signed, method, path, body)
+	})
+}
+
+// fuzzRelay starts a relay, adds the seeds, and returns the check of one input.
+func fuzzRelay(f *testing.F, cfg Config) func(t *testing.T, signed bool, method, path string, body []byte) {
 	s, err := New(cfg, f.TempDir(), log.New(io.Discard, "", 0))
 	if err != nil {
 		f.Fatal(err)
@@ -128,6 +141,15 @@ func FuzzHTTP(f *testing.F) {
 	if err := cert.SignCert(rand.Reader, signer); err != nil {
 		f.Fatal(err)
 	}
+	// The choice that fits the mode gets 200, and the other one 409.
+	token, ticket := 200, 409
+	if cfg.PushGateway != "" {
+		token, ticket = 409, 200
+	}
+	ticketBody := func(size int, ends, more string) string {
+		return `{"apns_token":"","apns_env":"production","ticket":"` + base64.StdEncoding.EncodeToString(make([]byte, size)) + `","ticket_ends":` + ends + more + `}`
+	}
+	fuzzKey := `,"notify_key":"` + strings.Repeat("A", 43) + `="`
 	for _, c := range []struct {
 		method, path, body string
 		status             int // of the signed call. 0: not checked here
@@ -143,7 +165,11 @@ func FuzzHTTP(f *testing.F) {
 		{"POST", "/v1/requests/" + certID + "/answer", approve(cert.Marshal()), 200},
 		{"POST", "/v1/token", `{"apns_token":"abcd","apns_env":"development"}`, 0},
 		{"POST", "/v1/token", `{"apns_token":"abcd","apns_env":"production","notify_key":"` + strings.Repeat("A", 43) + `=",` +
-			`"app":{"channel":"testflight","build":"1234.0","ends":1800000000}}`, 200},
+			`"app":{"channel":"testflight","build":"1234.0","ends":1800000000}}`, token},
+		{"POST", "/v1/token", ticketBody(561, "1800000001", fuzzKey), ticket},
+		{"POST", "/v1/token", ticketBody(561, "1800000000", fuzzKey), 400},
+		{"POST", "/v1/token", ticketBody(561, "9223372036854775807", ""), 400},
+		{"POST", "/v1/token", ticketBody(560, "1800000001", fuzzKey), 400},
 		{"POST", "/v1/token", `{"apns_token":"","apns_env":"production"}`, 200},
 		{"POST", "/v1/token", `{"apns_token":"abcd","apns_env":"production","notify_key":"AAAA"}`, 400},
 		{"POST", "/v1/presence", `{"active":true,"keys":["git"]}`, 0},
@@ -163,11 +189,16 @@ func FuzzHTTP(f *testing.F) {
 		f.Add(true, c.method, c.path, []byte(c.body))
 		f.Add(false, c.method, c.path, []byte(c.body))
 	}
-	f.Fuzz(func(t *testing.T, signed bool, method, path string, body []byte) {
+	return func(t *testing.T, signed bool, method, path string, body []byte) {
 		reset()
 		w := call(signed, method, path, body)
 		if w.Code >= 500 || !json.Valid(w.Body.Bytes()) {
 			t.Fatalf("%q %q: %d %q", method, path, w.Code, w.Body)
 		}
-	})
+		for _, d := range s.devices {
+			if s.gateway != nil && (d.APNsToken != "" || d.PushSeed == nil) || s.gateway == nil && d.Ticket != nil {
+				t.Fatalf("%q %q: the relay keeps what does not fit its mode", method, path)
+			}
+		}
+	}
 }

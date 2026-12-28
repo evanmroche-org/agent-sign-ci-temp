@@ -116,7 +116,7 @@ func (h *harness) notePush(device string, err error) {
 	var to pushTo
 	for _, d := range h.s.devices {
 		if d.Device == device {
-			to = pushTo{device: d.Device, env: d.APNsEnv, token: d.APNsToken}
+			to = pushTo{device: d.Device, env: d.APNsEnv, token: d.APNsToken, ticket: d.Ticket}
 		}
 	}
 	h.s.mu.Unlock()
