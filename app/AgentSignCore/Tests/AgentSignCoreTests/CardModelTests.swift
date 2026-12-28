@@ -547,7 +547,7 @@ final class CardModelTests: XCTestCase {
         XCTAssertEqual(card(checks.git(checks.commit()), .approved) { $0.signedID = id }.footer.result?.words.sentence, "The commit is signed.\nCommit ababababab")
     }
 
-    /// The memory of the pin decides between a row in the details and a notice.
+    /// Each login to a trusted host that does not name the key has a notice. The memory of the pin decides the text.
     func testHostCheck() {
         func review(_ info: PinInfo?, names: Bool = false) -> Review {
             let data = core.userAuth(session: checks.session, hostbound: names ? core.hostBlob : nil)
@@ -558,19 +558,24 @@ final class CardModelTests: XCTestCase {
         }
         for info in [nil, PinInfo(), PinInfo(namedHostKey: false)] {
             let m = card(review(info))
-            XCTAssertEqual(m.level, .routine)
+            XCTAssertEqual(m.level, .notice)
+            XCTAssertEqual(m.notices.map(\.fact), ["This login does not name the host key"])
+            XCTAssertEqual(m.notices.first?.sentence?.contains("this can be for another server"), true)
+            XCTAssertNil(m.notices.first?.toggle)
             XCTAssertFalse(m.checked.contains { $0.label == "Host check" })
             XCTAssertEqual(m.checked[1].second, "You trust this key, but this login does not name it")
             XCTAssertTrue(card(review(info)) { $0.choices.showDetails = true }.checked.contains { $0.label == "Host check" })
         }
         let changed = card(review(PinInfo(trusted: Date(timeIntervalSince1970: 0), namedHostKey: true)))
         XCTAssertEqual(changed.notices.map(\.fact), ["This login does not name the host key"])
+        XCTAssertEqual(changed.notices.first?.sentence, "Earlier logins to web-01 did. If nothing changed on the server, deny.")
         XCTAssertFalse(changed.checked.contains { $0.label == "Host check" })
         for on in [false, true] {
             let m = card(review(PinInfo(namedHostKey: true))) { $0.choices.showDetails = on }
             XCTAssertFalse(m.checked.contains { $0.second?.hasPrefix("Matches") == true }, "it would say the opposite of the notice")
         }
         let r = review(PinInfo(trusted: Date(timeIntervalSince1970: 0)), names: true)
+        XCTAssertEqual(card(r).level, .routine)
         let same = core.request(key: "login", data: core.userAuth(session: checks.session), publicKey: core.loginBlob, binds: [core.bind(session: checks.session)])
         XCTAssertEqual(same.caller?.cmdline, "ssh server")
         var v = r

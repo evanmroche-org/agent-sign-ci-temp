@@ -73,8 +73,9 @@ the steps.
 - **A host certificate counts as its key only.** Agent Sign checks the key in it. It does not check who
   signed the certificate, its names, or its dates.
 - **Some logins do not name the host in the signature.** This is so for servers without
-  `publickey-hostbound` (OpenSSH before 8.9, GitLab.com, Bitbucket). The details of the card have a
-  **Host check** row. The card warns when earlier logins to the same host key did name it.
+  `publickey-hostbound` (OpenSSH before 8.9, GitLab.com, Bitbucket). For such a login, a trusted host that somebody
+  took over can stand on the card for another server that takes the same login key. The card warns about each
+  such login to a trusted host.
 - **The YubiKey keys sign both kinds.** `yk-git` and `yk-login` can each sign a login or a commit.
   The card shows which one it is. Authorize each key only where you want it. The keys of the iPhone
   and the Mac's Secure Enclave sign one kind only.

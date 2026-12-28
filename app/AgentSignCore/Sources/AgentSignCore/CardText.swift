@@ -443,9 +443,10 @@ public enum CardText {
             case .access, .unknown: same = "From \(relay)."
             }
             return say("You denied a request like this \(m) min ago", same)
-        case .hostKeyNotNamed(let host):
+        case .hostKeyNotNamed(let host, let didBefore):
             return say("This login does not name the host key",
-                       "Earlier logins to \(host) did. If nothing changed on the server, deny.")
+                       didBefore ? "Earlier logins to \(host) did. If nothing changed on the server, deny."
+                           : "If somebody took over \(host), this can be for another server. Old servers and some git hosts never name it.")
         case .unusualUser(let name): return say("Unusual user name", name)
         case .extraText(let text, let user):
             let shown = HostName.inSentence(String(text.dropFirst())).map { ":\($0). " } ?? ""

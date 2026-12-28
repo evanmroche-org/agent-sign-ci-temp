@@ -37,8 +37,8 @@ public enum Notice: Equatable {
     case longAccess(Int)
     case notSigned(SignTrouble)
     case deniedBefore(minutes: Int)
-    /// Earlier logins to this host named the host key.
-    case hostKeyNotNamed(String)
+    /// The login to this trusted host does not name its key. `didBefore`: earlier logins did.
+    case hostKeyNotNamed(String, didBefore: Bool)
     case unusualUser(String)
     case extraText(String, user: String)
     case service(String)
@@ -108,8 +108,7 @@ public enum Notice: Equatable {
         case .unknown: out.append(.unknownHost)
         case .differentKey(let name, _): out.append(.differentKey(name))
         case .trusted(let name):
-            // Without a memory of this key, the card has a gray row in its place.
-            if !f.namesHostKey, f.pin?.namedHostKey == true { out.append(.hostKeyNotNamed(name)) }
+            if !f.namesHostKey { out.append(.hostKeyNotNamed(name, didBefore: f.pin?.namedHostKey == true)) }
         }
         if case .unknown = f.host, let file = f.unreadKnownHosts { out.append(.knownHostsNotRead(file)) }
         if f.forwarded { out.append(.forwardedAgent) }

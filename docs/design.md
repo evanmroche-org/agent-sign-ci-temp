@@ -496,7 +496,7 @@ These warn:
 | **Unknown host key** (red, switch) | The host key is not pinned. The fingerprint shows. |
 | `Not the key you trust for <name>` (red, switch) | The name in the ssh command is pinned with another key. It replaces the warning before it. Both fingerprints show. |
 | **Through a forwarded agent** (red, switch) | A bind has `forwarding: true` |
-| **This login does not name the host key** | The login uses plain `publickey`, and an earlier login to this pinned key did name it |
+| **This login does not name the host key** | The login uses plain `publickey`, and the host key is pinned. The text is stronger when an earlier login to this key did name it. |
 | **Unusual user name** | The name has other characters than `A-Z`, `a-z`, `0-9`, `.`, `_`, and `-`, or over 32 characters. A `$` at the end is fine. The name then never stands in the title. |
 | **Extra text after the user name** | The user name has a `:`. Most servers ignore the rest. |
 | **Unusual SSH service** | The service is not `ssh-connection` |
@@ -504,8 +504,10 @@ These warn:
 | **Agent Sign cannot read** the file | The host key is not pinned, and a `known_hosts` file of the Mac is there and cannot be read |
 
 A login with plain `publickey` does not name the host key in the signed data. This is normal for OpenSSH
-before 8.9, GitLab.com, and Bitbucket. When no login with this pin ever named the key, the details
-have a **Host check** row, and there is no warning. For such a login the row **Host** never says that the key
+before 8.9, GitLab.com, and Bitbucket. Only the bind then ties the login to the host. A trusted host that somebody
+took over can so stand on the card for another server that takes the same login key. So each such login to a
+pinned host has the warning, with no switch. When no login with this pin ever named the key, the details also
+have a **Host check** row. For such a login the row **Host** never says that the key
 matches. It says `You trust this key, but this login does not name it`.
 
 "Trusting a host key" says how the owner names a host.
