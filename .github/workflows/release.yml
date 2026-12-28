@@ -1,0 +1,214 @@
+# Publishes the files of a release on GitHub Releases: the relay, the Mac app, and contrib/. The owner has no
+# extra step: a signed release commit on main with a green ci run starts it. See CONTRIBUTING.md.
+# This file and its scripts come from the newest commit of main. The source comes from the release commit.
+# Only the last job can write, and it runs no code of the release.
+name: release
+on:
+  # The danger of this trigger is a run of code from a fork with rights. The job "verify" takes only a push to
+  # main of this repo, and it checks the signature before another job starts.
+  workflow_run: # zizmor: ignore[dangerous-triggers]
+    workflows: [ci]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: The full commit ID of a release on main that has no files yet
+        required: true
+        type: string
+permissions: {}
+concurrency:
+  # One group for each commit. In one group for all, a new run takes the place of a release that waits.
+  group: release-${{ github.event.workflow_run.head_sha || inputs.commit }}
+  cancel-in-progress: false
+defaults:
+  run:
+    shell: bash
+env:
+  GOTOOLCHAIN: local
+jobs:
+  verify:
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_run' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read # the result of ci
+    outputs:
+      release: ${{ steps.verify.outputs.release }}
+      version: ${{ steps.verify.outputs.version }}
+      commit: ${{ steps.verify.outputs.commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+          fetch-depth: 0 # the releases before this one, and origin/main
+      - name: Is it a release that a trusted key signed?
+        id: verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ github.event.workflow_run.head_sha || inputs.commit }}
+        run: .github/scripts/release-verify.sh "$COMMIT" "$RUNNER_TEMP/notes.md"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ steps.verify.outputs.release == 'true' }}
+        with:
+          name: notes
+          path: ${{ runner.temp }}/notes.md
+          if-no-files-found: error
+          retention-days: 5
+
+  relay:
+    # Go builds for each system on one machine. The same commit gives the same archives again.
+    needs: verify
+    if: ${{ needs.verify.outputs.release == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: tools
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.verify.outputs.commit }}
+          path: src
+          persist-credentials: false
+          fetch-depth: 0 # the build number of the Mac app is the number of commits
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: src/relay/go.mod
+          cache: false
+      - name: Build the relays and contrib
+        env:
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          for part in relay-linux-amd64 relay-linux-arm64 relay-darwin-amd64 relay-darwin-arm64 contrib; do
+            tools/.github/scripts/release-build.sh "$part" src "$VERSION" "$RUNNER_TEMP/out"
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: files-relay
+          path: ${{ runner.temp }}/out/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 5
+
+  desk:
+    # The build has no option for another processor, so each one builds on its own kind of Mac.
+    needs: verify
+    if: ${{ needs.verify.outputs.release == 'true' }}
+    strategy:
+      matrix:
+        runner: [macos-26, macos-26-intel]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer # as in ci.yml
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: tools
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.verify.outputs.commit }}
+          path: src
+          persist-credentials: false
+          fetch-depth: 0 # the build number of the Mac app is the number of commits
+      - name: Build the Mac app
+        env:
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: tools/.github/scripts/release-build.sh desk src "$VERSION" "$RUNNER_TEMP/out"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: files-desk-${{ matrix.runner }}
+          path: ${{ runner.temp }}/out/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 5
+
+  smoke:
+    # Each file starts once on a machine of its own kind, as people unpack it.
+    needs: [verify, relay, desk]
+    strategy:
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm, macos-26, macos-26-intel]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: tools
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: files-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/files
+      - name: Unpack, check, and start
+        env:
+          VERSION: ${{ needs.verify.outputs.version }}
+          COMMIT: ${{ needs.verify.outputs.commit }}
+        run: tools/.github/scripts/release-smoke.sh "$RUNNER_TEMP/files" "$VERSION" "$COMMIT"
+
+  publish:
+    needs: [verify, smoke]
+    runs-on: ubuntu-24.04
+    # The clone is main, not the release. The script reads the keys on main and the signature with git only.
+    timeout-minutes: 15
+    permissions:
+      contents: write # the tag and the release
+      id-token: write # the certificate of the attestation
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: tools
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: files-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/files
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: notes
+          path: ${{ runner.temp }}/notes
+      - name: Write SHA256SUMS
+        env:
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: tools/.github/scripts/release-publish.sh sums "$RUNNER_TEMP/files" "$VERSION"
+      - name: Attest where the files come from
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/files/*
+      - name: Publish
+        working-directory: tools
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.verify.outputs.version }}
+          COMMIT: ${{ needs.verify.outputs.commit }}
+        run: >-
+          .github/scripts/release-publish.sh publish
+          "$RUNNER_TEMP/files" "$VERSION" "$COMMIT" "$RUNNER_TEMP/notes/notes.md"

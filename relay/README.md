@@ -37,6 +37,8 @@ first approval wins. The command prints `agent-sign: signed by <name>`.
 
 ## Build
 
+Each release also has this build as a [download](../docs/operations.md#install-from-a-download).
+
 Any computer with git and Go can build the relay, also the server itself. You need Go 1.26.12. An older Go,
 from 1.21, downloads that version by itself. On Debian 13, Ubuntu 24.04, or newer,
 `sudo apt install git golang-go` is enough. The Go of an older system is too old. There, install Go from
@@ -400,7 +402,8 @@ relay/deploy/macos/install.sh https://my-mac.example-tailnet.ts.net:8443
 ```
 
 - `AGENT_SIGN_NAME` sets the relay's name (default `mac`), and `AGENT_SIGN_PORT` its port.
-- `--from DIR` installs a folder that `GOOS=darwin relay/deploy/build.sh DIR` made. The script checks its
+- `--from DIR` installs a folder that `GOOS=darwin relay/deploy/build.sh DIR` made, or the folder of a
+  [download](../docs/operations.md#install-from-a-download). The script checks its
   `SHA256SUMS`.
 - `--update --from DIR` replaces the installed relay, and asks nothing. The desk uses it. The exit codes
   are in the head of the script.

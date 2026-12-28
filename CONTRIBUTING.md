@@ -39,7 +39,7 @@ owner allows the run.
 | Fuzz tests | `.github/scripts/fuzz.sh 20s` | Go |
 | Shell scripts | `.github/scripts/shellcheck.sh` | shellcheck, the version in `ci.yml` |
 | Workflow files | `go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12` | Go |
-| Shell tests | `.github/scripts/shell-tests.sh` | bash |
+| Shell tests | `.github/scripts/shell-tests.sh` | bash, and jq for the release scripts |
 | The keys that sign updates | `.github/scripts/allowed-signers.sh` | git, ssh-keygen |
 | Login, certificate, and git signature, end to end | `e2e/run.sh test` | Docker and Go |
 | Swift tests | `cd app/AgentSignCore && swift test` | A Mac |
@@ -97,8 +97,18 @@ Do not use the merge buttons on GitHub. They make a commit that no key in `allow
 and the updaters then refuse the newest commit of `main`. Merge on your own machine and make sure
 that the newest commit has your signature:
 
+First read each change below `.github/`. The push of `land-pr-<number>` runs the workflow files of the pull
+request with the rights of this repo:
+
 ```sh
 git fetch origin pull/<number>/head:pr-<number>
+git fetch origin main
+git diff origin/main...pr-<number> -- .github
+```
+
+Then merge:
+
+```sh
 git switch main && git pull --ff-only
 git merge --no-ff -S pr-<number>
 .github/scripts/allowed-signers.sh --tip
@@ -108,8 +118,12 @@ git push origin HEAD:refs/heads/land-pr-<number>
 Wait until the job `check` is green. Then push `main`:
 
 ```sh
-git push origin main
+git fetch origin
+.github/scripts/allowed-signers.sh --tip && git push origin main
 ```
+
+Never fast-forward `main` to a branch that merged `main`, also not to your own. The release checks look for earlier
+releases only on the line of first parents. `--tip` refuses such a branch and says what to do.
 
 This is not a release, so nothing installs it now. The next release installs it on every part, as root on
 each relay. So read the whole change before you merge it.
@@ -143,34 +157,71 @@ what the updaters check.
    Read each change that you do not know, and each change of `allowed_signers`. The updaters check only the
    newest commit, so your signature on it stands for every commit below it.
 5. Make the signed release commit on top. It can be empty. Read the subject on the approval card
-   before you approve. The second command checks the signature and the version:
+   before you approve. `--tip` checks the signature, the version, and that `origin/main` is on the line of first
+   parents:
 
    ```sh
+   git fetch origin
    git commit --allow-empty -S -m "Agent Sign release: 1.4.0"
    .github/scripts/allowed-signers.sh --tip
    git push origin HEAD:refs/heads/release-next
    ```
 
 6. Wait until `check` is green for that commit too.
-7. Move `main` forward to the same commit. This push fails when it is not a fast-forward. Then look
-   at `main`, do not force the push:
+7. Move `main` forward to the same commit. `--tip` looks at the new `origin/main` first. The push fails when it is
+   not a fast-forward. Then look at `main`, do not force the push:
 
    ```sh
    git fetch origin
-   git merge-base --is-ancestor origin/main HEAD && git push origin HEAD:main
+   .github/scripts/allowed-signers.sh --tip && git push origin HEAD:main
    ```
 
 8. On one relay, run `sudo agent-sign-update now`, then `sudo agent-sign health`. When it is good, run
    `agent-sign-desk update now` on the Mac for the other parts.
-9. Push no other commit to `main` until every part has the release. A newer commit that is not a release
-   hides it.
+9. Push no other commit to `main` until every part has the release, and until the workflow `release` is done. A
+   newer commit that is not a release hides it from the updaters. A commit that changes a workflow file stops the
+   workflow `release`.
+
+The workflow `release` starts by itself when `ci` is green for the push to `main`. It checks the signature with the
+keys of the release before, builds the files, starts each one, and publishes them with the text of `CHANGELOG.md`.
+It makes the tag `v<version>`. The updaters do not wait for it, and do not use its files.
 
 A key that this release removes from `allowed_signers` cannot sign it. See "Replace a key" in
 [docs/operations.md](docs/operations.md#replace-a-key).
 
+### Publish the files of a release again
+
+A failed run leaves at most a draft. Run its failed jobs again on GitHub. The next run replaces the draft, and never
+changes a published release.
+
+The workflow needs a green job `check` in the `ci` run for the push of that commit to `main`. A green run for
+`release-next` does not count. When that run is red, run its failed jobs again first:
+
+```sh
+gh run list --workflow ci.yml --branch main --event push --commit <commit>
+gh run rerun <id> --failed
+```
+
+After one day, GitHub has deleted the build of the UI tests. Then leave out `--failed`.
+
+For a release from before the workflow, start it by hand. GitHub does not let a workflow tag a commit with other
+workflow files than `main` has, so push the tag yourself first:
+
+```sh
+git push origin <commit>:refs/tags/v<version>
+gh workflow run release.yml --ref main -f commit=<commit>
+```
+
+After "All old keys are gone" in [docs/operations.md](docs/operations.md#a-key-that-signs-agent-sign-releases), the
+workflow refuses the next release, because no key of the last one signed it. Then publish by hand, or change
+`.github/scripts/release-verify.sh`.
+
 ### Settings on GitHub
 
 - A ruleset for `main`: no force pushes, no deletion, and the required check `check`.
+- A ruleset for the tags `v*`: no updates and no deletion. Do not block their creation, because the workflow
+  `release` makes them.
+- Releases: turn on release immutability.
 - Do not require signed commits for all commits, because commits from other people can have no
   signature.
 - Dependabot alerts and security updates: on. Land its pull requests as above.

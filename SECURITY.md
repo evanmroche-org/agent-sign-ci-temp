@@ -100,6 +100,10 @@ the steps.
   version has no way to end a ticket there. So a dishonest relay that kept the ticket can still send banners until the
   ticket ends. That is at most 91 days. While the relay is paired, such a banner can name a request, as before. After
   you remove the relay, it says only that no paired relay sent it.
+- **The files on GitHub Releases.** GitHub builds them after a check of the signature on the release. So a download
+  trusts GitHub, its build machines, and everybody who can change `main`. An install from source and the updaters do not
+  trust the build machines. `gh attestation verify` shows that the workflow `release` built a file. The Mac app
+  has only an ad hoc signature, and Apple did not notarize it.
 - **A user in the relay's group can hold back updates.** An update never fails a pending request. So
   requests without a break stop it. `agent-sign-update status` says so after a day.
 - **Your Apple account is a second trust root.** Any app signed by the same team can claim the app's
@@ -126,7 +130,8 @@ the steps.
 - Treat a backup of `relay.key` and `pairing.json` as a secret. Whoever has `pairing.json` can read and
   make the sealed notifications, but cannot approve or sign.
 - After a loss, unpair the device and remove its keys from every place that trusts them.
-- On GitHub, block force pushes to `main`, and require the CI job `check`.
+- On GitHub, block force pushes to `main`, and require the CI job `check`. Make releases immutable, and block changes
+  of the tags `v*`.
 
 [docs/operations.md](docs/operations.md) has the steps for each.
 

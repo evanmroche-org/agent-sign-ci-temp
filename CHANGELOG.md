@@ -17,6 +17,12 @@ release gets fixes.
 - **Banners without an Apple key.** A relay can send banners through the publisher's push service. Update the relay, then
   add `push_gateway` to its config. Remove it before a rollback.
 
+### Downloads
+
+- **Files for each release.** GitHub Releases has the relay, the Mac app, and the helpers of `contrib/`. The guide says
+  how to [check a download](docs/operations.md#check-a-download). The updaters still build from the source that the
+  owner signed, and never use these files.
+
 ## 1.0.0, 2026-12-28
 
 **The first release with a version number.** Install every part new, and pair each device. This release
