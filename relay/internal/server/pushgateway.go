@@ -1,0 +1,325 @@
+package server
+
+import (
+	"bytes"
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/tls"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/evanmroche/agent-sign/relay/internal/pushwire"
+)
+
+// ticketWarning is how long before the end of a ticket agent-sign health starts to warn.
+const ticketWarning = 14 * 24 * time.Hour
+
+const (
+	gatewayTries = 3
+	// gatewayTimeout ends one try.
+	gatewayTimeout = 5 * time.Second
+	gatewayAnswer  = 4 << 10 // the most bytes of an answer that the relay reads
+)
+
+// errTicketDead means that the push service will not take this ticket again.
+var errTicketDead = errors.New("the push service does not take the ticket any more")
+
+// gatewayHostRE takes a host name in small letters only, because the phone and the push service
+// sign this exact text.
+var gatewayHostRE = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$`)
+
+// gatewayHost returns the host in a push_gateway value. The error does not repeat the value, which
+// could hold a password.
+func gatewayHost(s string) (string, error) {
+	host, ok := strings.CutPrefix(s, "https://")
+	if !ok || len(host) > 253 || !gatewayHostRE.MatchString(host) {
+		return "", errors.New("push_gateway: must be https:// and a host name in small letters, with no user, port, path, or query")
+	}
+	return host, nil
+}
+
+// gateway sends banners through the push service of the app's publisher (design: "The push service").
+type gateway struct {
+	host    string
+	http    *http.Client
+	now     func() time.Time
+	backoff [gatewayTries - 1]time.Duration // the waits between the tries
+
+	mu     sync.Mutex
+	silent time.Time // since when the service gives no answer, or zero
+}
+
+func newGateway(host string, now func() time.Time) *gateway {
+	return &gateway{
+		host: host,
+		now:  now,
+		http: &http.Client{
+			// Each push gets a new connection. An idle one can die without a word when the network changes.
+			Transport: &http.Transport{DisableKeepAlives: true, TLSHandshakeTimeout: gatewayTimeout, MaxResponseHeaderBytes: 16 << 10},
+			CheckRedirect: func(*http.Request, []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
+		},
+		backoff: [...]time.Duration{500 * time.Millisecond, 2 * time.Second},
+	}
+}
+
+// gatewayError is a push that the service did not take. Its text never repeats what the service
+// sent, because an answer could hold the ticket.
+type gatewayError struct {
+	text  string
+	dead  bool // the ticket is of no use any more
+	again bool // another try can help
+}
+
+func (e *gatewayError) Error() string        { return "push service: " + e.text }
+func (e *gatewayError) Is(target error) bool { return e.dead && target == errTicketDead }
+
+// send passes one sealed push on. It tries again while ctx lives. All tries carry the same blob,
+// from which the service makes the collapse ID, so they make one banner.
+func (g *gateway) send(ctx context.Context, seed, ticket, blob []byte, expires int64) error {
+	body, err := json.Marshal(pushwire.PushCall{Ticket: ticket, Blob: blob, Expires: expires})
+	if err != nil {
+		return err
+	}
+	key := ed25519.NewKeyFromSeed(seed)
+	for try := 0; ; try++ {
+		if err := ctx.Err(); err != nil {
+			return fmt.Errorf("push service: not sent: %w", err)
+		}
+		err := g.try(ctx, key, body)
+		if err == nil {
+			return nil
+		}
+		if !err.again || try >= len(g.backoff) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(g.backoff[try]):
+		}
+	}
+}
+
+// try makes one call.
+func (g *gateway) try(ctx context.Context, key ed25519.PrivateKey, body []byte) *gatewayError {
+	tctx, cancel := context.WithTimeout(ctx, gatewayTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(tctx, http.MethodPost, "https://"+g.host+pushwire.PushPath, bytes.NewReader(body))
+	if err != nil {
+		return &gatewayError{text: "bad host name"}
+	}
+	req.Header.Set("Content-Type", "application/json")
+	pushwire.SignCall(req.Header, key, g.host, g.now(), body)
+	resp, err := g.http.Do(req)
+	var b []byte
+	if err == nil {
+		defer resp.Body.Close()
+		b, err = io.ReadAll(io.LimitReader(resp.Body, gatewayAnswer))
+	}
+	if err != nil {
+		// When the request has ended, the error says nothing about the service.
+		if ctx.Err() == nil {
+			g.answered(false)
+		}
+		return &gatewayError{text: networkReason(err), again: true}
+	}
+	var a struct {
+		OK    *bool  `json:"ok"`
+		Error string `json:"error"`
+		Time  int64  `json:"time"`
+	}
+	if json.Unmarshal(b, &a) != nil || a.OK == nil {
+		// A proxy in front of the service, or another server. It decides nothing about the ticket.
+		g.answered(false)
+		return &gatewayError{text: fmt.Sprintf("status %d, but not from the push service", resp.StatusCode), again: resp.StatusCode >= 500}
+	}
+	g.answered(true)
+	if resp.StatusCode == http.StatusOK && *a.OK {
+		return nil
+	}
+	e := &gatewayError{text: fmt.Sprintf("status %d", resp.StatusCode)}
+	if why := g.reason(a.Error, a.Time); why != "" {
+		e.text += ": " + why
+	}
+	switch resp.StatusCode {
+	case http.StatusForbidden, http.StatusGone:
+		e.dead = true
+	case http.StatusBadGateway, http.StatusServiceUnavailable:
+		e.again = true
+	}
+	return e
+}
+
+// reason explains an error of the push service, or returns "" for one that it does not know.
+func (g *gateway) reason(code string, serviceTime int64) string {
+	switch code {
+	case pushwire.ErrorBadRequest:
+		return "it does not understand this relay. Update the relay"
+	case pushwire.ErrorBadAuth:
+		return "it refused the signature of this relay"
+	case pushwire.ErrorClock:
+		if serviceTime <= 0 {
+			return "the clock of this relay is wrong"
+		}
+		return fmt.Sprintf("the clock of this relay is wrong. The push service has %s, and the relay has %s",
+			minuteUTC(time.Unix(serviceTime, 0)), minuteUTC(g.now()))
+	case pushwire.ErrorRevoked:
+		return "the phone ended its ticket"
+	case pushwire.ErrorTokenDead:
+		return "Apple does not take the push address any more"
+	case pushwire.ErrorTicketEnded:
+		return "the ticket has ended"
+	case pushwire.ErrorUnknownKey:
+		return "the ticket is for an old key of the push service"
+	case pushwire.ErrorSlowDown:
+		return "too many pushes"
+	case pushwire.ErrorApple:
+		return "Apple did not take the push"
+	case pushwire.ErrorOff:
+		return "it sends no pushes now"
+	}
+	return ""
+}
+
+func (g *gateway) answered(ok bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if ok {
+		g.silent = time.Time{}
+	} else if g.silent.IsZero() {
+		g.silent = g.now()
+	}
+}
+
+// problem is the line for agent-sign health, or "".
+func (g *gateway) problem() string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.silent.IsZero() {
+		return ""
+	}
+	return "the push service does not answer since " + minuteUTC(g.silent)
+}
+
+// networkReason describes an error with no answer. The text of any other error can repeat bytes
+// that the server sent.
+func networkReason(err error) string {
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		err = ue.Err
+	}
+	var op *net.OpError
+	var cert *tls.CertificateVerificationError
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		return "no answer in time"
+	case errors.As(err, &op), errors.As(err, &cert):
+		return err.Error()
+	}
+	return "the connection broke"
+}
+
+func minuteUTC(t time.Time) string { return t.UTC().Format("2006-01-02 15:04Z") }
+
+// parseTicket checks the form of a ticket. The relay cannot read one.
+func parseTicket(s string) ([]byte, error) {
+	if s == "" {
+		return nil, nil
+	}
+	b, err := base64.StdEncoding.Strict().DecodeString(s)
+	if err != nil || len(b) != pushwire.TicketSize {
+		return nil, fmt.Errorf("ticket is not b64 of %d bytes", pushwire.TicketSize)
+	}
+	return b, nil
+}
+
+func newPushSeed() []byte {
+	seed := make([]byte, ed25519.SeedSize)
+	rand.Read(seed)
+	return seed
+}
+
+// pushKey is the public half of the device's push key. The phone puts it into its ticket.
+func (p *Device) pushKey() string {
+	return base64.StdEncoding.EncodeToString(ed25519.NewKeyFromSeed(p.PushSeed).Public().(ed25519.PublicKey))
+}
+
+// hasAddress reports whether the relay can send banners to d in its mode.
+func (s *Server) hasAddress(d *Device) bool {
+	if s.gateway != nil {
+		return d.Ticket != nil && d.notifyKey != nil
+	}
+	return d.APNsToken != ""
+}
+
+// useGateway gives each stored device a push key, and removes the push addresses of a relay that
+// sent direct before. It reports whether it changed one.
+func (s *Server) useGateway(ds []*Device) bool {
+	changed := false
+	for _, d := range ds {
+		if d.PushSeed == nil {
+			d.PushSeed, changed = newPushSeed(), true
+		}
+		if d.APNsToken != "" {
+			d.APNsToken, changed = "", true
+			s.Log.Printf("push: removed the push address of device=%q, because the config has push_gateway", d.Device)
+		}
+	}
+	return changed
+}
+
+// dropEndedTicketsLocked removes each ticket that is over.
+func (s *Server) dropEndedTicketsLocked(now time.Time) {
+	if s.gateway == nil {
+		return
+	}
+	for _, d := range s.devices {
+		if d.Ticket == nil || d.TicketEnds > now.Unix() {
+			continue
+		}
+		const reason = "the ticket has ended"
+		s.pushes[d.Device] = &pushState{at: now, reason: reason}
+		s.dropAddressLocked(d, now, reason)
+		s.Log.Printf("push off for device=%q: %s", d.Device, reason)
+		s.alertPushLocked()
+	}
+}
+
+// pushThrough sends the alert push of one request through the push service. The service sends no
+// clear push, so the banner stays until the app or its extension runs again.
+func (s *Server) pushThrough(ctx context.Context, p pushTo, expires int64) {
+	// The ticket can be newer than the request, and the device can be gone.
+	s.mu.Lock()
+	d := s.currentDeviceLocked(p.tk)
+	s.mu.Unlock()
+	if d == nil || !s.hasAddress(d) {
+		return
+	}
+	p.env, p.ticket, p.notifyKey = d.APNsEnv, d.Ticket, d.notifyKey
+	n, err := s.notification(p, pushwire.OpNew, expires)
+	if err != nil {
+		s.Log.Printf("push id=%s device=%q: %v", p.id, p.device, err)
+		return
+	}
+	err = s.gateway.send(ctx, d.PushSeed, p.ticket, n.Blob, expires)
+	if err != nil {
+		s.Log.Printf("push id=%s device=%q: %v", p.id, p.device, err)
+	}
+	// An answer to the request stops the push. That says nothing about the service.
+	if err == nil || ctx.Err() == nil || errors.Is(err, errTicketDead) || errors.Is(context.Cause(ctx), errPushExpired) {
+		s.notePush(p, err)
+	}
+}

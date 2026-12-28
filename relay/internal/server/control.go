@@ -2,6 +2,7 @@ package server
 
 import (
 	"bufio"
+	"bytes"
 	"cmp"
 	"crypto/rand"
 	"encoding/base64"
@@ -257,7 +258,7 @@ func (s *Server) Devices() []DeviceInfo {
 			Device:      d.Device,
 			TransportFP: d.transportFP(),
 			Keys:        names,
-			Push:        d.APNsToken != "",
+			Push:        s.hasAddress(d),
 			Paired:      d.Paired,
 			Version:     d.Version,
 			Seen:        *d.lastCall,
@@ -282,6 +283,11 @@ func (s *Server) Problems() []string {
 	if s.PushProblem != "" {
 		out = append(out, s.PushProblem)
 	}
+	if s.gateway != nil {
+		if p := s.gateway.problem(); p != "" {
+			out = append(out, p)
+		}
+	}
 	if s.unsaved {
 		out = append(out, "pairing.json does not hold the last change. Check the disk space and the folder "+s.stateDir)
 	}
@@ -303,16 +309,17 @@ type pushState struct {
 // pushAlertAfter failures in a row send one ntfy message.
 const pushAlertAfter = 3
 
-// notePush records the result of an alert push to a device. When Apple says that the
-// token is dead, it drops the token. It ignores the result when the device has another token
-// by now: an old token's result says nothing about the new one. Call it without s.mu.
+// notePush records the result of an alert push to a device. It drops a
+// token that Apple calls dead, and a ticket that the push service does not take any more. It ignores
+// the result when the device has another token or ticket by now: the result of an old one says
+// nothing about the new one. Call it without s.mu.
 func (s *Server) notePush(to pushTo, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	// The check and the change need one lock: the device can post a new token at any time.
 	var d *Device
 	for _, x := range s.devices {
-		if x.Device == to.device && x.APNsToken == to.token && x.APNsEnv == to.env {
+		if x.Device == to.device && x.APNsToken == to.token && x.APNsEnv == to.env && bytes.Equal(x.Ticket, to.ticket) {
 			d = x
 		}
 	}
@@ -331,19 +338,35 @@ func (s *Server) notePush(to pushTo, err error) {
 	}
 	p.fails++
 	alert := p.fails == pushAlertAfter
-	if errors.Is(err, apns.ErrUnregistered) && d.APNsToken != "" {
-		nd := *d
-		nd.APNsToken = ""
-		nd.PushOff = &pushOff{At: p.at.Unix(), Reason: p.reason}
-		next := s.swappedLocked(d, &nd)
-		s.applyLocked(next)
-		s.publishLocked(next, d, &nd)
+	switch {
+	case errors.Is(err, errTicketDead) && d.Ticket != nil:
+		s.dropAddressLocked(d, p.at, p.reason)
+		s.Log.Printf("push off for device=%q: %s", d.Device, p.reason)
+		alert = true
+	case errors.Is(err, apns.ErrUnregistered) && d.APNsToken != "":
+		s.dropAddressLocked(d, p.at, p.reason)
 		s.Log.Printf("push off for device=%q: Apple says that its token is not valid any more", d.Device)
 		alert = true
 	}
-	if alert && s.Notify != nil {
+	if alert {
+		s.alertPushLocked()
+	}
+}
+
+func (s *Server) alertPushLocked() {
+	if s.Notify != nil {
 		go s.Notify("Agent Sign on " + s.cfg.Name + ": push to a paired device fails. Run agent-sign health on the relay.")
 	}
+}
+
+// dropAddressLocked removes the push token and the ticket of d, and keeps the reason.
+func (s *Server) dropAddressLocked(d *Device, at time.Time, reason string) {
+	nd := *d
+	nd.APNsToken, nd.Ticket, nd.TicketEnds = "", nil, 0
+	nd.PushOff = &pushOff{At: at.Unix(), Reason: reason}
+	next := s.swappedLocked(d, &nd)
+	s.applyLocked(next)
+	s.publishLocked(next, d, &nd)
 }
 
 // pushReason is a short, one-line text for a push error. Package apns keeps the device token

@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"crypto/ecdsa"
+	"crypto/ed25519"
 	"crypto/elliptic"
 	"crypto/sha256"
 	"encoding/base64"
@@ -20,6 +21,8 @@ import (
 	"time"
 
 	"golang.org/x/crypto/ssh"
+
+	"github.com/evanmroche/agent-sign/relay/internal/pushwire"
 )
 
 // Device is one paired signer device (the iPhone, or the desk signer on the
@@ -41,11 +44,16 @@ type Device struct {
 	// Calls holds the nonces of the last calls that changed this entry, so that
 	// a restart does not let one of them work again.
 	Calls []appliedCall `json:"calls,omitempty"`
-	// PushOff says why the relay dropped the push token. A new token clears it.
+	// PushOff says why the relay dropped the push token or the ticket. A new one clears it.
 	PushOff *pushOff `json:"push_off,omitempty"`
 	// NotifyKey seals the pushes to the device, b64. Without it they have the form from before the
 	// sealed push. It is a secret like the token: never show it.
 	NotifyKey string `json:"notify_key,omitempty"`
+	// Ticket lets the relay send banners to the device through the push service until TicketEnds.
+	// PushSeed makes the key that signs those calls. Both are secrets like the token.
+	Ticket     []byte `json:"ticket,omitempty"`
+	TicketEnds int64  `json:"ticket_ends,omitempty"`
+	PushSeed   []byte `json:"push_seed,omitempty"`
 	// NoBanners says that the owner chose no banners on the device.
 	NoBanners bool `json:"no_banners,omitempty"`
 	// App is the last report of the device about its build.
@@ -157,6 +165,18 @@ func (p *Device) check() error {
 	notify, err := parseNotifyKey(p.NotifyKey)
 	if err != nil {
 		return err
+	}
+	if len(p.Ticket) != 0 && len(p.Ticket) != pushwire.TicketSize {
+		return errors.New("ticket has a wrong length")
+	}
+	if len(p.PushSeed) != 0 && len(p.PushSeed) != ed25519.SeedSize {
+		return errors.New("push_seed has a wrong length")
+	}
+	if len(p.Ticket) == 0 {
+		p.Ticket = nil
+	}
+	if len(p.PushSeed) == 0 {
+		p.PushSeed = nil
 	}
 	tk, raw, err := parseTransportKey(p.TransportKey)
 	if err != nil {

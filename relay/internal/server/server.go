@@ -70,6 +70,8 @@ type Server struct {
 	escalateAfter time.Duration
 	sweepEvery    time.Duration
 
+	gateway *gateway // nil: the config has no push_gateway
+
 	agent agentState // the agent socket's own state, see agent.go
 
 	// Log gets one line per request. Never data or payload.
@@ -171,13 +173,22 @@ func New(cfg Config, stateDir string, logger *log.Logger) (*Server, error) {
 	if newKey {
 		logger.Printf("made a new relay key, rk=%s", s.rk)
 	}
-	noName := false
+	save := false
+	if cfg.PushGateway != "" {
+		host, err := gatewayHost(cfg.PushGateway)
+		if err != nil {
+			return nil, err
+		}
+		s.gateway = newGateway(host, func() time.Time { return s.Now() })
+		save = s.useGateway(ds)
+	}
 	for _, d := range ds {
 		if d.Relay == "" {
 			d.Relay = cfg.Name
-			noName = true
+			// Save the name now. After a rename the next start could not know the old one.
+			save = true
 		}
-		if d.PushOff != nil && d.APNsToken == "" {
+		if d.PushOff != nil && !s.hasAddress(d) {
 			s.pushes[d.Device] = &pushState{at: time.Unix(d.PushOff.At, 0), reason: d.PushOff.Reason}
 		}
 		for _, c := range d.Calls {
@@ -186,8 +197,7 @@ func New(cfg Config, stateDir string, logger *log.Logger) (*Server, error) {
 			}
 		}
 	}
-	if noName {
-		// Save the name now. After a rename the next start could not know the old one.
+	if save {
 		s.applyLocked(ds)
 	}
 	for _, p := range append(cfg.Warnings(), s.renamedLocked()...) {
@@ -330,6 +340,7 @@ func (s *Server) sweepLocked(now time.Time) {
 	}
 	s.pruneRate(now)
 	s.prunePresenceLocked()
+	s.dropEndedTicketsLocked(now)
 }
 
 // RunSweeper calls Sweep every sweepEvery (a minute) until ctx ends. It also repeats a failed save.
