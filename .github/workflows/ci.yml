@@ -208,12 +208,10 @@ jobs:
         with:
           go-version-file: relay/go.mod
           cache: false
-      - name: Login, certificate, and git signature through the relay
+      - name: Login, certificate, and git signature through the relay, for root and for a normal user
         run: |
           umask 002 # run.sh must not depend on the caller's umask
-          e2e/run.sh test
-      - name: The same with a normal user on the server
-        run: AGENT_SIGN_E2E_USER=deploy e2e/run.sh test
+          e2e/run.sh test-all
 
   containers:
     # The shell tests that need root, systemd, or a real sshd. They skip in the job "shell".

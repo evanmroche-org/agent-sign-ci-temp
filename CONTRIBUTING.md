@@ -41,7 +41,7 @@ owner allows the run.
 | Workflow files | `go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12` | Go |
 | Shell tests | `.github/scripts/shell-tests.sh` | bash, and jq for the release scripts |
 | The keys that sign updates | `.github/scripts/allowed-signers.sh` | git, ssh-keygen |
-| Login, certificate, and git signature, end to end | `e2e/run.sh test` | Docker and Go |
+| Login, certificate, and git signature, end to end | `e2e/run.sh test-all` | Docker and Go |
 | Swift tests | `cd app/AgentSignCore && swift test` | A Mac |
 | Swift tests, Mac pictures, and the simulator build in one run | `app/desk/check.sh` | A Mac with Xcode and XcodeGen |
 | The screens of the Mac | `app/ui/check.sh quick` | A Mac with a person signed in |
@@ -57,7 +57,7 @@ Tests need no signing key of yours and no running relay. Unset `SSH_AUTH_SOCK` w
 real relay.
 
 These tests need Docker. CI runs them, and the shell tests above skip them. The first one tests the cap and the
-unlock helper on three systems. The second one tests the updater under systemd, and takes about 6 minutes:
+unlock helper on three systems. The second one tests the updater under systemd, and takes about 3 minutes:
 
 ```sh
 contrib/tests/containers.sh
