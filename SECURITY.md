@@ -33,6 +33,9 @@ the steps.
 - **Your notifications.** Apple sees a fixed text, the time, the push address, and the app's bundle ID.
   It does not see the relay's name or the request ID, once the app has given the relay a notification
   key. The app does that when you turn on banners for the relay. Before that, the relay has no push address.
+- **Your push address.** A relay with `push_gateway` never gets it. The phone seals it into a ticket that only the
+  push service can open. A build with the push service warns before it gives any relay the address itself, and you must
+  turn on a switch first.
 - **Time limits.** The SSH server refuses new logins with a certificate after the time that you
   picked. With the session cap from `contrib/`, it also ends open sessions then. This holds for a
   target user with no root rights. See below for root.
@@ -86,6 +89,15 @@ the steps.
 - **The build on a Linux server.** With automatic updates, a user with no rights builds the relay
   there. Root later runs that program, for example with `sudo agent-sign pair`. So the Go toolchain on
   the server is trusted.
+- **The push service sees when you get requests.** It passes on the banners of relays with `push_gateway`. It sees the
+  push address of the phone, the network address of the relay, and the time of each push. It can tell which relays send
+  to the same phone. It cannot read a request, approve it, sign, or make a card. It can hold back or repeat a banner.
+- **A banner is only a hint.** Somebody who takes over the push service can show banners with any text. Only the card in
+  the app counts, because it comes from the signed answer of your relay.
+- **Banners that you turned off.** The relay then deletes its ticket. The push service does not hear of it, because this
+  version has no way to end a ticket there. So a dishonest relay that kept the ticket can still send the fixed text
+  `A request is waiting. Open Agent Sign.` until the ticket ends. That is at most 91 days. The same holds after you
+  remove a relay.
 - **A user in the relay's group can hold back updates.** An update never fails a pending request. So
   requests without a break stop it. `agent-sign-update status` says so after a day.
 - **Your Apple account is a second trust root.** Any app signed by the same team can claim the app's

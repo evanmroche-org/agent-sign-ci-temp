@@ -48,6 +48,8 @@ the same port: [Remove an older relay](docs/operations.md#remove-an-older-relay)
 - **Remove** takes a relay off the iPhone, and also removes the iPhone from the relay.
 - **Trusted hosts** has a page to rename and remove them.
 - **Did not expect this?** shows what to do after a request that you do not know.
+- **Banners through the push service.** An app that is built with it can get banners from a relay that has no Apple key.
+  The app asks first, and says what the push service sees.
 - The app is for the iPhone only.
 
 ### The Mac app
@@ -95,6 +97,8 @@ the same port: [Remove an older relay](docs/operations.md#remove-an-older-relay)
 - `agent-sign-git-setup --undo` puts back the old git settings.
 - `agent-sign-git-setup` works with an iPhone, a Mac, a YubiKey, or any of them together. With more than one, each device
   gets the request. Then GitHub needs the signing key of each device that you use.
+- **Banners without an Apple key.** A relay can send banners through the publisher's push service. Update the relay, then
+  add `push_gateway` to its config. Remove it before a rollback.
 - The relay tries a failed push again. `apns.sandbox` in the config takes a second APNs key for builds from Xcode.
 - A request ends when the program that asked goes away.
 - The relay sends an ntfy message when push fails 3 times in a row, or when one user makes too many requests.

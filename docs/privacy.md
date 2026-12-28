@@ -1,6 +1,8 @@
 # Privacy policy of Agent Sign
 
 This policy covers version 1.0 of the iPhone app Agent Sign. Date: 28 December 2026.
+The push service of later versions has a section of its own:
+[Version 1.1 and later](#version-11-and-later-the-push-service).
 
 The publisher is Evan Roche. "We" on this page means the publisher. [Contact](#contact) says how to reach us.
 
@@ -57,6 +59,37 @@ This page, the support page, and the source code are on GitHub. GitHub gets your
 An issue that you write there is public, and it shows the name of your GitHub account. We use it only to answer you and
 to repair the app. The [privacy statement of GitHub](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement)
 covers this data.
+
+## Version 1.1 and later: the push service
+
+This section does not apply to version 1.0. Version 1.0 has no push service.
+
+From version 1.1, a relay with no Apple push key can send banners through a push service that we run. The app asks you
+for each relay, and nothing goes to the push service before you say yes. Everything else in this policy stays the same,
+but the statements that we run no server and get no data from the app are then no longer true for these banners.
+
+**What we get.** Your iPhone seals its push address into a ticket and gives the ticket to the relay. With each banner,
+the relay sends the ticket to our push service. The service then sees:
+
+- the push address of the app on your iPhone. Apple calls this kind of data a device ID
+- the network address of the relay
+- the time, and when the request ends
+- a key that the relay signs with, which is different for each paired iPhone
+- the encrypted ID of the request, which we cannot read
+
+We can see which relays send banners to the same iPhone. We cannot see what a request is, the name of the relay, or your
+answer. The relay does not get the push address.
+
+**What we use it for.** Only to pass the banner to Apple and to stop misuse. We do not use it for ads or tracking, and we
+do not sell it or give it to others.
+
+**How long we keep it.** The push service writes no push address, ticket, or network address to a file or a log. In
+memory it keeps counters for about 24 hours, under a scrambled form of the addresses. It logs errors and the totals of a
+day. A company that hosts the service can see network addresses and times.
+
+**How you stop it.** Turn off banners on the page of the relay, or remove the relay. The relay then deletes the ticket.
+The push service does not hear of this. A dishonest relay could keep the ticket and still send the fixed text
+"A request is waiting. Open Agent Sign." until the ticket ends, at most 91 days after the app made it.
 
 ## Delete your data
 
