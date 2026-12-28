@@ -228,7 +228,12 @@ final class GalleryUITests: XCTestCase {
         list.name = "problems"
         list.lifetime = .keepAlways
         add(list)
-        XCTAssert(problems.isEmpty, "\(problems.count) problems:\n\(problems.joined(separator: "\n"))")
+        Self.report(problems)
+    }
+
+    /// One failure of one line for each problem, so that `build.sh` can name all of them at the end of its log.
+    private static func report(_ problems: [String]) {
+        for p in problems { XCTFail(p.split(whereSeparator: \.isNewline).joined(separator: " ")) }
     }
 
     /// The check must fail on a refused card that shows Approve. If it does not, no result here counts.
@@ -275,7 +280,7 @@ final class GalleryUITests: XCTestCase {
         }
         app.terminate()
         XCTAssertGreaterThan(count, 40, "the walk found no buttons")
-        XCTAssert(problems.isEmpty, "\(problems.count) problems:\n\(problems.joined(separator: "\n"))")
+        Self.report(problems)
     }
 
     /// With no buttons, the card ends under its last text. It keeps no empty room for them.

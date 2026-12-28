@@ -48,9 +48,9 @@ printf '%s|' "$@" >> "$T/log"; echo >> "$T/log"
 [ ! -t 0 ] && [ -z "$(cat)" ] || exit 1
 [ ! -e "$T/ctl/build-fails" ] || { echo "error: no"; exit 65; }
 if [ "$1" = test-without-building ]; then
-  # Each line of the file is the output of one failed run.
+  # Each line of the file is the output of one failed run, with \n for a new line.
   [ -s "$T/ctl/ui" ] || exit 0
-  head -n 1 "$T/ctl/ui"; sed 1d "$T/ctl/ui" > "$T/ctl/ui.new"; mv "$T/ctl/ui.new" "$T/ctl/ui"
+  printf '%b\n' "$(head -n 1 "$T/ctl/ui")"; sed 1d "$T/ctl/ui" > "$T/ctl/ui.new"; mv "$T/ctl/ui.new" "$T/ctl/ui"
   exit 65
 fi
 while [ $# -gt 0 ]; do
@@ -166,6 +166,12 @@ runs "not a third run" 2
 echo "A.swift:3: error: -[A.B c] : XCTAssert failed. $lost" > "$T/ctl/ui"
 want 20 "the UI tests failed" "ui-test with a check that failed" ui-test "$T/products"
 runs "no second run after a check that failed" 1
+printf '%s\n' '/x/A.swift:3: error: -[A.B c] : failed - home.ready__light: one\nt = 1 s\n/x/A.swift:3: error: -[A.B c] : failed - home.ended__light: two' > "$T/ctl/ui"
+"$T/tree/app/build.sh" ui-test "$T/products" 2> "$T/out" >/dev/null </dev/null || true
+is "stderr names each check that failed" "$(cat "$T/out")" "build.sh: what failed:
+A.swift:3: error: -[A.B c] : failed - home.ready__light: one
+A.swift:3: error: -[A.B c] : failed - home.ended__light: two
+build.sh: the UI tests failed"
 echo "xcodebuild: error: Unable to find a device" > "$T/ctl/ui"
 want 20 "the UI tests failed" "ui-test with another error" ui-test "$T/products"
 runs "no second run after another error" 1
