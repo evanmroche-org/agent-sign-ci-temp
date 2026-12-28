@@ -7,6 +7,8 @@ release gets fixes.
 ## Next release
 
 - The iPhone key that can sign a release is new. The YubiKey is the same. The new key counts after this release.
+- **App Store without a key.** `app/build.sh archive` and `upload-xcode` use the account in Xcode. You make no
+  certificate and no profile. `archive` now needs a privacy page and a support page in `build.env`.
 
 ## 1.0.0, 2026-12-28
 
@@ -77,8 +79,6 @@ the same port: [Remove an older relay](docs/operations.md#remove-an-older-relay)
 - **Two switches** in the settings: check for updates by itself (on), and install updates by itself (off).
 - **TestFlight.** The Mac can send the iPhone app to TestFlight, so you need no cable. Each upload asks for Touch
   ID. You can turn that off.
-- **App Store without a key.** `app/build.sh archive` and `upload-xcode` use the account in Xcode. You make no
-  certificate and no profile. `archive` now needs a privacy page and a support page in `build.env`.
 - An update waits for open requests and never fails one.
 - When a new version does not start, the old one comes back.
 - An update must be a release that you signed with a trusted key.
