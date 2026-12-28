@@ -96,10 +96,18 @@ if [ "$cmd" = ui-test ]; then
   for try in 1 2; do
     ui_options
     if xcodebuild test-without-building -xctestrun "${runs[0]}" -destination "$simulator" "${more[@]}" "$@" </dev/null 2>&1 | tee "$log"; then exit 0; fi
-    # On a busy machine, the test service of a new simulator can stop. Then no test gave a result, and one more try is
-    # fair. A check that failed gets no second try.
-    if [ "$try" = 2 ] || grep -q ': error: -\[' "$log" || ! grep -qE 'Restarting after unexpected exit|Lost connection to testmanagerd' "$log"; then break; fi
-    echo "build.sh: the simulator lost its test service. One more try" >&2
+    # Two faults of a busy machine get one more try: the test service of a new simulator stops, or the first start of the
+    # app takes longer than the minute that XCTest gives it. A check that failed gets none, also not beside such a fault.
+    errors=$(grep -c ': error: -\[' "$log" || true)
+    starts=$(grep -c ': error: -\[.* : Failed to launch .*Timed out while launching application via Xcode' "$log" || true)
+    if [ "$try" = 2 ] || [ "$errors" != "$starts" ]; then break; fi
+    if [ "$starts" != 0 ]; then
+      echo "build.sh: the app did not start in time. One more try" >&2
+    elif grep -qE 'Restarting after unexpected exit|Lost connection to testmanagerd' "$log"; then
+      echo "build.sh: the simulator lost its test service. One more try" >&2
+    else
+      break
+    fi
   done
   # On stderr, so that it stays in the log of CI, which keeps only the end of the output.
   if grep -q ': error: ' "$log"; then

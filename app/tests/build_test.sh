@@ -172,6 +172,16 @@ is "stderr names each check that failed" "$(cat "$T/out")" "build.sh: what faile
 A.swift:3: error: -[A.B c] : failed - home.ready__light: one
 A.swift:3: error: -[A.B c] : failed - home.ended__light: two
 build.sh: the UI tests failed"
+slow="<unknown>:0: error: -[A.B c] : Failed to launch <App at /x> via Xcode: Timed out while launching application via Xcode."
+echo "$slow" > "$T/ctl/ui"
+want 0 "" "ui-test after a slow first start of the app" ui-test "$T/products"
+runs "one more run after a slow start" 2
+printf '%s\n' "$slow" "$slow" "$slow" > "$T/ctl/ui"
+want 20 "the UI tests failed" "ui-test with an app that never starts" ui-test "$T/products"
+runs "not a third run after a slow start" 2
+printf '%s\n' "$slow\\nA.swift:3: error: -[A.B d] : XCTAssert failed" > "$T/ctl/ui"
+want 20 "the UI tests failed" "ui-test with a slow start and a check that failed" ui-test "$T/products"
+runs "no second run when a check failed too" 1
 echo "xcodebuild: error: Unable to find a device" > "$T/ctl/ui"
 want 20 "the UI tests failed" "ui-test with another error" ui-test "$T/products"
 runs "no second run after another error" 1
