@@ -49,7 +49,8 @@ the same port: [Remove an older relay](docs/operations.md#remove-an-older-relay)
 - **Trusted hosts** has a page to rename and remove them.
 - **Did not expect this?** shows what to do after a request that you do not know.
 - **Banners through the push service.** An app that is built with it can get banners from a relay that has no Apple key.
-  The app asks first, and says what the push service sees.
+  The app asks first, and says what the push service sees. Open the app at least once in 90 days to keep them on. A banner
+  tells you when it is time.
 - The app is for the iPhone only.
 
 ### The Mac app

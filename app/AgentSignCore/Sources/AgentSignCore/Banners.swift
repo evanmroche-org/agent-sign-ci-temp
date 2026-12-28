@@ -82,6 +82,12 @@ extension Banners {
         c.categoryIdentifier = card ? category : ""
     }
 
+    /// The banner of a request from a paired relay. It also says when the owner must open the app to keep banners on.
+    public static func write(_ b: CardText.Banner, from relay: Relay, card: Bool = true, now: Date = Date(), into c: UNMutableNotificationContent) {
+        write(b, relay: relay.name, card: card, into: c)
+        if PushWire.ticketEndsSoon(relay.rk, now: now) { c.body = b.toKeepOn.body }
+    }
+
     public static let category = "SIGN_REQUEST"
 
     /// Removes the banner of one request: it was answered on another device, or it ended. The service

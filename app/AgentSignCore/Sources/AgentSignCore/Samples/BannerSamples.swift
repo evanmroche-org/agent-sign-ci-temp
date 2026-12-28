@@ -25,6 +25,7 @@ final class BannerSamples: SampleSet {
             banner("banner.ended", [CardText.banner(R.commit(), ended: .elsewhere(.approve, on: "mac-desk")), CardText.banner(R.login(), ended: .expired)], relay: relay),
             banner("banner.nofetch", [.noFetch(relay: relay)], relay: relay),
             banner("banner.timeout", [.timeout(relay: relay)], relay: relay),
+            banner("banner.keepon", [CardText.banner(R.login(nil, user: "root")).toKeepOn, CardText.banner(R.commit()).toKeepOn], relay: relay),
             banner("banner.unpaired", [.unpaired]),
             banner("banner.empty", [.empty]),
             banner("banner.raw", [.raw]),

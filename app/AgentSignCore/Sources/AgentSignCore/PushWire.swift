@@ -48,6 +48,11 @@ public enum PushWire {
         return out
     }
 
+    /// The ticket of this relay ends in less than 14 days. Only the app makes a new one, so the owner must open it.
+    public static func ticketEndsSoon(_ rk: String, now: Date = Date()) -> Bool {
+        Store.pushSent(rk)?.ticket.map { TimeInterval($0.ends) - now.timeIntervalSince1970 < 14 * 86400 } ?? false
+    }
+
     struct Fields: Equatable {
         var rid, rk: String
         var exp: Int?

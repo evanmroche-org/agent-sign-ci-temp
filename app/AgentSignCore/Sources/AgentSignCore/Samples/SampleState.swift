@@ -258,6 +258,7 @@ public struct SampleState: Equatable {
     banner.ended iphone no
     banner.nofetch iphone no
     banner.timeout iphone no
+    banner.keepon iphone no
     banner.unpaired iphone no
     banner.empty iphone no
     banner.raw iphone no
