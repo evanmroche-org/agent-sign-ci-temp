@@ -114,6 +114,26 @@ final class DeskPhaseTests: XCTestCase {
         XCTAssertEqual(q.signatures, 0)
     }
 
+    /// After Cancel the ssh-agent still waits for the touch, and answers nothing. The card does not wait for it.
+    func testTheCardComesBackAtOnceAfterCancel() async throws {
+        let h = try q.relay("vm"), (d, a) = try yubiKeyDesk()
+        let touch = DispatchSemaphore(value: 0)
+        nonisolated(unsafe) var canceled: Date?, back: Date?
+        a.onSign = { _ in touch.wait(); return nil }
+        a.onList = { if canceled != nil { Thread.sleep(forTimeInterval: 6) } }
+        q.owner.onAsk = { [q] _ in
+            guard q.owner.cardCount > 1 else { return .approved }
+            back = Date()
+            touch.signal()
+            return .denied
+        }
+        q.owner.onShow = { [q] p in if p == .waitingForOwner(.yubiKey) { canceled = Date(); q.owner.pressNow(.cancel) } }
+        q.add("a", to: h, key: "yk-git")
+        _ = await d.pollOnce()
+        XCTAssertEqual(q.owner.phases, [.notReady, .notReady])
+        XCTAssertLessThan(try XCTUnwrap(back).timeIntervalSince(try XCTUnwrap(canceled)), 2)
+    }
+
     /// The YubiKey blinks on after Cancel, and the owner touches it for something else. That signature
     /// goes nowhere.
     func testASignatureAfterCancelIsNotSent() async throws {
@@ -292,6 +312,8 @@ final class FakeAgent: @unchecked Sendable {
     var signed: Int { lock.withLock { _signed } }
     /// The signature blob, or nil for "agent refused operation".
     var onSign: (Data) -> Data? = { _ in nil }
+    /// Before the list of the keys. A real ssh-agent gives none while the YubiKey blinks.
+    var onList: () -> Void = {}
 
     init(path: String, key: Data) throws {
         (self.path, self.key) = (path, key)
@@ -323,6 +345,7 @@ final class FakeAgent: @unchecked Sendable {
         guard let head = read(4), let body = read(head.reduce(0) { $0 << 8 | Int($1) }) else { return }
         var w = SSHWriter()
         if body.first == 11 {
+            onList()
             w.byte(12)
             w.uint32(hasKey ? 1 : 0)
             if hasKey { w.string(key); w.string("yk") }

@@ -2366,6 +2366,8 @@ public final class DeskSigner: @unchecked Sendable {
         // Kept for a card that asks again after another step.
         var before: SignTrouble?
         var loaded = false
+        // The owner canceled the last try, and nothing else happened since.
+        var canceled = false
         while true {
             var review = review(job.r, seen: job.seen, relay: job.relay)
             if ended.changed { review.refuse(.changed) }
@@ -2374,6 +2376,9 @@ public final class DeskSigner: @unchecked Sendable {
                 phase = why == .changed ? .changed : .refused
             } else if let trouble {
                 phase = .signFailed(trouble)
+            } else if canceled {
+                // The key was there a moment ago. The ssh-agent gives no answer while the YubiKey still blinks.
+                phase = .notReady
             } else if let key = job.key {
                 let last = pin
                 phase = await blocking { self.phase(key, after: last) }
@@ -2391,6 +2396,7 @@ public final class DeskSigner: @unchecked Sendable {
                 case nil: return .timedOut(review, .noAnswer, nil)
                 }
             }
+            canceled = false
             guard ended.value == nil, job.seen.deadline.timeIntervalSinceNow > Self.minCardTime else { return unanswered() }
 
             var card = card(job, review, phase)
@@ -2442,7 +2448,10 @@ public final class DeskSigner: @unchecked Sendable {
                 return .signed(sig, (time.map { " for \(Review.durationLabel($0))" } ?? "") + (loaded ? " (YubiKey loaded)" : ""), seconds: time)
             case .canceled:
                 // Canceled by the owner, or by the end of the time.
-                if key.isEnclave || job.seen.deadline.timeIntervalSinceNow > Self.minCardTime { continue }
+                if key.isEnclave || job.seen.deadline.timeIntervalSinceNow > Self.minCardTime {
+                    canceled = true
+                    continue
+                }
                 return .timedOut(now, .noTouch, nil)
             case .failed(let error):
                 let e = error as? KeyError

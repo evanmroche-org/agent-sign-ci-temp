@@ -125,13 +125,15 @@ final class CardViewTests: XCTestCase {
         for id in ["card.details", "card.deny", "card.approve"] { XCTAssertEqual(off.frame(id), on.frame(id), id) }
     }
 
-    /// The first second, the low time, and an answer on its way must not change the height either.
-    func testAPhaseDoesNotMakeTheCardShorter() {
+    /// The first second and the low time must not change the height either. When no button is left, the card has no
+    /// gap in their place.
+    func testTheCardIsShorterOnlyWithoutButtons() {
         let v = checks.login(pins: [fingerprint: "web-01"])
         let ready = draw(v).size
         XCTAssertEqual(draw(v) { $0.phase = .notReady }.size, ready)
         XCTAssertEqual(draw(v) { $0.timeLeft = 9 }.size, ready)
-        for p in [RequestPhase.sending(.deny), .denied, .denyNotSent] { XCTAssertGreaterThanOrEqual(draw(v) { $0.phase = p }.size.height, ready.height, "\(p)") }
+        XCTAssertGreaterThanOrEqual(draw(v) { $0.phase = .denyNotSent }.size.height, ready.height)
+        for p in [RequestPhase.sending(.deny), .denied] { XCTAssertLessThan(draw(v) { $0.phase = p }.size.height, ready.height, "\(p)") }
     }
 
     // MARK: Room
