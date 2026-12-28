@@ -124,7 +124,8 @@ fi
 profiles="AGENT_SIGN_PROFILE_APP AGENT_SIGN_PROFILE_SERVICE AGENT_SIGN_PROFILE_CONTENT"
 unset AGENT_SIGN_TEAM_ID AGENT_SIGN_BUNDLE_ID AGENT_SIGN_APP_GROUP AGENT_SIGN_KEY_PREFIX AGENT_SIGN_URL_SCHEME AGENT_SIGN_DEVICE
 # XcodeGen leaves ${NAME} in the project when NAME is not set, so these are at least empty.
-for v in AGENT_SIGN_APPLE_ID $profiles; do export "$v="; done
+links="AGENT_SIGN_PRIVACY_URL AGENT_SIGN_SUPPORT_URL"
+for v in AGENT_SIGN_APPLE_ID $profiles $links; do export "$v="; done
 n=0
 while IFS= read -r line || [ -n "$line" ]; do
   n=$((n + 1))
@@ -136,6 +137,7 @@ while IFS= read -r line || [ -n "$line" ]; do
   case "$key" in
     AGENT_SIGN_TEAM_ID|AGENT_SIGN_BUNDLE_ID|AGENT_SIGN_APP_GROUP|AGENT_SIGN_KEY_PREFIX|AGENT_SIGN_URL_SCHEME|AGENT_SIGN_DEVICE) ;;
     AGENT_SIGN_APPLE_ID|AGENT_SIGN_PROFILE_APP|AGENT_SIGN_PROFILE_SERVICE|AGENT_SIGN_PROFILE_CONTENT) ;;
+    AGENT_SIGN_PRIVACY_URL|AGENT_SIGN_SUPPORT_URL) ;;
     *) die 12 "$envfile line $n: unknown key '$key'" ;;
   esac
   [ "$line" != "$key" ] || die 12 "$envfile line $n: expected KEY=value"
@@ -160,6 +162,12 @@ for v in AGENT_SIGN_BUNDLE_ID AGENT_SIGN_APP_GROUP AGENT_SIGN_KEY_PREFIX; do
 done
 [[ "$AGENT_SIGN_APP_GROUP" == group.* ]] || die 12 "AGENT_SIGN_APP_GROUP must start with group."
 [[ "$AGENT_SIGN_URL_SCHEME" =~ ^[a-z][a-z0-9+.-]*$ ]] || die 12 "AGENT_SIGN_URL_SCHEME '$AGENT_SIGN_URL_SCHEME' is not a URL scheme"
+# No character that Xcode could read as a setting.
+https='^https://[A-Za-z0-9][A-Za-z0-9.-]*(:[0-9]+)?([/?#][A-Za-z0-9/._~%?#=&+:@,;!*-]*)?$'
+for v in $links; do
+  [[ -z "${!v}" || "${!v}" =~ $https ]] || die 12 "$v '${!v}' is not an https address"
+  [ -n "${!v}" ] || [ "$cmd" != archive ] || die 12 "$envfile does not set $v. An app for the App Store needs it"
+done
 export AGENT_SIGN_TEAM_ID AGENT_SIGN_BUNDLE_ID AGENT_SIGN_APP_GROUP AGENT_SIGN_KEY_PREFIX AGENT_SIGN_URL_SCHEME
 
 # check_app <app or ipa> [--unsigned]: stops when it fails. Then $info has the versions, as JSON.

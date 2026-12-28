@@ -249,6 +249,9 @@ def check_app(app, package):
         bad("the app does not open pairing links (CFBundleURLTypes)")
     if main.get("AgentSignAPNSEnv") != "production":
         bad("the app asks for %s push, not production" % main.get("AgentSignAPNSEnv"))
+    for key, page in (("AgentSignPrivacyURL", "privacy policy"), ("AgentSignSupportURL", "support page")):
+        if not re.match(r"https://[A-Za-z0-9]", str(main.get(key))):
+            bad("the app has no https address of the %s (%s)" % (page, key))
     if not re.match(r"[1-9][0-9]*$", str(main.get("AgentSignBuilt"))):
         bad("the app does not know the time of its build (AgentSignBuilt)")
     if mode == "app":

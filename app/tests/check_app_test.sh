@@ -76,6 +76,9 @@ broken "local network" "no text for the local network" set_key "$app/Info.plist"
 # shellcheck disable=SC2016
 broken "has a setting with no value" "a setting that XcodeGen left" set_key "$service/Info.plist" AgentSignKeyPrefix '"${AGENT_SIGN_KEY_PREFIX}"'
 broken "asks for development push" "development push" set_key "$app/Info.plist" AgentSignAPNSEnv '"development"'
+broken "no https address of the privacy policy" "no privacy policy" set_key "$app/Info.plist" AgentSignPrivacyURL ''
+broken "no https address of the support page" "an empty address of the support page" set_key "$app/Info.plist" AgentSignSupportURL '""'
+broken "no https address of the support page" "an http address" set_key "$app/Info.plist" AgentSignSupportURL '"http://example.com"'
 broken "time of its build" "no build time" set_key "$app/Info.plist" AgentSignBuilt '"0"'
 broken "has the app group group.other" "another app group in Info.plist" set_key "$app/Info.plist" AgentSignAppGroup '"group.other"'
 # shellcheck disable=SC2016
