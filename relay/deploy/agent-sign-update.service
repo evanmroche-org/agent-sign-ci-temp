@@ -42,6 +42,9 @@ IOSchedulingClass=idle
 
 # DynamicUser= already sets ProtectSystem=strict, PrivateTmp=, NoNewPrivileges=, and
 # RestrictSUIDSGID=. None of these apply to the "+" lines.
+# systemd 257 and later mounts the state folder with noexec. The build starts the Go toolchain that it
+# downloads there, and the new relay, to read its version.
+ExecPaths=-/var/lib/private/agent-sign-update -/var/lib/agent-sign-update
 ProtectHome=yes
 PrivateDevices=yes
 ProtectKernelTunables=yes

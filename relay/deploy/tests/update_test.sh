@@ -206,8 +206,10 @@ setup() {
 
 # --- Tests
 test_unit_runs_the_steps() {
-  eq "$(sed -n 's/^\(Exec[A-Za-z]*=+\{0,1\}\).*agent-sign-update /\1/p' "$deploy/agent-sign-update.service" | tr '\n' ' ')" \
+  eq "$(sed -n 's/^\(ExecSt[A-Za-z]*=+\{0,1\}\).*agent-sign-update /\1/p' "$deploy/agent-sign-update.service" | tr '\n' ' ')" \
     "ExecStartPre=+recover ExecStartPre=+fetch ExecStart=build ExecStartPost=+install ExecStopPost=+finish " "the unit"
+  # systemd 257 and later allow no program in the state folder without this line.
+  grep -qx 'ExecPaths=-/var/lib/private/agent-sign-update -/var/lib/agent-sign-update' "$deploy/agent-sign-update.service" || fail "the build cannot start Go"
 }
 
 test_enable() {
