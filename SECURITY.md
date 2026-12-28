@@ -88,7 +88,7 @@ the steps.
   the server is trusted.
 - **The files on GitHub Releases.** GitHub builds them after a check of the signature on the release. So a download
   trusts GitHub, its build machines, and everybody who can change `main`. An install from source and the updaters do not
-  trust the build machines. `gh attestation verify` shows that a workflow of this repo built a file. The Mac app
+  trust the build machines. `gh attestation verify` shows that the workflow `release` built a file. The Mac app
   has only an ad hoc signature, and Apple did not notarize it.
 - **A user in the relay's group can hold back updates.** An update never fails a pending request. So
   requests without a break stop it. `agent-sign-update status` says so after a day.

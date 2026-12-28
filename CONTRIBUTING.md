@@ -96,8 +96,18 @@ Do not use the merge buttons on GitHub. They make a commit that no key in `allow
 and the updaters then refuse the newest commit of `main`. Merge on your own machine and make sure
 that the newest commit has your signature:
 
+First read each change below `.github/`. The push of `land-pr-<number>` runs the workflow files of the pull
+request with the rights of this repo:
+
 ```sh
 git fetch origin pull/<number>/head:pr-<number>
+git fetch origin main
+git diff origin/main...pr-<number> -- .github
+```
+
+Then merge:
+
+```sh
 git switch main && git pull --ff-only
 git merge --no-ff -S pr-<number>
 .github/scripts/allowed-signers.sh --tip
