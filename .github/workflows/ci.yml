@@ -265,12 +265,20 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        screens:
-          - "card.,selftest.,icons."
-          - "phase.,refused.,fit.,stress.,motion."
-          - "home.,setup.,install.,pair."
-          - "sheet.,demo.,banner."
-          - "detail."
+        include:
+          - screens: "card.,selftest.,icons."
+            tests: -only-testing:AgentSignUITests/GalleryUITests/testEverySample
+          - screens: "phase.,refused.,fit.,stress.,motion."
+            tests: -only-testing:AgentSignUITests/GalleryUITests/testEverySample
+          - screens: "home.,setup.,install.,pair."
+            tests: -only-testing:AgentSignUITests/GalleryUITests/testEverySample
+          - screens: "sheet.,demo.,banner."
+            tests: -only-testing:AgentSignUITests/GalleryUITests/testEverySample
+          - screens: "detail."
+            tests: -only-testing:AgentSignUITests/GalleryUITests/testEverySample
+          # The room of the cards, and the notifications. These choose their screens themselves.
+          - screens: ""
+            tests: -skip-testing:AgentSignUITests/GalleryUITests/testEverySample
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -298,7 +306,7 @@ jobs:
           AGENT_SIGN_SIMULATOR: iPhone 17
           AGENT_SIGN_UI_RESULT: ${{ runner.temp }}/ui.xcresult
           GALLERY_ONLY: ${{ matrix.screens }}
-        run: app/build.sh ui | tail -n 200
+        run: app/build.sh ui ${{ matrix.tests }} | tail -n 200
       - name: Keep the pictures of a failed run
         if: ${{ failure() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
