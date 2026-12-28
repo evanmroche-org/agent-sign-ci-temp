@@ -40,6 +40,8 @@ struct GalleryHook: ViewModifier {
 final class Gallery {
     static let shared = Gallery()
     static let next = "agent-sign.gallery.next"
+    /// The gallery sends it when `state` has a new value.
+    static let ready = "agent-sign.gallery.ready"
 
     /// The accessibility identifier of a small element in a window of its own. Its value is the name of the
     /// picture when the sample is ready, "" while it loads, and `done` after the last one.
@@ -79,11 +81,11 @@ final class Gallery {
         for (state, sample) in SampleRegistry.matching(wanted, mac: false) {
             for look in looks {
                 let (name, settled) = await show(state, sample, look: look, in: scene)
-                self.state.accessibilityValue = name
+                say(name)
                 if let post { await send(state, sample, name, settled: settled, to: post) } else { await nextOne() }
             }
         }
-        state.accessibilityValue = "done"
+        say("done")
         if let post {
             let missing = SampleRegistry.problems + SampleRegistry.missing(wanted, mac: false).map { "\($0): no sample" }
             await Self.post(missing.joined(separator: "\n").data(using: .utf8)!, "done", to: post)
@@ -281,6 +283,11 @@ final class Gallery {
                 Gallery.shared.waiting = nil
             }
         }, Self.next as CFString, nil, .deliverImmediately)
+    }
+
+    private func say(_ name: String) {
+        state.accessibilityValue = name
+        CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFNotificationName(Self.ready as CFString), nil, nil, true)
     }
 
     private func nextOne() async { await withCheckedContinuation { waiting = $0 } }
