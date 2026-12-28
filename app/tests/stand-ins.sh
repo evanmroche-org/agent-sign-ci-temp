@@ -38,11 +38,11 @@ for path, end in ((app, ""), (app + "/PlugIns/AgentSignService.appex", ".service
         info["NSExtension"] = {"NSExtensionPointIdentifier": "com.apple.usernotifications." + {".service": "service", ".content": "content-extension"}[end]}
     else:
         info.update({"ITSAppUsesNonExemptEncryption": False, "NSLocalNetworkUsageDescription": "Your relay.", "NSCameraUsageDescription": "Your code.",
-                     "AgentSignAPNSEnv": "production", "AgentSignBuilt": built,
+                     "AgentSignAPNSEnv": "production", "AgentSignBuilt": built, "AgentSignAsksAge": "YES",
                      "AgentSignPrivacyURL": "https://example.com/privacy", "AgentSignSupportURL": "https://example.com/support",
                      "UILaunchScreen": {}, "UIBackgroundModes": ["remote-notification"], "CFBundleURLTypes": [{"CFBundleURLSchemes": ["agentsign"]}],
                      "CFBundleIcons": {"CFBundlePrimaryIcon": {"CFBundleIconName": "AppIcon"}}})
-        rights.update({"aps-environment": "production", "com.apple.developer.usernotifications.time-sensitive": True})
+        rights.update({"aps-environment": "production", "com.apple.developer.usernotifications.time-sensitive": True, "com.apple.developer.declared-age-range": True})
         open(app + "/Assets.car", "w").close()
     write(path + "/Info.plist", info)
     write(path + "/entitlements", rights)
