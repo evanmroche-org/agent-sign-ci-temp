@@ -52,14 +52,22 @@ func Get(c *net.UnixConn) (Info, error) {
 	info.Exe, _ = os.Readlink(dir + "/exe")
 	info.Cwd, _ = os.Readlink(dir + "/cwd")
 	if b, err := os.ReadFile(dir + "/cmdline"); err == nil {
-		if len(b) > maxCmdline {
-			b = b[:maxCmdline]
-		}
-		b = bytes.TrimRight(b, "\x00")
-		info.Cmdline = string(bytes.ReplaceAll(b, []byte{0}, []byte{' '}))
+		info.Cmdline = joinArgs(b)
 	}
 	info.Chain = chain(pid)
 	return info, nil
+}
+
+// joinArgs makes one line of /proc/<pid>/cmdline, where a NUL ends each argument. The app sees by
+// the length alone that a line was cut, so a cut line keeps maxCmdline bytes. Empty arguments
+// at the end stay too.
+func joinArgs(b []byte) string {
+	if len(b) > maxCmdline {
+		b = b[:maxCmdline]
+	} else {
+		b = bytes.TrimSuffix(b, []byte{0})
+	}
+	return string(bytes.ReplaceAll(b, []byte{0}, []byte{' '}))
 }
 
 // chain returns the comm names of pid and up to maxParents parents.

