@@ -126,14 +126,46 @@ final class Gallery {
         window = w
         let name = "\(state.id)__\(look)" + (size == "large" ? "" : "-\(size)") + (contrast ? "-contrast" : "")
         // Ready is when two pictures are the same: every layout, sheet, and symbol is then there.
-        var last: Data?
+        // Only when the sample is on the screen, and the screen has new frames between them. A busy Mac can show an empty
+        // screen for a minute, and the elements then have places that are not the last ones.
+        let frames = Frames()
+        defer { frames.stop() }
+        var last: Data?, seen = 0
         for _ in 0..<20 {
-            try? await Task.sleep(nanoseconds: 150_000_000)
+            repeat { try? await Task.sleep(nanoseconds: 150_000_000) } while frames.count < seen + 2 || Self.screenIsEmpty()
+            seen = frames.count
             let now = Self.picture(w, scale: 1).pngData()
             if now == last { return (name, true) }
             last = now
         }
         return (name, false)
+    }
+
+    /// One color between the bars at the top and the bottom.
+    private static func screenIsEmpty() -> Bool {
+        guard let screen = Camera.take?()?.takeRetainedValue().cgImage else { return false }
+        let width = 100, height = 200
+        var pixels = [UInt8](repeating: 0, count: width * height)
+        guard let c = CGContext(data: &pixels, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width,
+                                space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return false }
+        c.draw(screen, in: CGRect(x: 0, y: 0, width: width, height: height))
+        let middle = pixels[(width * height / 10)..<(width * height * 9 / 10)]
+        return middle.max()! - middle.min()! < 3
+    }
+
+    /// Counts the frames of the screen.
+    @MainActor private final class Frames: NSObject {
+        private(set) var count = 0
+        private var link: CADisplayLink?
+
+        override init() {
+            super.init()
+            link = CADisplayLink(target: self, selector: #selector(frame))
+            link?.add(to: .main, forMode: .common)
+        }
+
+        @objc private func frame() { count += 1 }
+        func stop() { link?.invalidate() }
     }
 
     private static let sizes: [String: UIContentSizeCategory] = [
@@ -209,8 +241,8 @@ final class Gallery {
 
     /// Takes pictures of the screen on a thread of its own, with the state that the system draws just then.
     private final class Camera: @unchecked Sendable {
-        private typealias Take = @convention(c) () -> Unmanaged<UIImage>?
-        private static let take: Take? = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "_UICreateScreenUIImage").map { unsafeBitCast($0, to: Take.self) }
+        typealias Take = @convention(c) () -> Unmanaged<UIImage>?
+        static let take: Take? = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "_UICreateScreenUIImage").map { unsafeBitCast($0, to: Take.self) }
         private let lock = NSLock()
         private var shots: [(TimeInterval, UIImage)] = [], isOn = true
 
