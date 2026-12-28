@@ -179,6 +179,12 @@ runs "one more run after a slow start" 2
 printf '%s\n' "$slow" "$slow" "$slow" > "$T/ctl/ui"
 want 20 "the UI tests failed" "ui-test with an app that never starts" ui-test "$T/products"
 runs "not a third run after a slow start" 2
+printf '%s\n' "$slow" "$slow" > "$T/ctl/ui"
+"$T/tree/app/build.sh" ui-test "$T/products" 2> "$T/out" >/dev/null </dev/null || true
+is "stderr names an error with no source file" "$(cat "$T/out")" "build.sh: the app did not start in time. One more try
+build.sh: what failed:
+$slow
+build.sh: the UI tests failed"
 printf '%s\n' "$slow\\nA.swift:3: error: -[A.B d] : XCTAssert failed" > "$T/ctl/ui"
 want 20 "the UI tests failed" "ui-test with a slow start and a check that failed" ui-test "$T/products"
 runs "no second run when a check failed too" 1

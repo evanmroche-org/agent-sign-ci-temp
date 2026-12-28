@@ -112,7 +112,7 @@ if [ "$cmd" = ui-test ]; then
   # On stderr, so that it stays in the log of CI, which keeps only the end of the output.
   if grep -q ': error: ' "$log"; then
     echo "build.sh: what failed:" >&2
-    sed -n '/: error: /s|^[^ ]*/||p' "$log" >&2
+    sed -n '/: error: /{s|^[^ ]*/||;p;}' "$log" >&2
   fi
   die 20 "the UI tests failed"
 fi
