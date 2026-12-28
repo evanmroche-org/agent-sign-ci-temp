@@ -743,7 +743,7 @@ Some places want each app of a store to ask for the age range of a person. Calif
 - The app asks one time for each build. After an error, it asks again at its next start.
 - The app is the same for every age. So it drops the answer at once. It keeps only the number of the build that
   asked, and it sends nothing.
-- The question never opens over a request, a sheet, or the demo. A card that comes while iOS asks opens after it.
+- The question opens only on the home screen or the setup, never over a request, a sheet, or the demo. A card that comes while iOS asks opens after it.
 
 ## The agent protocol (the relay)
 
