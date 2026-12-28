@@ -225,7 +225,8 @@ No updater touches these scripts. Install them again after a release that change
 ## The iPhone app through TestFlight
 
 The desk can send the app to TestFlight in place of an install with a cable. The upload is always yours:
-it needs your key, and Touch ID for each upload. No command submits the app to the App Store.
+it needs your key, and Touch ID for each upload. Only **Send without asking** in the settings turns Touch ID off,
+see [Know this](#know-this). No command submits the app to the App Store.
 
 ### Set it up
 

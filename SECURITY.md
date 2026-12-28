@@ -88,7 +88,8 @@ the steps.
   app decides what a card shows. The phone does not check the signature of the release. Do not let
   untrusted code be signed with the team that builds Agent Sign.
 - **The upload key for TestFlight.** The Mac's Secure Enclave seals it, and each upload needs Touch ID.
-  During an upload the open key is in a private folder for Apple's tool, and a program that runs as you
+  **Send without asking** in the settings turns that off: then each release goes to TestFlight with no Touch ID,
+  and a program that runs as you can use the key at any time. It is off at first. During an upload the open key is in a private folder for Apple's tool, and a program that runs as you
   can copy it. The checks of `app/build.sh upload` stop an accident, not such a program.
 - **A local process on your Mac.** With `agent-sign-mac on`, every ssh login asks first, and so does
   every git signature when `gpg.format` is `ssh`. A program that runs as you can still talk to the
