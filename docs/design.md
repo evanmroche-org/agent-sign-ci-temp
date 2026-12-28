@@ -958,6 +958,9 @@ agent-sign-push-v1\n<host>\nPOST\n/v1/push\n<time>\n<nonce>\n<hex SHA-256 of the
 **Revoke.** `POST /v1/revoke`, from the phone: `{"ticket":"<b64>","secret":"<b64 of 32 bytes>"}`. The
 service then refuses every ticket with this `id`. `GET /healthz` answers `ok`.
 
+The first version of the service has no revoke: it answers `404`, and never `revoked`. So a relay with a ticket
+can send banners with the fixed text until the ticket ends, at most 91 days.
+
 An answer is `{"ok":true}` or `{"ok":false,"error":"<error>"}`:
 
 | Status | `error` | The relay |
@@ -981,14 +984,18 @@ the app or the extension runs again.
 | Pushes for each ticket `id` | 20 in 10 minutes, 200 a day |
 | Pushes for each phone | 40 in 10 minutes, 400 a day |
 | Calls from each address (IPv6: /48) | 600 an hour, 60 failures an hour |
-| Revokes | 10 an hour for each address, 5 a day for each phone |
+| Revokes, in a later version | 10 an hour for each address, 5 a day for each phone |
 | Dead push addresses, all callers | 200 an hour. After that, new addresses wait |
 | All pushes | A daily cap from the config |
 
 The service keeps no push address. In memory it holds nonces for 5 minutes, and counters under a keyed
-hash for at most 24 hours. The hash key is new at each start. On disk it has its config, its keys, the
-revoked IDs with their end, and totals for each day. Its log never has an address, a token, a ticket, a
-blob, or a line for one push.
+hash for about 24 hours. The hash key is new at each start. It writes no file: its config and its keys come
+from the environment. Its log has alarms and totals for each day. It never has an address, a token, a
+ticket, a blob, or a line for one push. `relay/deploy/gateway/README.md` says how to run it.
+
+- The service gives Apple 4 seconds. The relay should wait at least 5 seconds for an answer.
+- A copy of a call gets `bad_auth`. A caller over a limit, or over the daily cap, gets `slow_down`.
+- The service has one process, because its limits live in memory.
 
 **The relay's side.** `"push_gateway": "https://push.example.com"` in the config turns it on. It has no
 path, query, user, or port, and it cannot be there together with `apns`. The relay follows no redirect.

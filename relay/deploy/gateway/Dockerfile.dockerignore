@@ -1,0 +1,10 @@
+# Only the source of the push service goes to the builder.
+*
+!go.mod
+!go.sum
+!cmd/agent-sign-gateway
+!internal/gateway
+!internal/apns
+!internal/pushwire
+**/*_test.go
+**/testdata
