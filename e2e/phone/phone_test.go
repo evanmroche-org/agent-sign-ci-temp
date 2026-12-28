@@ -1,7 +1,10 @@
 package phone
 
 import (
+	"bytes"
+	"crypto/ecdh"
 	"crypto/ed25519"
+	"crypto/hpke"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
@@ -117,5 +120,79 @@ func TestOpenPush(t *testing.T) {
 		if m, err := open(c); err == nil || m != c.Want {
 			t.Errorf("%s, from another relay: %+v %v", c.Name, m, err)
 		}
+	}
+}
+
+// TestTicket opens the shared vector, and a ticket of this phone, as the push service does.
+func TestTicket(t *testing.T) {
+	b, err := os.ReadFile("../../relay/internal/pushwire/testdata/ticket.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var v struct {
+		Host            string
+		KeyID           byte `json:"key_id"`
+		Private, Sealed []byte
+		Want            Ticket
+	}
+	if err := json.Unmarshal(b, &v); err != nil {
+		t.Fatal(err)
+	}
+	key, err := ecdh.X25519().NewPrivateKey(v.Private)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mine, err := v.Want.Seal(v.KeyID, key.PublicKey(), v.Host)
+	if err != nil {
+		t.Fatal(err)
+	}
+	k, err := hpke.NewDHKEMPrivateKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var texts [][]byte
+	for _, raw := range [][]byte{v.Sealed, mine} {
+		if len(raw) != 1+32+512+16 || raw[0] != v.KeyID {
+			t.Fatalf("a ticket of %d bytes", len(raw))
+		}
+		text, err := hpke.Open(k, hpke.HKDFSHA256(), hpke.ChaCha20Poly1305(), []byte("agent-sign-push-ticket-v1\n"+v.Host), raw[1:])
+		if err != nil {
+			t.Fatal(err)
+		}
+		texts = append(texts, text)
+	}
+	if !bytes.Equal(texts[0], texts[1]) {
+		t.Fatalf("the vector says %s\nthis phone says %s", texts[0], texts[1])
+	}
+}
+
+// TestBannersThrough pins the body that gives a relay a ticket.
+func TestBannersThrough(t *testing.T) {
+	p, err := New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pub, key, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.NotifyKey = make([]byte, 32)
+	var got string
+	hs := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		got = r.URL.Path + " " + string(b)
+		const answer = `{"ok":true}`
+		w.Header().Set("Agent-Sign-Signature", base64.StdEncoding.EncodeToString(ed25519.Sign(key, []byte("agent-sign-relay-v1\n"+r.URL.Path+"\n"+answer))))
+		io.WriteString(w, answer)
+	}))
+	defer hs.Close()
+	p.Relay = Relay{Name: "vm", URL: hs.URL, Key: pub}
+	if err := p.BannersThrough([]byte{1, 2, 3}, 1805241600, App{"appstore", "1.0", 0}); err != nil {
+		t.Fatal(err)
+	}
+	want := `/v1/token {"apns_env":"production","apns_token":"","app":{"channel":"appstore","build":"1.0","ends":0},"notify_key":"` +
+		strings.Repeat("A", 43) + `=","ticket":"AQID","ticket_ends":1805241600}`
+	if got != want {
+		t.Fatalf("got %s\nwant %s", got, want)
 	}
 }
