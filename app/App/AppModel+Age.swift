@@ -16,9 +16,10 @@ extension AppModel {
         }, isShowing: { front?.presentedViewController != nil }))
     }
 
-    /// Asks iOS for the age range when a law wants it. Never over a request, a sheet, or the demo.
+    /// Asks iOS for the age range when a law wants it. Never over a request, a sheet, or the demo. A page over the
+    /// home screen can show an alert, so the question waits for the home screen.
     func askAge() {
-        age?.look(hold: { !showsDemo && engine.waiting.open.isEmpty && screens.hold() }, release: { [weak self] in self?.screens.release() })
+        age?.look(hold: { !showsDemo && path.isEmpty && engine.waiting.open.isEmpty && screens.hold() }, release: { [weak self] in self?.screens.release() })
     }
 
     /// The view controller of the window in front.
