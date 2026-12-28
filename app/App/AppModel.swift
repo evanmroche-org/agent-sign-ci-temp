@@ -67,7 +67,7 @@ final class AppModel: ObservableObject {
     static let shared = AppModel()
     static let bundleID = Bundle.main.bundleIdentifier ?? ""
 
-    let engine = PhoneEngine(.init(app: { AppBuild.current }, topic: bundleID, deviceName: UIDevice.current.name))
+    let engine = PhoneEngine(.init(app: { AppBuild.current }, topic: bundleID, gateway: .current, deviceName: UIDevice.current.name))
     let keyChanger = KeyChanger()
 
     @Published var keys = PhoneKeys()
@@ -128,6 +128,7 @@ final class AppModel: ObservableObject {
             guard seconds % 4 == 0, !Task.isCancelled else { continue }
             Banners.sweepExpired()
             reloadKeys(inFront: true)
+            askAboutPushService()
             // The next look comes in time, so nothing waits for a slow relay.
             Task { await engine.refresh(again: false) }
         }

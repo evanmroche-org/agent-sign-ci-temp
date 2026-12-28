@@ -87,9 +87,10 @@ struct RootView: View {
         case .pair(let link): PairView(link: link)
         case .banners(let relay, let offer):
             FitSheet {
-                PushPathPage(relay: relay.name, offer: offer) { on in
-                    close()
-                    Task { await model.setBanners(on, rk: relay.rk) }
+                PushPathPage(relay: relay.name, offer: offer, hasGateway: PushGateway.current != nil, privacy: SettingsPage.Links.ofThisBuild.privacy) { on in
+                    // Not `close()`: that says no to the push service.
+                    model.screens.close(s.id)
+                    Task { await model.setBanners(on, rk: relay.rk, asked: offer) }
                 }
             }
         case .paired(let relay):

@@ -2,25 +2,42 @@ import AgentSignCore
 import SwiftUI
 
 /// Asks once after a pairing if the relay may send banners, and shows who handles one on its way. Until a
-/// yes, the relay has no push address.
+/// yes, the relay has no push address and no ticket.
 struct PushPathPage: View {
     let relay: String
     let offer: BannerOffer
+    /// This build has a push service. A relay that wants the push address itself then needs a switch first.
+    var hasGateway = false
+    var privacy: URL?
     var showsWay = false
+    @State var isOwnRelay = false
     let answer: (Bool) -> Void
 
     var body: some View {
         let words = PhoneText.bannerOffer(offer, relay: relay)
         VStack(alignment: .leading, spacing: Theme.Space.l) {
             NameText(words.fact).textRole(.act).accessibilityAddTraits(.isHeader)
+            if needsSwitch {
+                VStack(alignment: .leading, spacing: Theme.Space.s) {
+                    NoticeBlock([PhoneText.directWarning(relay: relay)]) { _, _ in }
+                    Toggle(isOn: $isOwnRelay) { NameText(PhoneText.ownRelay).textRole(.value) }
+                        .toggleStyle(CardSwitch())
+                        .accessibilityIdentifier("banners.switch.own")
+                }
+            }
             if let s = words.sentence { NameText(s).textRole(.value, color: Theme.Ink.secondary) }
             // An older relay does not seal its pushes, so the picture would be wrong.
-            if offer == .direct {
-                FoldRow("Who can read a banner", isOpen: showsWay) { BannerWay(relay: relay) }
+            if offer == .direct || offer == .gateway {
+                FoldRow("Who can read a banner", isOpen: showsWay) { BannerWay(relay: relay, byService: offer == .gateway) }
             }
+            if offer == .gateway, let privacy { OutsideLink("Privacy policy", privacy) }
             VStack(spacing: Theme.Space.s) {
                 if offer == .notPossible {
                     SheetButton("Close", .neutral) { answer(false) }
+                } else if offer == .gateway || needsSwitch {
+                    // Somebody else handles the banner or gets the address, so a no is the main button.
+                    SheetButton("Not now") { answer(false) }
+                    SheetButton("Turn on banners", .neutral, isReady: !needsSwitch || isOwnRelay) { answer(true) }
                 } else {
                     SheetButton("Turn on banners") { answer(true) }
                     SheetButton("Not now", .neutral) { answer(false) }
@@ -28,6 +45,8 @@ struct PushPathPage: View {
             }
         }
     }
+
+    private var needsSwitch: Bool { offer.needsSwitch(hasGateway: hasGateway) }
 }
 
 /// Every relay and its banners: why the app must stay open.

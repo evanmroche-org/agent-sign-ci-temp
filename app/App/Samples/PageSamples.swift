@@ -171,8 +171,10 @@ final class RelaySamples: SampleSet {
             },
             page("detail.relay.end") { RelayPage(page: self.model()) { _ in }.modifier(ShowsEnd()) },
             page("detail.banners.failing.page", back: "build-vm") { FailingBannersPage(relay: "build-vm") {} },
+            page("detail.banners.failing.page.service", back: "build-vm") { FailingBannersPage(relay: "build-vm", byService: true) {} },
             page("detail.relay.removing") { RelayPage(page: self.model(), isRemoving: true) { _ in } },
             page("detail.banners.change") { RelayPage(page: self.model(), asks: .bannersOff) { _ in } },
+            page("detail.banners.change.service") { RelayPage(page: self.model { $0.bannersByService = true }, asks: .bannersOff) { _ in } },
         ]
     }
 
@@ -199,6 +201,8 @@ final class RelaySamples: SampleSet {
             state("detail.relay.updatesoff", ends: ["turn them on."], old(.init(mode: "off", state: "off"))),
             state("detail.relay.wentback", ends: ["1.3.2 is back."], old(.init(mode: "on", state: "failed", target: "1.4.0", error: "the relay did not stay up"))),
             state("detail.banners.on") { _ in },
+            state("detail.banners.on.service") { $0.bannersByService = true },
+            state("detail.banners.noaddress.service") { ($0.banners, $0.bannersByService) = (.noAddress, true) },
             state("detail.banners.off", ends: ["app is open."]) { $0.banners = .off },
             state("detail.banners.none", ends: ["agent works."]) { $0.banners = .notPossible },
             state("detail.banners.noaddress") { $0.banners = .noAddress },

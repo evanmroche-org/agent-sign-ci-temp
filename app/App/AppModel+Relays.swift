@@ -72,6 +72,8 @@ extension AppModel {
             closedCards.insert(s.id)
             UserDefaults.appGroup.set(cardCloses + 1, forKey: Self.closesKey)
         }
+        // This question comes by itself, so a closed sheet is a "Not now". Else it would come again.
+        if case .banners(let r, .gateway) = s { Task { await setBanners(false, rk: r.rk, asked: .gateway) } }
         screens.close(s.id)
     }
 
@@ -134,6 +136,12 @@ extension AppModel {
         screens.show(.banners(relay, offer))
     }
 
+    /// Asks once when a paired relay starts to offer the push service. It never comes over something else.
+    func askAboutPushService() {
+        guard !showsDemo, screens.all.isEmpty, screens.notice == nil, let r = engine.relayToAsk else { return }
+        screens.show(.banners(r, .gateway))
+    }
+
     // MARK: One relay
 
     /// Shows `Finish on the server` when the relay did not answer.
@@ -146,8 +154,9 @@ extension AppModel {
     }
 
     /// The owner's answer to the question about banners. iOS asks its own only after a yes.
-    func setBanners(_ on: Bool, rk: String) async {
-        async let sent: Void = engine.setBanners(on, rk: rk)
+    /// `asked`: what the question offered.
+    func setBanners(_ on: Bool, rk: String, asked: BannerOffer? = nil) async {
+        async let sent: Void = engine.setBanners(on, rk: rk, asked: asked)
         if on, notices?.permission != .allowed { await allowNotices() }
         await sent
     }
