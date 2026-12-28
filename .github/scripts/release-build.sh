@@ -7,7 +7,8 @@
 # The same commit gives the same tar.gz on each Linux machine. The zip of the Mac app differs each time.
 set -euo pipefail
 # Go settings of this machine can change the binaries.
-export GOFLAGS='' GOENV=off
+# Go writes its git details into a build from a clone, but not from a worktree. The version names the commit already.
+export GOFLAGS=-buildvcs=false GOENV=off
 here=$(cd "$(dirname "$0")" && pwd)
 # shellcheck disable=SC1091
 . "$here/release-lib.sh"

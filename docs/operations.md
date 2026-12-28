@@ -146,10 +146,11 @@ The second command proves that the workflow `release` of this repo on GitHub bui
 damaged download, because it comes from the same place. Neither one checks the signature of the owner. The
 workflow checked it before the build. The updaters check it themselves.
 
-You can also build a `.tar.gz` again on Linux, from a clean clone at the release commit. It must have the same hash:
+You can also build a `.tar.gz` again on Linux. Run this in a clone, on `main`. The hash must be the same:
 
 ```sh
-.github/scripts/release-build.sh relay-linux-amd64 . 1.4.0 /tmp/again
+git worktree add --detach /tmp/release v1.4.0
+.github/scripts/release-build.sh relay-linux-amd64 /tmp/release 1.4.0 /tmp/again
 sha256sum /tmp/again/*
 ```
 
