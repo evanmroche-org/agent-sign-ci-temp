@@ -522,6 +522,7 @@ matches. It says `You trust this key, but this login does not name it`.
    the headers is strict:
    - Commit: `tree`, any number of `parent`, `author`, `committer`, then extra headers.
    - Tag: `object`, `type`, `tag`, then an optional `tagger`, and nothing else.
+     A name of only spaces is refused.
 5. The payload has no characters that do not show or that change the text around them: control and
    format characters, Unicode line separators, Hangul fillers, and the variation selectors U+FE00
    to U+FE0D. Emoji that are joined with a zero-width joiner are refused too. Tabs and newlines
