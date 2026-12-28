@@ -68,6 +68,9 @@ final class CheckHardeningTests: XCTestCase {
         XCTAssertEqual(row(v, "Tag")?.value, "v9.9.9")
         XCTAssertEqual(row(v, "Object")?.value, objectID)
         XCTAssertNil(row(v, "Tag type"))
+        for name in [" ", "   ", "\t", "\u{A0}\u{3000}"] {
+            assertRefused(git("object \(objectID)\ntype commit\ntag \(name)\n\nFix typo\n"), "a tag with no name")
+        }
         // Old tags have no tagger, and a tag can name something else than a commit.
         let blob = git("object \(objectID)\ntype blob\ntag v1\n\nx\n")
         XCTAssertEqual(blob.status, .approvable)

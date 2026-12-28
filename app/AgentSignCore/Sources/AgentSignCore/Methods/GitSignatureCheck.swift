@@ -24,6 +24,8 @@ public struct GitSignatureCheck: RequestCheck {
         // 4. Show the commit (or tag) that the hash covers.
         guard let obj = GitObject(payload) else { return review.refuse(.notGitObject) }
         review.kind = obj.isTag ? .tag : .commit
+        // git makes no tag with a space in its name. One of only spaces would show as nothing.
+        if obj.isTag, obj.headers["tag"]?.first?.unicodeScalars.allSatisfy(\.properties.isWhitespace) != false { return review.refuse(.notGitObject) }
         // Text that displays differently from its bytes (bidi overrides, zero-width marks) could
         // hide what is signed, so it is refused. A stray variation selector
         // changes nothing around it, so it gets a mark and a notice instead.
