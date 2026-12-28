@@ -14,9 +14,9 @@ mkdir -p "$T/stub" "$HOME" "$TMPDIR"
 export AGENT_SIGN_TEAM_ID=ABCDE12345 AGENT_SIGN_BUNDLE_ID=com.example.agentsign AGENT_SIGN_APP_GROUP=group.com.example.agentsign
 
 fails=0
-# want <exit code> <text of the output> <name> <arguments...>
+# want <exit code> <text of the output> <name> <arguments...>. The output stays in $out.
 want() {
-  local code=$1 text=$2 name=$3 got=0 out
+  local code=$1 text=$2 name=$3 got=0
   shift 3
   out=$("$check" "$@" 2>&1 </dev/null) || got=$?
   if [ "$got" = "$code" ] && [[ "$out" == *"$text"* ]]; then echo "ok: $name"; return; fi
@@ -26,7 +26,8 @@ check=$here/check-app.sh
 app="$T/my app/AgentSign.app"
 service=$app/PlugIns/AgentSignService.appex
 content=$app/PlugIns/AgentSignContent.appex
-fresh() { rm -rf "$T/my app"; fake_app "$app"; }
+fake_app "$T/good/AgentSign.app"
+fresh() { rm -rf "$T/my app"; mkdir "$T/my app"; cp -R "$T/good/AgentSign.app" "$app"; }
 # broken <text> <name> <function or command...>: a good app fails after this change, with one line.
 broken() {
   local text=$1 name=$2 n
@@ -34,8 +35,8 @@ broken() {
   fresh
   "$@"
   want 22 "$text" "$name" "$app"
-  n=$({ "$check" "$app" 2>&1 || true; } | wc -l)
-  [ "$n" -eq 1 ] || { echo "FAIL: $name: $n lines, not one"; "$check" "$app" || true; fails=$((fails + 1)); }
+  n=$(wc -l <<<"$out")
+  [ "$n" -eq 1 ] || { echo "FAIL: $name: $n lines, not one"; echo "$out"; fails=$((fails + 1)); }
 }
 
 want 0 "" "the source of this repo has a reason for each API" --source
