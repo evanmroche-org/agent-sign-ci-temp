@@ -501,6 +501,8 @@ final class CheckHardeningTests: XCTestCase {
         return Data(b)
     }
 
+    private var goodTexts: Set<String> = []
+
     /// Whatever the input: no trap, and a card that can be approved shows no hidden character and
     /// calls the object what git would call it.
     func assertSafe(_ v: Review, payload: Data? = nil, seed: UInt64) {
@@ -518,8 +520,11 @@ final class CheckHardeningTests: XCTestCase {
             state.choices.showDetails = true
             let card = CardModel(v, relay: "build-vm", state: state, words: w)
             XCTAssertEqual(card.approve != nil, v.status == .approvable, "seed \(seed)")
-            for text in CardModelTests.strings(card, skip: []) {
-                XCTAssertFalse(ShownText.hasHidden(text) || text.contains("\n") || text.contains("\t"), "seed \(seed): \(text.debugDescription)")
+            // Most texts are the same on each card. A text that is good once is always good.
+            for text in CardModelTests.strings(card, skip: []) where !goodTexts.contains(text) {
+                let isGood = !(ShownText.hasHidden(text) || text.contains("\n") || text.contains("\t"))
+                XCTAssertTrue(isGood, "seed \(seed): \(text.debugDescription)")
+                if isGood { goodTexts.insert(text) }
             }
         }
         if v.status == .approvable, let payload {
