@@ -316,6 +316,22 @@ final class UpdateWorkerTests: XCTestCase {
         XCTAssertThrowsError(try UpdateWorker.verify(s, newest: ids[3])) { XCTAssertTrue("\($0)".contains("git verify-commit failed"), "\($0)") }
     }
 
+    /// The search for a revocation gives an answer only when the signature of the release is still good at its end. Here the
+    /// pinned file does not have the key, as when ssh-keygen stops working after `verify`.
+    func testTheSearchEndsWithAGoodSignature() throws {
+        let ids = try sh(repoScript + """
+        { s k1; s k2; } > allowed_signers; c k1 both
+        s k1 > allowed_signers; c '' unsigned
+        c k2 'Agent Sign release: two'
+        """)
+        try pin("k1", "k2")
+        XCTAssertNil(try UpdateWorker.revocation(source(ids[1]), of: ids[3]))
+        try pin("k1")
+        XCTAssertThrowsError(try UpdateWorker.revocation(source(ids[1]), of: ids[3])) {
+            XCTAssertTrue("\($0)".contains("cannot check signatures any more"), "\($0)")
+        }
+    }
+
     /// A signed commit with no marker is no failure and no candidate. A marker does not replace
     /// the signature.
     func testCheckOffersOnlyReleases() throws {
