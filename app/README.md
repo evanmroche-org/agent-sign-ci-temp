@@ -569,8 +569,7 @@ Agent Sign Desk does these steps for you
 ## Tests
 
 ```bash
-cd app/AgentSignCore
-swift test
+app/AgentSignCore/Tests/run.sh
 ```
 
 This runs `AgentSignCoreTests` and `AgentSignDeskTests` (the updates). `app/desk/check.sh` runs them,

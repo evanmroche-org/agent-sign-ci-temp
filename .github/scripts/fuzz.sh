@@ -5,14 +5,16 @@ set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 time=${1:-30s}
 list=$(mktemp)
-trap 'rm -f "$list"' EXIT
+trap 'rm -f "$list" "$list.files"' EXIT
 while IFS= read -r mod; do
-  # `go test -list` builds the tests, so a build error stops this script.
+  # `go test -list` builds the tests, so a build error stops this script. With -fuzz it makes the same build as the
+  # run below. So look only at the packages that have a Fuzz test in a file.
   (
     cd "$(dirname "$mod")"
-    pkgs=$(go list ./...)
+    go list -f '{{range .TestGoFiles}}{{$.ImportPath}} {{$.Dir}}/{{.}}{{"\n"}}{{end}}{{range .XTestGoFiles}}{{$.ImportPath}} {{$.Dir}}/{{.}}{{"\n"}}{{end}}' ./... >"$list.files"
+    pkgs=$(while read -r pkg file; do [ -z "$pkg" ] || ! grep -q '^func Fuzz' "$file" || echo "$pkg"; done <"$list.files" | uniq)
     for pkg in $pkgs; do
-      names=$(go test -list '^Fuzz' "$pkg")
+      names=$(go test -list '^Fuzz' -fuzz '^Fuzz' "$pkg")
       for name in $names; do
         case "$name" in Fuzz*) echo "$(dirname "$mod") $pkg $name" ;; esac
       done

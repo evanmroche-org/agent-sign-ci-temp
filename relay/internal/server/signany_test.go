@@ -102,6 +102,7 @@ func TestSignAnyFirstApprovalWins(t *testing.T) {
 }
 
 func TestClearPushOnlyForBannersSent(t *testing.T) {
+	t.Parallel()
 	h, phone, desk := pairTwo(t)
 	h.s.escalateAfter = 2 * time.Second
 	fp := &fakePusher{ch: make(chan string, 16)}
@@ -157,6 +158,7 @@ func TestSignAnyDenyEndsAll(t *testing.T) {
 }
 
 func TestSignAnyEscalatesFromTheActiveDesk(t *testing.T) {
+	t.Parallel()
 	h, phone, desk := pairTwo(t)
 	h.s.escalateAfter = 1500 * time.Millisecond // Long, for a busy machine.
 	fp := &fakePusher{ch: make(chan string, 4)}

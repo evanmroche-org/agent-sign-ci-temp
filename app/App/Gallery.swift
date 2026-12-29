@@ -40,6 +40,8 @@ struct GalleryHook: ViewModifier {
 final class Gallery {
     static let shared = Gallery()
     static let next = "agent-sign.gallery.next"
+    /// The gallery sends it when `state` has a new value.
+    static let ready = "agent-sign.gallery.ready"
 
     /// The accessibility identifier of a small element in a window of its own. Its value is the name of the
     /// picture when the sample is ready, "" while it loads, and `done` after the last one.
@@ -78,12 +80,12 @@ final class Gallery {
         let post = Self.argument("-gallery-post").flatMap(URL.init)
         for (state, sample) in SampleRegistry.matching(wanted, mac: false) {
             for look in looks {
-                let (name, settled) = await show(state, sample, look: look, in: scene)
-                self.state.accessibilityValue = name
-                if let post { await send(state, sample, name, settled: settled, to: post) } else { await nextOne() }
+                let (name, settled, fault) = await show(state, sample, look: look, in: scene)
+                say(name, fault: fault)
+                if let post { await send(state, sample, name, settled: settled, fault: fault, to: post) } else { await nextOne() }
             }
         }
-        state.accessibilityValue = "done"
+        say("done")
         if let post {
             let missing = SampleRegistry.problems + SampleRegistry.missing(wanted, mac: false).map { "\($0): no sample" }
             await Self.post(missing.joined(separator: "\n").data(using: .utf8)!, "done", to: post)
@@ -107,7 +109,7 @@ final class Gallery {
     }
 
     /// Each sample gets a new window, so no sheet and no field of the last one is left.
-    private func show(_ state: SampleState, _ sample: Sample, look: String, in scene: UIWindowScene) async -> (String, Bool) {
+    private func show(_ state: SampleState, _ sample: Sample, look: String, in scene: UIWindowScene) async -> (name: String, settled: Bool, fault: String?) {
         self.state.accessibilityValue = ""
         window?.isHidden = true
         window?.rootViewController = nil
@@ -124,14 +126,53 @@ final class Gallery {
         window = w
         let name = "\(state.id)__\(look)" + (size == "large" ? "" : "-\(size)") + (contrast ? "-contrast" : "")
         // Ready is when two pictures are the same: every layout, sheet, and symbol is then there.
-        var last: Data?
+        // Only when the sample is on the screen, and the screen has new frames between them. A busy Mac can show an empty
+        // screen for a minute, and the elements then have places that are not the last ones.
+        let frames = Frames()
+        defer { frames.stop() }
+        var last: Data?, seen = 0
+        let end = Date().addingTimeInterval(60)
         for _ in 0..<20 {
-            try? await Task.sleep(nanoseconds: 150_000_000)
+            while true {
+                try? await Task.sleep(nanoseconds: 150_000_000)
+                let empty = Self.screenIsEmpty()
+                if !empty, frames.count >= seen + 2 { break }
+                // The UI test waits 90 s for the next sample.
+                if Date() > end { return (name, false, "the screen of \(name) " + (empty ? "stays empty" : "gets no new frames")) }
+            }
+            seen = frames.count
             let now = Self.picture(w, scale: 1).pngData()
-            if now == last { return (name, true) }
+            if now == last { return (name, true, nil) }
             last = now
         }
-        return (name, false)
+        return (name, false, nil)
+    }
+
+    /// One color between the bars at the top and the bottom.
+    private static func screenIsEmpty() -> Bool {
+        guard let screen = Camera.take?()?.takeRetainedValue().cgImage else { return false }
+        let width = 100, height = 200
+        var pixels = [UInt8](repeating: 0, count: width * height)
+        guard let c = CGContext(data: &pixels, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width,
+                                space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return false }
+        c.draw(screen, in: CGRect(x: 0, y: 0, width: width, height: height))
+        let middle = pixels[(width * height / 10)..<(width * height * 9 / 10)]
+        return middle.max()! - middle.min()! < 3
+    }
+
+    /// Counts the frames of the screen.
+    @MainActor private final class Frames: NSObject {
+        private(set) var count = 0
+        private var link: CADisplayLink?
+
+        override init() {
+            super.init()
+            link = CADisplayLink(target: self, selector: #selector(frame))
+            link?.add(to: .main, forMode: .common)
+        }
+
+        @objc private func frame() { count += 1 }
+        func stop() { link?.invalidate() }
     }
 
     private static let sizes: [String: UIContentSizeCategory] = [
@@ -146,9 +187,9 @@ final class Gallery {
         return UIGraphicsImageRenderer(bounds: w.bounds, format: format).image { _ in w.drawHierarchy(in: w.bounds, afterScreenUpdates: true) }
     }
 
-    private func send(_ state: SampleState, _ sample: Sample, _ name: String, settled: Bool, to url: URL) async {
+    private func send(_ state: SampleState, _ sample: Sample, _ name: String, settled: Bool, fault: String?, to url: URL) async {
         guard let window else { return }
-        var report = SampleReport(id: state.id, name: name, problems: [], notes: settled ? [] : ["the picture still changes"], ends: sample.ends, ellipses: [])
+        var report = SampleReport(id: state.id, name: name, problems: fault.map { [$0] } ?? [], notes: settled ? [] : ["the picture still changes"], ends: sample.ends, ellipses: [])
         var buttons: [String: [SampleState.Button]] = [:]
         // A view under a sheet is still in the tree, but it is hidden from a reader.
         func walk(_ e: NSObject, _ depth: Int) {
@@ -207,8 +248,8 @@ final class Gallery {
 
     /// Takes pictures of the screen on a thread of its own, with the state that the system draws just then.
     private final class Camera: @unchecked Sendable {
-        private typealias Take = @convention(c) () -> Unmanaged<UIImage>?
-        private static let take: Take? = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "_UICreateScreenUIImage").map { unsafeBitCast($0, to: Take.self) }
+        typealias Take = @convention(c) () -> Unmanaged<UIImage>?
+        static let take: Take? = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "_UICreateScreenUIImage").map { unsafeBitCast($0, to: Take.self) }
         private let lock = NSLock()
         private var shots: [(TimeInterval, UIImage)] = [], isOn = true
 
@@ -281,6 +322,13 @@ final class Gallery {
                 Gallery.shared.waiting = nil
             }
         }, Self.next as CFString, nil, .deliverImmediately)
+    }
+
+    /// `fault`: why this sample cannot be checked. The label of the element has it.
+    private func say(_ name: String, fault: String? = nil) {
+        state.accessibilityLabel = fault ?? "Gallery"
+        state.accessibilityValue = name
+        CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFNotificationName(Self.ready as CFString), nil, nil, true)
     }
 
     private func nextOne() async { await withCheckedContinuation { waiting = $0 } }

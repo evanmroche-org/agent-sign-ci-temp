@@ -46,6 +46,25 @@ chmod +x ./*_test.sh
 want 0 "1 passed, 1 with skips" "shell-tests.sh counts skips" "$here/shell-tests.sh"
 printf '#!/bin/sh\necho "the reason"; exit 3\n' > a_test.sh
 want 1 "the reason" "shell-tests.sh prints a failure" "$here/shell-tests.sh"
+# Each test waits for the other one, so this works only when they run at the same time.
+for t in a b; do
+  # shellcheck disable=SC2016
+  printf '#!/bin/sh\ntouch %s.ran; i=0\nuntil [ -e a.ran ] && [ -e b.ran ]; do i=$((i + 1)); [ $i -lt 100 ] || exit 1; sleep 0.2; done\necho "%s: one"; sleep 0.2; echo "%s: two"; exit 3\n' $t $t $t > ${t}_test.sh
+done
+both() {
+  local out
+  out=$(SHELL_TEST_JOBS=2 "$here/shell-tests.sh" 2>&1) || true
+  echo "$out"
+  [[ "$out" == *$'a: one\na: two\n'* && "$out" == *$'b: one\nb: two\n'* && "$out" =~ FAIL:\ (a_test.sh\ b|b_test.sh\ a)_test.sh$ ]]
+}
+want 0 "0 passed" "shell-tests.sh runs two tests at once, and prints each failure in one piece" both
+printf '#!/bin/sh\n[ ! -e running ] || exit 1\ntouch running; sleep 1; rm running\n' > a_test.sh
+cp a_test.sh b_test.sh
+want 0 "2 passed" "SHELL_TEST_JOBS=1 runs one test after the other" env SHELL_TEST_JOBS=1 "$here/shell-tests.sh"
+rm b_test.sh
+# shellcheck disable=SC2016
+printf '#!/bin/sh\nkill -KILL $PPID\n' > a_test.sh
+want 1 "only 0 of 1 tests ended" "shell-tests.sh fails when a test gives no result" "$here/shell-tests.sh"
 # The bash of a Mac has no BASHPID, so a child sends each signal to its parent.
 # shellcheck disable=SC2016
 printf '#!/bin/bash\nfor s in HUP INT TERM; do (trap "exit 7" $s; sh -c "kill -$s \\$PPID"; exit 0); [ $? = 7 ] || { echo "no trap for $s"; exit 1; }; done\n' > a_test.sh
@@ -209,6 +228,8 @@ while IFS= read -r group; do
   [[ "$parts" == *"$group"* ]] || missing="$missing $group"
 done < <(sed -nE 's/^ +([a-z]+\.)[a-z0-9.]+ (iphone|both) .*/\1/p' "$here/../../app/AgentSignCore/Sources/AgentSignCore/Samples/SampleState.swift" | sort -u)
 want 0 "" "the job ui has every group of screens, without:$missing" [ -z "$missing" ]
+# The states of "motion." are recordings, and a part with no still screen fails.
+want 1 "" "no part of the job ui has only recordings" grep -E '^ +- "(rest,)?motion\."$' <<<"$parts"
 
 # CONTRIBUTING.md waits for the job "check" on these branches, and they have no pull request.
 want 0 "" "a push of a release branch starts the CI" \

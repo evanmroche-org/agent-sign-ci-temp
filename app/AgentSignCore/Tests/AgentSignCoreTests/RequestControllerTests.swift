@@ -10,18 +10,39 @@ import XCTest
 final class RequestControllerTests: XCTestCase {
     typealias Reply = Result<SignRequest, Error>
 
+    /// Lets a fake wait for a change with no work. A loop of `Task.yield()` keeps a core busy, also after its test.
+    @MainActor final class Changes {
+        private var waiting: [CheckedContinuation<Void, Never>] = []
+
+        func tell() {
+            let all = waiting
+            waiting = []
+            for w in all { w.resume() }
+        }
+
+        /// Ends at the next `tell()`, and when the task is canceled. So look again at what you wait for.
+        func next() async {
+            await withTaskCancellationHandler {
+                await withCheckedContinuation { waiting.append($0) }
+            } onCancel: {
+                Task { @MainActor in self.tell() }
+            }
+        }
+    }
+
     @MainActor final class World: RequestRelay, RequestStore {
+        private let changes = Changes()
         let core = CoreTests(), checks = CheckHardeningTests()
         // Whole tenths of a second, so no time is off by a rounding error.
-        var tenths = 0
-        var stopped = false
+        var tenths = 0 { didSet { changes.tell() } }
+        var stopped = false { didSet { changes.tell() } }
         var pins: [String: String] = [:]
 
         // The relay.
         var clockAhead: TimeInterval?
         /// What the relay says now. Nil: the call does not end before `reply` has a value.
-        var reply: Reply?
-        var answerReply: Reply?
+        var reply: Reply? { didSet { changes.tell() } }
+        var answerReply: Reply? { didSet { changes.tell() } }
         var fetches: [TimeInterval] = []
         var answers: [(approve: Bool, signature: Data?)] = []
         var running = 0, mostRunning = 0
@@ -38,7 +59,7 @@ final class RequestControllerTests: XCTestCase {
         private func wait(_ r: () -> Reply?) async throws -> SignRequest {
             while !stopped {
                 if let r = r() { return try r.get() }
-                await Task.yield()
+                await changes.next()
             }
             throw CancellationError()
         }
@@ -112,7 +133,7 @@ final class RequestControllerTests: XCTestCase {
             while tenths < end {
                 if stopped { throw CancellationError() }
                 try Task.checkCancellation()
-                await Task.yield()
+                await changes.next()
             }
             awake += 1
         }
@@ -174,7 +195,8 @@ final class RequestControllerTests: XCTestCase {
 
     @MainActor final class Attempt: SigningAttempt {
         let waiting = RequestPhase.Waiting.biometry
-        var result: Result<Data, Error>?
+        private let changes = Changes()
+        var result: Result<Data, Error>? { didSet { changes.tell() } }
         var duration: Int?
         private let lock = NSLock()
         nonisolated(unsafe) private var _invalid = false
@@ -185,7 +207,8 @@ final class RequestControllerTests: XCTestCase {
             self.duration = duration
             while true {
                 if let result { return try result.get() }
-                try await Task.sleep(nanoseconds: 1)
+                try Task.checkCancellation()
+                await changes.next()
             }
         }
 

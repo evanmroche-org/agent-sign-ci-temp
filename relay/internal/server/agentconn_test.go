@@ -351,6 +351,7 @@ func TestExpiryFollowsTheWallClock(t *testing.T) {
 
 // The waiting client sees the expiry even when no other call looks at the request.
 func TestWaitingClientSeesWallClockExpiry(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	h.s.Timeout = 30 * time.Second
 	off := movableClock(h)
@@ -588,6 +589,7 @@ func TestPushResultOfAnOldTokenIsDropped(t *testing.T) {
 
 // The same with both at once: whatever comes first, the new token stays.
 func TestNewTokenSurvivesALateResult(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	h.pair()
 	from := phoneCall{dev: h.s.devices[0], time: time.Now().Unix()}

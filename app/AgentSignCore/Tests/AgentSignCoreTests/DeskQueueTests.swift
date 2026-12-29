@@ -29,6 +29,9 @@ final class FakeRelays: URLProtocol {
 
     static let lock = NSLock()
     nonisolated(unsafe) static var hosts: [String: Host] = [:]
+    /// Part of each host name, and new for each test. A desk that an earlier test left behind can still send its answers
+    /// again. They must not reach a relay of this test.
+    nonisolated(unsafe) static var round = 0
 
     static func locked<T>(_ body: () throws -> T) rethrows -> T {
         lock.lock(); defer { lock.unlock() }
@@ -195,7 +198,7 @@ final class DeskQueueTests: XCTestCase {
     let counter = NSLock()
 
     override func setUpWithError() throws {
-        FakeRelays.locked { FakeRelays.hosts = [:] }
+        FakeRelays.locked { FakeRelays.hosts = [:]; FakeRelays.round += 1 }
         RelayClient.resetRoutes()
         dir = URL(fileURLWithPath: "/tmp/sdq-\(UUID().uuidString.prefix(6))")
         store = DeskStore(dir: dir)
@@ -210,8 +213,9 @@ final class DeskQueueTests: XCTestCase {
     @discardableResult
     func relay(_ name: String) throws -> FakeRelays.Host {
         let h = FakeRelays.Host()
-        FakeRelays.locked { FakeRelays.hosts["\(name).test"] = h }
-        try store.saveRelays(store.relays + [Relay(name: name, url: URL(string: "https://\(name).test")!,
+        let host = FakeRelays.locked { "\(name)-\(FakeRelays.round).test" }
+        FakeRelays.locked { FakeRelays.hosts[host] = h }
+        try store.saveRelays(store.relays + [Relay(name: name, url: URL(string: "https://\(host)")!,
                                                    key: h.key.publicKey.rawRepresentation.base64URL)])
         return h
     }
@@ -259,9 +263,13 @@ final class DeskQueueTests: XCTestCase {
     func answers(_ h: FakeRelays.Host) -> [FakeRelays.Call] { FakeRelays.locked { h.calls.filter { $0.path.hasSuffix("/answer") } } }
     func calls(_ h: FakeRelays.Host, _ path: String) -> [FakeRelays.Call] { FakeRelays.locked { h.calls.filter { $0.path == path } } }
 
-    func wait(_ what: String, _ seconds: Double = 10, file: StaticString = #filePath, line: UInt = #line, until ok: () -> Bool) async throws {
+    /// `polls`: this desk polls again and again, as the app does it. On a slow Mac an earlier poll of a relay can still
+    /// run, and then one more `startPolls()` leaves that relay alone.
+    func wait(_ what: String, _ seconds: Double = 10, polls d: DeskSigner? = nil, file: StaticString = #filePath, line: UInt = #line,
+              until ok: () -> Bool) async throws {
         let end = Date().addingTimeInterval(seconds)
         while !ok() {
+            d?.startPolls()
             guard Date() < end else { return XCTFail("timed out: \(what)", file: file, line: line) }
             try await Task.sleep(nanoseconds: 10_000_000)
         }
@@ -350,11 +358,8 @@ final class DeskQueueTests: XCTestCase {
         add("late", to: b, subject: "late", seconds: 50)
         add("soon", to: b, subject: "soon", seconds: 20)
         add("gone", to: b, subject: "gone", seconds: 30)
-        d.startPolls()
-        try await wait("the fetches") {
-            // On a slow Mac the first poll of this relay still runs, and a second one does not start.
-            d.startPolls()
-            return ["late", "soon", "gone"].allSatisfy { self.calls(b, "/v1/requests/\(rid($0))").count == 1 }
+        try await wait("the fetches", polls: d) {
+            ["late", "soon", "gone"].allSatisfy { self.calls(b, "/v1/requests/\(rid($0))").count == 1 }
         }
         try await Task.sleep(nanoseconds: 200_000_000)
         FakeRelays.locked { b.requests[rid("gone")]?.state = "expired" }
@@ -380,9 +385,8 @@ final class DeskQueueTests: XCTestCase {
         XCTAssertEqual(answers(a).count, 4, "the desk denied the one on the card")
         // Another relay has its own minute.
         add("bad", to: b, broken: true)
-        d.startPolls()
         hold.signal()
-        try await wait("the card of the other relay") { self.owner.phases == [.refused, .refused] }
+        try await wait("the card of the other relay", polls: d) { self.owner.phases == [.refused, .refused] }
         hold.signal()
         try await wait("all denials") { self.answers(a).count == 5 && self.answers(b).count == 1 }
         var lines: [String] = []
@@ -427,8 +431,7 @@ final class DeskQueueTests: XCTestCase {
         try await wait("the first card") { self.owner.cardCount == 1 }
         add("bad", to: a, seconds: 20, broken: true)
         add("good", to: a, subject: "good", seconds: 50)
-        d.startPolls()
-        try await wait("both wait") { self.owner.locked { self.owner.othersWaiting.last } == 2 }
+        try await wait("both wait", polls: d) { self.owner.locked { self.owner.othersWaiting.last } == 2 }
         hold.signal()
         try await wait("the end") { self.state("bad", a) == "denied" }
         XCTAssertEqual(owner.phases, [.notReady, .notReady, .refused])

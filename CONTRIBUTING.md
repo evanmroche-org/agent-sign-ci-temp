@@ -29,7 +29,9 @@ Report a security problem in private: see [SECURITY.md](SECURITY.md).
 ## Checks
 
 CI runs all of these for each pull request, each push to `main`, and the release branches `land-pr-<number>` and
-`release-next`. The job `check` passes only when every other job passes. A pull request from a fork can wait until the
+`release-next`. The job `check` passes only when every other job passes. When `main` moves to a
+commit that passed on a release branch, CI takes that result, and checks only the signature. To run all of them
+again on `main`, use `gh workflow run ci.yml --ref main`. A pull request from a fork can wait until the
 owner allows the run.
 
 | What | Command | Needs |
@@ -41,8 +43,8 @@ owner allows the run.
 | Workflow files | `go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12` | Go |
 | Shell tests | `.github/scripts/shell-tests.sh` | bash, and jq for the release scripts |
 | The keys that sign updates | `.github/scripts/allowed-signers.sh` | git, ssh-keygen |
-| Login, certificate, and git signature, end to end | `e2e/run.sh test` | Docker and Go |
-| Swift tests | `cd app/AgentSignCore && swift test` | A Mac |
+| Login, certificate, and git signature, end to end | `e2e/run.sh test-all` | Docker and Go |
+| Swift tests | `app/AgentSignCore/Tests/run.sh` | A Mac |
 | Swift tests, Mac pictures, and the simulator build in one run | `app/desk/check.sh` | A Mac with Xcode and XcodeGen |
 | The screens of the Mac | `app/ui/check.sh quick` | A Mac with a person signed in |
 | The screens of the iPhone | `app/build.sh ui` | A Mac with Xcode, XcodeGen, and the simulator |
@@ -57,7 +59,7 @@ Tests need no signing key of yours and no running relay. Unset `SSH_AUTH_SOCK` w
 real relay.
 
 These tests need Docker. CI runs them, and the shell tests above skip them. The first one tests the cap and the
-unlock helper on three systems. The second one tests the updater under systemd, and takes about 6 minutes:
+unlock helper on three systems. The second one tests the updater under systemd, and takes about 3 minutes:
 
 ```sh
 contrib/tests/containers.sh
@@ -201,7 +203,7 @@ gh run list --workflow ci.yml --branch main --event push --commit <commit>
 gh run rerun <id> --failed
 ```
 
-After one day, GitHub has deleted the build of the UI tests. Then leave out `--failed`.
+After 7 days, GitHub has deleted the build of the UI tests. Then leave out `--failed`.
 
 For a release from before the workflow, start it by hand. GitHub does not let a workflow tag a commit with other
 workflow files than `main` has, so push the tag yourself first:

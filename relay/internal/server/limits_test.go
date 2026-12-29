@@ -91,6 +91,7 @@ func TestAgentConnCapTotal(t *testing.T) {
 }
 
 func TestAgentIdleDeadline(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	h.s.mu.Lock()
 	h.s.agentIdle = 150 * time.Millisecond

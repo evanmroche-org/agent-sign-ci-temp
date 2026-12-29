@@ -1,6 +1,6 @@
 # Every check of this repo. It runs for each pull request, for each push to main, and for the branches of a
-# release, with no path filter. The last job, "check", passes only when every other job passes: make that one the
-# required check.
+# release, with no path filter. A commit of main that a release branch tested does not run again: see "landed".
+# The last job, "check", passes only when every other job passes: make that one the required check.
 # It has no secrets, and it publishes nothing. No cache is shared between runs.
 name: ci
 on:
@@ -34,43 +34,47 @@ env:
   XCODEGEN_VERSION: 2.49.1
   XCODEGEN_SHA256: 85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b
 jobs:
-  go:
+  landed:
+    # main moves forward to a commit that release-next or land-pr-<number> tested. That run counts, so the other jobs
+    # do not run again. On other refs, this job does not run, and nothing waits for it.
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        module: [relay, e2e/phone]
-    defaults:
-      run:
-        working-directory: ${{ matrix.module }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      tested: ${{ steps.runs.outputs.tested }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: ${{ matrix.module }}/go.mod
-          cache: false
-      - name: Format
+          fetch-depth: 0 # allowed-signers.sh reads the history
+      - name: The newest commit has a signature that the updaters take
+        run: .github/scripts/allowed-signers.sh --tip
+      - name: The earlier releases stay on the line of first parents
+        # allowed-signers.sh --tip checks this before the push. Here, origin/main is already the new commit.
+        env:
+          BEFORE: ${{ github.event.before }}
         run: |
-          gofmt -d .
-          test -z "$(gofmt -l .)"
-      - name: Module files are tidy
-        run: go mod tidy -diff
-      - name: Vet
+          line=$(git rev-list --first-parent HEAD)
+          grep -qxF "$BEFORE" <<<"$line" || { echo "$BEFORE, the last commit of main, is not a first parent. See \"Land a pull request\" in CONTRIBUTING.md." >&2; exit 1; }
+      - name: Look for the run of this commit
+        id: runs
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          for os in linux darwin; do GOOS=$os go vet -tags e2e ./...; done
-      - name: Staticcheck
-        run: |
-          go install "$STATICCHECK"
-          for os in linux darwin; do GOOS=$os "$(go env GOPATH)/bin/staticcheck" -tags e2e ./...; done
-      - name: Test with the race detector
-        run: go test -race -shuffle=on ./...
+          tested=$(.github/scripts/ci-passed.sh "$GITHUB_SHA")
+          echo "tested=$tested" | tee -a "$GITHUB_OUTPUT"
 
-  vulnerabilities:
+  go:
+    # Both modules in one job: the second one, and govulncheck, find most of what they need already compiled.
+    needs: landed
+    if: ${{ !cancelled() && needs.landed.outputs.tested != 'true' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
+    env:
+      TMPDIR: /dev/shm # in memory: the relay writes each change of its state to the disk and waits for it
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -79,7 +83,35 @@ jobs:
         with:
           go-version-file: relay/go.mod
           cache: false
+      - name: Format
+        run: |
+          gofmt -d relay e2e/phone
+          test -z "$(gofmt -l relay e2e/phone)"
+      - name: Module files are tidy
+        run: for m in relay e2e/phone; do (cd $m && go mod tidy -diff); done
+      - name: Vet
+        run: |
+          for m in relay e2e/phone; do
+            for os in linux darwin; do (cd $m && GOOS=$os go vet -tags e2e ./...); done
+          done
+      - name: Staticcheck
+        # From here on, each step runs after a failure too, so one run shows every failure.
+        if: ${{ !cancelled() }}
+        run: |
+          go install "$STATICCHECK"
+          for m in relay e2e/phone; do
+            for os in linux darwin; do (cd $m && GOOS=$os "$(go env GOPATH)/bin/staticcheck" -tags e2e ./...); done
+          done
+      - name: Test the relay with the race detector
+        if: ${{ !cancelled() }}
+        working-directory: relay
+        run: go test -race -shuffle=on ./...
+      - name: Test the phone of the end-to-end test with the race detector
+        if: ${{ !cancelled() }}
+        working-directory: e2e/phone
+        run: go test -race -shuffle=on ./...
       - name: Govulncheck
+        if: ${{ !cancelled() }}
         run: |
           go install "$GOVULNCHECK"
           for os in linux darwin; do
@@ -88,6 +120,8 @@ jobs:
           done
 
   fuzz:
+    needs: landed
+    if: ${{ !cancelled() && needs.landed.outputs.tested != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -100,10 +134,13 @@ jobs:
           cache: false
       - name: Fuzz each target
         env:
+          TMPDIR: /dev/shm # in memory: FuzzHTTP saves the state of the relay, and then waits for the disk
           FUZZ_TIME: ${{ github.event_name == 'schedule' && '5m' || '20s' }}
         run: .github/scripts/fuzz.sh "$FUZZ_TIME"
 
   shell:
+    needs: landed
+    if: ${{ !cancelled() && needs.landed.outputs.tested != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -127,28 +164,18 @@ jobs:
       - name: Actionlint
         run: go run "$ACTIONLINT"
       - name: Shell tests
+        env:
+          TMPDIR: /dev/shm # in memory
         run: .github/scripts/shell-tests.sh
       - name: The keys that may sign updates
-        # The updaters refuse an unsigned newest commit on main, so say it here first.
-        env:
-          TIP: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && '--tip' || '' }}
-        run: .github/scripts/allowed-signers.sh ${TIP:+"$TIP"}
-
-  bundle:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: relay/go.mod
-          cache: false
+        run: .github/scripts/allowed-signers.sh
       - name: Build the Linux bundles
+        # Here, because the shell tests compiled the same packages.
+        if: ${{ !cancelled() }}
         run: |
           for arch in amd64 arm64; do GOARCH=$arch relay/deploy/build.sh "$RUNNER_TEMP/$arch"; done
       - name: Check them
+        if: ${{ !cancelled() }}
         run: |
           want=go$(cd relay && go list -m -f '{{.GoVersion}}')
           for arch in amd64 arm64; do
@@ -163,6 +190,8 @@ jobs:
           [ "$("$RUNNER_TEMP/amd64/agent-sign" version)" = "agent-sign $(cat "$RUNNER_TEMP/amd64/VERSION")" ]
 
   e2e:
+    needs: landed
+    if: ${{ !cancelled() && needs.landed.outputs.tested != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -173,15 +202,15 @@ jobs:
         with:
           go-version-file: relay/go.mod
           cache: false
-      - name: Login, certificate, and git signature through the relay
+      - name: Login, certificate, and git signature through the relay, for root and for a normal user
         run: |
           umask 002 # run.sh must not depend on the caller's umask
-          e2e/run.sh test
-      - name: The same with a normal user on the server
-        run: AGENT_SIGN_E2E_USER=deploy e2e/run.sh test
+          e2e/run.sh test-all
 
   containers:
     # The shell tests that need root, systemd, or a real sshd. They skip in the job "shell".
+    needs: landed
+    if: ${{ !cancelled() && needs.landed.outputs.tested != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -200,6 +229,8 @@ jobs:
   # GitHub runs 5 macOS jobs at a time, and all other runs of the account count too. So the work is in jobs of about
   # the same length, the app for the UI tests has one build, and the long parts of "ui" come first.
   macos:
+    needs: landed
+    if: ${{ !cancelled() && needs.landed.outputs.tested != 'true' }}
     runs-on: macos-26
     timeout-minutes: 45
     env:
@@ -221,13 +252,12 @@ jobs:
         run: go test -race ./...
       - name: Test the core package against this relay
         timeout-minutes: 20 # A test that waits for a person must not use the time of the whole job.
-        working-directory: app/AgentSignCore
         env:
           NSUnbufferedIO: "YES" # Without it, a test that hangs leaves no test output in the log.
           AGENT_SIGN_RELAY_BIN: ${{ runner.temp }}/bin/agent-sign
           AGENT_SIGN_GIT_BIN: ${{ runner.temp }}/bin/agent-sign-git
         run: |
-          swift test 2>&1 | tee "$RUNNER_TEMP/swift.log"
+          app/AgentSignCore/Tests/run.sh 2>&1 | tee "$RUNNER_TEMP/swift.log"
           # A skip for a missing relay would hide a broken contract.
           if grep -E 'AGENT_SIGN_(RELAY|GIT)_BIN.* not set' "$RUNNER_TEMP/swift.log"; then
             echo "tests against the relay did not run" >&2
@@ -237,6 +267,8 @@ jobs:
 
   apps:
     # The Mac app and the iPhone app as people get them, and the shell tests on a Mac.
+    needs: landed
+    if: ${{ !cancelled() && needs.landed.outputs.tested != 'true' }}
     runs-on: macos-26
     timeout-minutes: 45
     env:
@@ -252,17 +284,8 @@ jobs:
           cache: false
       - name: Shell tests
         run: .github/scripts/shell-tests.sh
-      - name: Build the desk app as its updater does
-        # From here on, each step runs after a failure too, so one run shows every failure.
-        if: ${{ !cancelled() }}
-        run: |
-          ./install.sh --mac --stage "$RUNNER_TEMP/stage" --commit "$GITHUB_SHA"
-          app="$RUNNER_TEMP/stage/Agent Sign Desk.app"
-          codesign --verify --strict "$app"
-          mkdir "$RUNNER_TEMP/desk-home"
-          AGENT_SIGN_DESK_HOME="$RUNNER_TEMP/desk-home" "$app/Contents/MacOS/agent-sign-desk" list
-          app/ui/check.sh no-samples "$app"
       - name: Install XcodeGen
+        # From here on, each step runs after a failure too, so one run shows every failure.
         if: ${{ !cancelled() }}
         run: |
           cd "$RUNNER_TEMP"
@@ -270,12 +293,30 @@ jobs:
           echo "$XCODEGEN_SHA256  xcodegen.zip" | shasum -a 256 -c
           unzip -q xcodegen.zip
           echo "$PWD/xcodegen/bin" >> "$GITHUB_PATH"
-      - name: Archive the iPhone app as for the App Store, unsigned
+      - name: Build the desk app as its updater does, and archive the iPhone app as for the App Store, unsigned
+        # At the same time: each of them keeps only one or two cores busy.
         if: ${{ !cancelled() }}
-        run: app/build.sh archive-check | tail -n 80
+        run: |
+          app/build.sh archive-check >"$RUNNER_TEMP/archive.log" 2>&1 & archive=$!
+          desk=0 phone=0
+          ./install.sh --mac --stage "$RUNNER_TEMP/stage" --commit "$GITHUB_SHA" || desk=$?
+          wait "$archive" || phone=$?
+          tail -n 80 "$RUNNER_TEMP/archive.log"
+          echo "exit status: desk app $desk, iPhone app $phone"
+          if [ "$desk" != 0 ] || [ "$phone" != 0 ]; then exit 1; fi
+      - name: Start the desk app
+        if: ${{ !cancelled() }}
+        run: |
+          app="$RUNNER_TEMP/stage/Agent Sign Desk.app"
+          codesign --verify --strict "$app"
+          mkdir "$RUNNER_TEMP/desk-home"
+          AGENT_SIGN_DESK_HOME="$RUNNER_TEMP/desk-home" "$app/Contents/MacOS/agent-sign-desk" list
+          app/ui/check.sh no-samples "$app"
 
   ui-build:
     # Builds the iPhone app for the simulator with its UI tests, once for all parts of the job "ui".
+    needs: landed
+    if: ${{ !cancelled() && needs.landed.outputs.tested != 'true' }}
     runs-on: macos-26
     timeout-minutes: 30
     env:
@@ -303,25 +344,29 @@ jobs:
           path: ${{ runner.temp }}/ui-products.tgz
           if-no-files-found: error
           compression-level: 0
-          retention-days: 1
+          retention-days: 7 # for a new run of failed jobs
 
   ui:
     # The iPhone screens in the simulator: the buttons, and Apple's accessibility audit. In parts,
     # because each screen takes a few seconds. A new group of screens needs a place in one of them.
     needs: ui-build
+    # Without this line, GitHub skips the job when "landed" did not run.
+    if: ${{ !cancelled() && needs.ui-build.result == 'success' }}
     runs-on: macos-26
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         screens:
-          - "card.,selftest.,icons.,pair."
-          - "sheet.,demo.,banner.,phase."
-          - "detail.,motion.,refused.,fit.,stress."
-          # These two also have the tests that choose their screens themselves: the room of the cards, and the
-          # notifications.
-          - "room,install."
-          - "notifications,home.,setup."
+          # Each part needs about 6 minutes besides its tests. The first three have about 530 s of tests and get a Mac at
+          # once. The last two have 360 s, because they wait for the Macs of "macos" and "apps".
+          # "rest": also the tests that choose their screens themselves: the room of the cards, and the notifications.
+          # "motion." has recordings and no still screens, so it cannot be a part of its own.
+          - "rest,motion.,icons."
+          - "card.,demo.,install.,selftest."
+          - "phase.,banner.,refused.,setup.,pair."
+          - "home.,sheet.,fit."
+          - "detail.,stress."
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     steps:
@@ -348,15 +393,11 @@ jobs:
           AGENT_SIGN_UI_RESULT: ${{ runner.temp }}/ui.xcresult
           SCREENS: ${{ matrix.screens }}
         run: |
-          every=-only-testing:AgentSignUITests/GalleryUITests/testEverySample
-          case "$SCREENS" in
-            room,*) tests=(-skip-testing:AgentSignUITests/NotificationUITests) ;; # so a new test class runs here
-            notifications,*) tests=("$every" -only-testing:AgentSignUITests/NotificationUITests) ;;
-            *) tests=("$every") ;;
-          esac
-          SCREENS=${SCREENS#room,}
-          export GALLERY_ONLY=${SCREENS#notifications,}
-          app/build.sh ui-test "$RUNNER_TEMP/products" "${tests[@]}" | tail -n 200
+          export GALLERY_ONLY=${SCREENS#rest,}
+          tests=() # every test, so a new test class runs in "rest"
+          [ "$GALLERY_ONLY" != "$SCREENS" ] || tests=(-only-testing:AgentSignUITests/GalleryUITests/testEverySample)
+          # build.sh names each failed check on stderr, which "tail" does not cut.
+          app/build.sh ui-test "$RUNNER_TEMP/products" ${tests[@]+"${tests[@]}"} | tail -n 200
       - name: Keep the pictures of a failed run
         if: ${{ failure() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -367,7 +408,7 @@ jobs:
 
   check:
     if: always()
-    needs: [go, vulnerabilities, fuzz, shell, bundle, e2e, containers, macos, apps, ui-build, ui]
+    needs: [landed, go, fuzz, shell, e2e, containers, macos, apps, ui-build, ui]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}
@@ -375,6 +416,11 @@ jobs:
       - name: Every job passed
         env:
           NEEDS: ${{ toJSON(needs) }}
+          MAIN: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
         run: |
           jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$NEEDS"
-          jq -e 'all(.[]; .result == "success")' <<<"$NEEDS" >/dev/null
+          # "landed" runs only on main. The other jobs may be absent only when it found their run.
+          jq -e '(.landed.outputs.tested == "true") as $tested
+            | (.landed.result == "success" or ($main | not) and .landed.result == "skipped")
+              and all(del(.landed)[]; .result == "success" or $tested and .result == "skipped")' \
+            --argjson main "$MAIN" <<<"$NEEDS" >/dev/null

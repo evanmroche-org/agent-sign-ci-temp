@@ -7,6 +7,7 @@
 #   with the agent user "agent".
 #   e2e/run.sh test    start a new set, run the Go phone (e2e/phone) against it, remove the set.
 #                      Names, network, and port are free ones, so it can run next to other sets.
+#   e2e/run.sh test-all    the same for each user of AGENT_SIGN_E2E_USER below, at the same time.
 #   e2e/run.sh up      build and start a set for the Swift phone on the Mac (LinuxE2ETests in
 #                      app/AgentSignCore), which wants the defaults below. It replaces that set.
 #   e2e/run.sh down    remove the containers, the network, and the images
@@ -22,7 +23,7 @@ set -euo pipefail
 umask 022
 cd "$(dirname "$0")"
 mode=${1:-up}
-case "$mode" in up|down|test) ;; *) echo "usage: e2e/run.sh [up|down|test]" >&2; exit 2 ;; esac
+case "$mode" in up|down|test|test-all) ;; *) echo "usage: e2e/run.sh [up|down|test|test-all]" >&2; exit 2 ;; esac
 PREFIX=${AGENT_SIGN_E2E_PREFIX:-agentsign}
 SUBNET=${AGENT_SIGN_E2E_SUBNET:-10.77.0}
 PORT=${AGENT_SIGN_E2E_PORT:-17443}
@@ -39,6 +40,53 @@ down() {
   docker image rm "$PREFIX-e2e-server" "$PREFIX-e2e-vm" >/dev/null 2>&1 || true
 }
 if [ "$mode" = down ]; then down; exit 0; fi
+# programs <folder>: builds the programs for the images, and the phone for this machine.
+# A Go older than the go line in go.mod fetches that version, unless GOTOOLCHAIN=local is set.
+# The build scripts set the release and the commit in the same way.
+export AGENT_SIGN_E2E_RELEASE=1.0.0-e2e AGENT_SIGN_E2E_COMMIT=0123456789abcdef0123456789abcdef01234567
+programs() {
+  local arch flags="-X main.version=$AGENT_SIGN_E2E_RELEASE -X main.commit=$AGENT_SIGN_E2E_COMMIT"
+  arch=$(docker info --format '{{.Architecture}}'); case "$arch" in aarch64|arm64) arch=arm64 ;; *) arch=amd64 ;; esac
+  (cd ../relay && for c in agent-sign agent-sign-git; do GOOS=linux GOARCH=$arch CGO_ENABLED=0 go build -ldflags "$flags" -o "$1/$c" ./cmd/$c; done)
+  (cd phone && GOOS=linux GOARCH=$arch CGO_ENABLED=0 go build -o "$1/fakeapns" ./fakeapns)
+  [ "$mode" = up ] || (cd phone && go test -c -tags e2e -o "$1/phone.test" .)
+}
+
+if [ "$mode" = test-all ]; then
+  build=$(mktemp -d)
+  pids=() left=
+  # shellcheck disable=SC2329 # the trap calls it
+  stop() {
+    # A shell handles a signal only after its present command, so end that one too.
+    for pid in ${pids[@]+"${pids[@]}"}; do pkill -P "$pid" || true; kill "$pid" 2>/dev/null || true; done
+    wait
+    # A stopped run still shows the logs of the sets that did not end.
+    for user in $left; do echo "=== the user $user on the server: stopped"; cat "$build/$user"; done
+    rm -rf "$build"
+  }
+  trap stop EXIT
+  trap 'exit 1' INT TERM
+  mkdir "$build/bin"
+  # The packages of the images take as long as the Go build. Docker keeps them for the two sets.
+  for f in Dockerfile.host Dockerfile.vm; do docker build -q --target packages - < "$f" >/dev/null & done
+  programs "$build/bin"
+  for user in root deploy; do
+    AGENT_SIGN_E2E_USER=$user AGENT_SIGN_E2E_BIN=$build/bin ./run.sh test > "$build/$user" 2>&1 &
+    pids+=($!) left="$left $user"
+  done
+  failed=
+  for user in root deploy; do
+    rc=0
+    wait "${pids[0]}" || rc=$?
+    pids=("${pids[@]:1}") left=${left#" $user"}
+    echo "=== the user $user on the server"
+    cat "$build/$user"
+    [ "$rc" = 0 ] || failed="$failed $user"
+  done
+  [ -z "$failed" ] || { echo "FAIL:$failed" >&2; exit 1; }
+  exit 0
+fi
+
 build=$(mktemp -d)
 keep=0
 trap 'rm -rf "$build"; [ "$keep" = 1 ] || down' EXIT
@@ -59,14 +107,14 @@ fi
 SERVER_IP=$SUBNET.10
 VM_IP=$SUBNET.20
 
-arch=$(docker info --format '{{.Architecture}}'); case "$arch" in aarch64|arm64) GOARCH=arm64 ;; *) GOARCH=amd64 ;; esac
 mkdir "$build/vm" "$build/server"
-# A Go older than the go line in go.mod fetches that version, unless GOTOOLCHAIN=local is set.
-# The build scripts set the release and the commit in the same way.
-export AGENT_SIGN_E2E_RELEASE=1.0.0-e2e AGENT_SIGN_E2E_COMMIT=0123456789abcdef0123456789abcdef01234567
-flags="-X main.version=$AGENT_SIGN_E2E_RELEASE -X main.commit=$AGENT_SIGN_E2E_COMMIT"
-(cd ../relay && for c in agent-sign agent-sign-git; do GOOS=linux GOARCH=$GOARCH CGO_ENABLED=0 go build -ldflags "$flags" -o "$build/vm/$c" ./cmd/$c; done)
-(cd phone && GOOS=linux GOARCH=$GOARCH CGO_ENABLED=0 go build -o "$build/vm/fakeapns" ./fakeapns)
+bin=${AGENT_SIGN_E2E_BIN:-}
+if [ -z "$bin" ]; then
+  bin=$build/bin
+  mkdir "$bin"
+  programs "$bin"
+fi
+cp "$bin/agent-sign" "$bin/agent-sign-git" "$bin/fakeapns" "$build/vm/"
 # The relay machine: the relay, the unlock helper, and the host stanza pointed at the server.
 install -m 0755 start-vm fake-updater ../contrib/vm/agent-sign-unlock ../contrib/vm/agent-sign-lock "$build/vm/"
 install -m 0644 Dockerfile.vm config.json "$build/vm/"
@@ -103,7 +151,7 @@ if [ "$mode" = up ]; then keep=1; exit 0; fi
 
 export AGENT_SIGN_E2E_PREFIX=$PREFIX AGENT_SIGN_E2E_SUBNET=$SUBNET AGENT_SIGN_E2E_URL=http://$address
 export AGENT_SIGN_E2E_USER=$SSH_USER
-if ! (cd phone && go test -tags e2e -count=1 -v -run '^TestE2E$' .); then
+if ! (cd phone && "$bin/phone.test" -test.v -test.run '^TestE2E$' -test.timeout 10m); then
   echo "== the relay's log" >&2; docker logs "$PREFIX-build-vm" >&2 || true
   echo "== sshd's log" >&2; docker exec "$PREFIX-server" cat /var/log/sshd.log >&2 || true
   exit 1
