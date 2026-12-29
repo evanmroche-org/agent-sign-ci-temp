@@ -435,18 +435,45 @@ test_broken_signature_hides_no_revocation() {
   check; eq $rc 1 rc; has "refuse $n: $r revoked the key"; eq "$(installed)" "$A" installed
 }
 
-# Any other error of git is no answer: the commit can be a revocation.
-test_git_error_is_no_answer() {
-  local r real
-  signer good > "$T/work/allowed_signers"; r=$(commit good "Revoke the second key")
-  { signer good; signer second; } > "$T/work/allowed_signers"
-  commit second "Agent Sign release: signed by the revoked key" > /dev/null
+# broken_git <commit> <code> <true|false>: git ends with this code at the check of the signature of the commit, and
+# with true also at each check after it. Sets r and n: a revocation, and a release of the revoked key.
+broken_git() {
+  local real
   real=$(command -v git)
   mkdir "$T/bin"
-  printf '#!/bin/sh\ncase "$*" in *"verify-commit %s") exit 128 ;; esac\nexec %s "$@"\n' "$r" "$real" > "$T/bin/git"
+  cat > "$T/bin/git" <<STUB
+#!/bin/sh
+case "\$*" in
+  *"verify-commit $1") touch "$T/broken"; exit $2 ;;
+  *verify-commit*) if $3 && [ -e "$T/broken" ]; then exit $2; fi ;;
+esac
+exec $real "\$@"
+STUB
   chmod 755 "$T/bin/git"
+}
+revoke_and_release() {
+  # The text of the message is no signature.
+  signer good > "$T/work/allowed_signers"; r=$(commit good "Revoke the second key
+
+gpgsig x")
+  { signer good; signer second; } > "$T/work/allowed_signers"
+  n=$(commit second "Agent Sign release: signed by the revoked key")
+}
+# Any other error of git is no answer: the commit can be a revocation.
+test_git_error_is_no_answer() {
+  local r n
+  revoke_and_release
+  broken_git "$r" 128 false
   PATH=$T/bin:$PATH check
   eq $rc 1 rc; has "cannot check the signature of $r"; eq "$(installed)" "$A" installed
+}
+# git also says "refused" when ssh-keygen does not work, for example with a full disk.
+test_ssh_keygen_that_breaks_hides_no_revocation() {
+  local r n
+  revoke_and_release
+  broken_git "$r" 1 true
+  PATH=$T/bin:$PATH check
+  eq $rc 1 rc; has "cannot check signatures any more"; eq "$(installed)" "$A" installed
 }
 
 # A merge with --no-ff: the signed merge vouches for the unsigned commit of the branch.

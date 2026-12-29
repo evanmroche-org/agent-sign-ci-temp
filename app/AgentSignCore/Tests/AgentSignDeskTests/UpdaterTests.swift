@@ -296,6 +296,26 @@ final class UpdateWorkerTests: XCTestCase {
         }
     }
 
+    /// Any other error of git is no answer, because the commit can be a revocation. Here git cannot read a date of a commit
+    /// that the good key signed.
+    func testAnErrorOfGitIsNoAnswer() throws {
+        let ids = try sh(repoScript + """
+        { s k1; s k2; } > allowed_signers; c k1 both
+        s k1 > allowed_signers; git add -A; w="T <t@example.com>"
+        printf 'tree %s\\nparent %s\\nauthor %s 1700000000 +0000\\ncommitter %s 99999999999999999999999 +0000\\n' "$(git write-tree)" "$(git rev-parse HEAD)" "$w" "$w" > ../head
+        { cat ../head; printf '\\nrevoke\\n'; } > ../payload
+        ssh-keygen -q -Y sign -n git -f ../k1 ../payload 2>/dev/null
+        git reset -q --hard "$({ cat ../head; sed '1s/^/gpgsig /;2,$s/^/ /' ../payload.sig; printf '\\nrevoke\\n'; } | git hash-object -t commit -w --stdin --literally)"
+        git rev-parse HEAD
+        { s k1; s k2; } > allowed_signers; c k2 'Agent Sign release: revoked'
+        """)
+        try pin("k1", "k2")
+        let s = source(ids[1])
+        try XCTSkipUnless(UpdateWorker.verifySignature(s, commit: ids[2], signers: UpdateWorker.signersURL).status == 128, "this git reads the date")
+        XCTAssertFalse(try UpdateWorker.hasUnknownSignature(s, commit: ids[2]))
+        XCTAssertThrowsError(try UpdateWorker.verify(s, newest: ids[3])) { XCTAssertTrue("\($0)".contains("git verify-commit failed"), "\($0)") }
+    }
+
     /// A signed commit with no marker is no failure and no candidate. A marker does not replace
     /// the signature.
     func testCheckOffersOnlyReleases() throws {

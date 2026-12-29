@@ -365,6 +365,10 @@ check_revoked() {
     { echo; cat "signers-$blob"; } >> trusted
     vouched="$vouched $blob"
   done < commits
+  # git also refuses each signature when ssh-keygen cannot work, for example with a full disk. Then the walk above missed
+  # a revocation. The signature of $newest was good before the walk, so it must still be good.
+  signed "$newest" "$etc/allowed_signers" ||
+    die "cannot check signatures any more: the signature of $newest was good, and is not now"
 }
 
 # --- check: runs in the sandbox. Leaves $checks/export, or nothing. The last line is the result.
