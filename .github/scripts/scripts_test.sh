@@ -241,8 +241,34 @@ want 0 "" "no command in a guide has a comment: $comments" [ -z "$comments" ]
 
 # The last job of ci.yml must wait for every other job.
 jobs=$(sed -n '/^jobs:/,$s/^  \([a-z0-9-]*\):$/\1/p' "$here/../workflows/ci.yml" | grep -vx check | sort | tr '\n' ' ')
-needs=$(sed -n 's/^    needs: \[\(.*\)\]$/\1/p' "$here/../workflows/ci.yml" | tr -d ' ' | tr ',' '\n' | sort | tr '\n' ' ')
+needs=$(sed -n '/^  check:$/,$s/^    needs: \[\(.*\)\]$/\1/p' "$here/../workflows/ci.yml" | tr -d ' ' | tr ',' '\n' | sort | tr '\n' ' ')
 want 0 "" "the check job needs every job: $jobs" [ -n "$jobs" -a "$jobs" = "$needs" ]
+
+# The rule of the job "check": which jobs may be absent, and when.
+if command -v jq >/dev/null; then
+  rule=$(sed -n "/^          jq -e '/,/' \\\\\$/p" "$here/../workflows/ci.yml" | sed -e "1s/^ *jq -e '//" -e "\$s/' \\\\\$//")
+  # check <lands> [jq change of a run where every job passed]
+  # shellcheck disable=SC2086
+  check() {
+    jq -n '[$ARGS.positional[] | {key: ., value: {result: "success", outputs: {}}}] | from_entries | '"${2:-.}" --args $jobs |
+      jq -e --argjson lands "$1" "$rule"
+  }
+  skip='with_entries(if .key == "landed" or .key == "changes" then . else .value.result = "skipped" end)'
+  ui='."ui-build".result = "skipped" | .ui.result = "skipped"'
+  want 0 true "check: a pull request where every job passed" check false '.landed.result = "skipped" | .changes.outputs.ui = "changed"'
+  want 0 true "check: a pull request with no change for the UI tests" check false ".landed.result = \"skipped\" | .changes.outputs.ui = \"same\" | $ui"
+  want 0 true "check: a landing whose files a run tested" check true ".landed.outputs.tested = \"true\" | $skip"
+  want 0 true "check: main, whose commit a run tested" check true ".landed.outputs.tested = \"true\" | .changes.result = \"skipped\" | $skip"
+  want 0 true "check: the weekly run" check false '.landed.result = "skipped" | .changes.result = "skipped"'
+  want 1 false "check: no UI tests, and no reason" check false ".changes.outputs.ui = \"changed\" | $ui"
+  want 1 false "check: no UI tests, and changes failed" check false ".changes.result = \"failure\" | .changes.outputs.ui = \"same\" | $ui"
+  want 1 false "check: another job is absent" check false '.changes.outputs.ui = "same" | .macos.result = "skipped"'
+  want 1 false "check: a landing with no tested run, and no jobs" check true ".landed.outputs.tested = \"false\" | $skip"
+  want 1 false "check: a landing with a bad signature" check true ".landed.result = \"failure\" | .landed.outputs.tested = \"true\" | $skip"
+  want 1 false "check: a landing without the job landed" check true '.landed.result = "skipped"'
+  want 1 false "check: the UI tests failed" check false '.changes.outputs.ui = "same" | .ui.result = "failure"'
+  want 1 false "check: a cancelled job" check true '.landed.outputs.tested = "true" | .go.result = "cancelled"'
+fi
 
 # Every group of iPhone screens has a place in one part of the job "ui".
 missing=""
