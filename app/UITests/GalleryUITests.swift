@@ -224,8 +224,8 @@ final class GalleryUITests: XCTestCase {
                 shot.lifetime = .keepAlways
                 add(shot)
             }
-            problems += Self.buttonProblems(screen, state).map { "\(name): \($0)" }
-            problems += audit(app, screen, state, name)
+            problems += Self.found(Self.buttonProblems(screen, state).map { "\(name): \($0)" })
+            problems += Self.found(audit(app, screen, state, name))
         }
         app.terminate()
         if slow.count > 2 { problems.append("no picture or no audit of \(slow.joined(separator: ", "))") }
@@ -238,6 +238,14 @@ final class GalleryUITests: XCTestCase {
         list.lifetime = .keepAlways
         add(list)
         Self.report(problems)
+    }
+
+    /// Prints each problem at once. A crash of the test program loses the failures of a test that did not end, and `build.sh`
+    /// gives no second try after such a line.
+    private static func found(_ problems: [String]) -> [String] {
+        for p in problems { print("gallery found: \(p.split(whereSeparator: \.isNewline).joined(separator: " "))") }
+        fflush(stdout)
+        return problems
     }
 
     /// One failure of one line for each problem, so that `build.sh` can name all of them at the end of its log.
@@ -285,7 +293,7 @@ final class GalleryUITests: XCTestCase {
             repeat {
                 (found, buttons) = try look(Self.waitUntilStill(app, screen), name)
             } while !found.isEmpty && Date() < end
-            problems += found
+            problems += Self.found(found)
             count += buttons
         }
         app.terminate()

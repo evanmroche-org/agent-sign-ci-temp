@@ -172,6 +172,21 @@ is "stderr names each check that failed" "$(cat "$T/out")" "build.sh: what faile
 A.swift:3: error: -[A.B c] : failed - home.ready__light: one
 A.swift:3: error: -[A.B c] : failed - home.ended__light: two
 build.sh: the UI tests failed"
+printf '%s\n' "gallery found: home.ready__light: one\\n$lost" > "$T/ctl/ui"
+"$T/tree/app/build.sh" ui-test "$T/products" 2> "$T/out" >/dev/null </dev/null || true
+is "stderr names a problem from before a crash of the tests" "$(cat "$T/out")" "build.sh: a test did not end, and it found this before:
+gallery found: home.ready__light: one
+build.sh: the UI tests failed"
+printf '%s\n' "gallery found: a__light: one\\n/x/A.swift:3: error: -[A.B c] : failed - a__light: one\\ngallery found: b__light: two\\n$lost" > "$T/ctl/ui"
+"$T/tree/app/build.sh" ui-test "$T/products" 2> "$T/out" >/dev/null </dev/null || true
+is "stderr names an error, and a problem of another test that crashed" "$(cat "$T/out")" "build.sh: what failed:
+A.swift:3: error: -[A.B c] : failed - a__light: one
+build.sh: a test did not end, and it found this before:
+gallery found: b__light: two
+build.sh: the UI tests failed"
+printf '%s\n' "gallery found: home.ready__light: one\\n$lost" > "$T/ctl/ui"
+want 20 "the UI tests failed" "ui-test with a problem and then a crash" ui-test "$T/products"
+runs "no second run after a problem and a crash" 1
 slow="<unknown>:0: error: -[A.B c] : Failed to launch <App at /x> via Xcode: Timed out while launching application via Xcode."
 echo "$slow" > "$T/ctl/ui"
 want 0 "" "ui-test after a slow first start of the app" ui-test "$T/products"

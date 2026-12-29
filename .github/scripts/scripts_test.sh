@@ -93,6 +93,29 @@ signed() { git -c gpg.format=ssh -c user.signingkey="$T/key" commit -q --allow-e
 echo "owner namespaces=\"git\" $(cat "$T/key.pub")" > allowed_signers
 git add . && signed one
 want 0 "signed by a key in allowed_signers" "allowed-signers.sh accepts a signed tip" "$here/allowed-signers.sh" --tip
+# damaged <a line for the header> <date of the committer>: a merged side branch has such a commit.
+damaged() {
+  local side who="T <t@example.com>" at
+  at=$(git rev-parse HEAD)
+  side=$({ printf 'tree %s\nparent %s\nauthor %s 1700000000 +0000\ncommitter %s %s +0000\n' \
+    "$(git rev-parse 'HEAD^{tree}')" "$at" "$who" "$who" "$2"; [ -z "$1" ] || echo "$1"; printf '\nSide\n'; } |
+    git hash-object -t commit -w --stdin --literally)
+  git reset -q --hard "$(git commit-tree -p "$at" -p "$side" -m "Merge" 'HEAD^{tree}')"
+  signed "A good commit on top"
+  want "$3" "$4" "allowed-signers.sh $5" "$here/allowed-signers.sh" --tip
+  git reset -q --hard "$at"
+}
+damaged "" 1700000000 0 "signed by a key" "takes a merge of an unsigned commit"
+damaged "gpgsig garbage" 1700000000 1 "git cannot check the signature of" "refuses a merged commit with a broken signature"
+damaged "gpgsig $(printf '\033[31m')red" 1700000000 1 "signature '?[31mred" "shows no escape codes of a commit"
+git config --global fetch.fsckObjects false
+git config --global fetch.fsck.badDateOverflow ignore
+damaged "" 99999999999999999999999 1 "cannot copy the history of HEAD" "refuses a merged commit that a relay does not fetch, with any git config"
+git config --global --unset fetch.fsckObjects
+git config --global --remove-section fetch.fsck 2>/dev/null || git config --global --unset fetch.fsck.badDateOverflow
+git clone -q --depth 1 "file://$PWD" ../shallow
+want 1 "git fetch --unshallow" "allowed-signers.sh wants the whole history" bash -c 'cd ../shallow && exec "$1"' sh "$here/allowed-signers.sh"
+rm -rf ../shallow
 signed "Agent Sign release: 1.4.0 clearer cards"
 want 0 "1.4.0 clearer cards" "allowed-signers.sh --tip accepts a release with a version" "$here/allowed-signers.sh" --tip
 for subject in "clearer cards" "v1.4.0" "1.4.0-rc1"; do

@@ -100,7 +100,8 @@ if [ "$cmd" = ui-test ]; then
     # app takes longer than the minute that XCTest gives it. A check that failed gets none, also not beside such a fault.
     errors=$(grep -c ': error: -\[' "$log" || true)
     starts=$(grep -c ': error: -\[.* : Failed to launch .*Timed out while launching application via Xcode' "$log" || true)
-    if [ "$try" = 2 ] || [ "$errors" != "$starts" ]; then break; fi
+    # The tests print this line when they find a problem, so it is there also after a crash of the test program.
+    if [ "$try" = 2 ] || [ "$errors" != "$starts" ] || grep -q '^gallery found: ' "$log"; then break; fi
     if [ "$starts" != 0 ]; then
       echo "build.sh: the app did not start in time. One more try" >&2
     elif grep -qE 'Restarting after unexpected exit|Lost connection to testmanagerd' "$log"; then
@@ -113,6 +114,12 @@ if [ "$cmd" = ui-test ]; then
   if grep -q ': error: ' "$log"; then
     echo "build.sh: what failed:" >&2
     sed -n '/: error: /{s|^[^ ]*/||;p;}' "$log" >&2
+  fi
+  # A test that ends reports its problems as errors too. After a crash, some are only here.
+  lost=$(grep '^gallery found: ' "$log" | while IFS= read -r line; do grep -qF -- "failed - ${line#gallery found: }" "$log" || echo "$line"; done || true)
+  if [ -n "$lost" ]; then
+    echo "build.sh: a test did not end, and it found this before:" >&2
+    echo "$lost" >&2
   fi
   die 20 "the UI tests failed"
 fi
