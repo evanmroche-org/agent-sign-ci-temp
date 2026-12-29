@@ -29,10 +29,21 @@ Report a security problem in private: see [SECURITY.md](SECURITY.md).
 ## Checks
 
 CI runs all of these for each pull request, each push to `main`, and the release branches `land-pr-<number>` and
-`release-next`. The job `check` passes only when every other job passes. When `main` moves to a
-commit that passed on a release branch, CI takes that result, and checks only the signature. To run all of them
-again on `main`, use `gh workflow run ci.yml --ref main`. A pull request from a fork can wait until the
-owner allows the run.
+`release-next`. The job `check` passes only when every other job passes. A pull request from a fork can wait until
+the owner allows the run.
+
+CI does not test the same files again, and it leaves out tests that a change cannot reach:
+
+- When `main` moves to a commit that passed on a release branch, CI takes that result. It checks only the signature
+  and the history.
+- A landing on `land-pr-<number>` does the same when the run of its pull request tested exactly the same files. That
+  run must be at most 7 days old. The owner must have started it, from a branch of this repo. When `main` moved since
+  that run, the files differ, and every job runs.
+- The UI tests of the iPhone do not run for a pull request or a landing when only files differ from `main` that they
+  do not read. `.github/scripts/ui-changed.sh` has the list of these files.
+
+`release-next` and the weekly run always run every job. To run all of them on `main`, use
+`gh workflow run ci.yml --ref main`.
 
 | What | Command | Needs |
 |------|---------|-------|
