@@ -274,6 +274,64 @@ final class UpdateWorkerTests: XCTestCase {
         XCTAssertTrue(try UpdateWorker.verify(source(next[1]), newest: next[3]))
     }
 
+    /// git stops with an error at a signature of no known kind. Such a commit stops no release, and hides no revocation.
+    func testABrokenSignatureStopsNothing() throws {
+        let ids = try sh(repoScript + """
+        broken() { w="T <t@example.com> 1700000000 +0000"
+          git reset -q --hard "$(printf 'tree %s\\nparent %s\\nauthor %s\\ncommitter %s\\ngpgsig %s\\n\\nMore\\n' "$(git rev-parse 'HEAD^{tree}')" "$(git rev-parse HEAD)" "$w" "$w" "$1" | git hash-object -t commit -w --stdin --literally)"
+          git rev-parse HEAD; }
+        { s k1; s k2; } > allowed_signers; c k1 both
+        broken garbage; broken ""
+        s k1 > allowed_signers; c '' unsigned
+        c k1 'Agent Sign release: good'
+        broken garbage
+        { s k1; s k2; } > allowed_signers; c k2 'Agent Sign release: revoked'
+        """)
+        try pin("k1", "k2")
+        XCTAssertEqual(try ids[2...3].map { try UpdateWorker.hasUnknownSignature(source(ids[1]), commit: $0) }, [true, true])
+        XCTAssertEqual(try [ids[4], ids[5]].map { try UpdateWorker.hasUnknownSignature(source(ids[1]), commit: $0) }, [false, false])
+        XCTAssertTrue(try UpdateWorker.verify(source(ids[1]), newest: ids[5]))
+        XCTAssertThrowsError(try UpdateWorker.verify(source(ids[1]), newest: ids[7])) {
+            XCTAssertTrue("\($0)".contains("\(UpdateLogic.short(ids[5])) revoked the key"), "\($0)")
+        }
+    }
+
+    /// Any other error of git is no answer, because the commit can be a revocation. Here git cannot read a date of a commit
+    /// that the good key signed.
+    func testAnErrorOfGitIsNoAnswer() throws {
+        let ids = try sh(repoScript + """
+        { s k1; s k2; } > allowed_signers; c k1 both
+        s k1 > allowed_signers; git add -A; w="T <t@example.com>"
+        printf 'tree %s\\nparent %s\\nauthor %s 1700000000 +0000\\ncommitter %s 99999999999999999999999 +0000\\n' "$(git write-tree)" "$(git rev-parse HEAD)" "$w" "$w" > ../head
+        { cat ../head; printf '\\nrevoke\\n'; } > ../payload
+        ssh-keygen -q -Y sign -n git -f ../k1 ../payload 2>/dev/null
+        git reset -q --hard "$({ cat ../head; sed '1s/^/gpgsig /;2,$s/^/ /' ../payload.sig; printf '\\nrevoke\\n'; } | git hash-object -t commit -w --stdin --literally)"
+        git rev-parse HEAD
+        { s k1; s k2; } > allowed_signers; c k2 'Agent Sign release: revoked'
+        """)
+        try pin("k1", "k2")
+        let s = source(ids[1])
+        try XCTSkipUnless(UpdateWorker.verifySignature(s, commit: ids[2], signers: UpdateWorker.signersURL).status == 128, "this git reads the date")
+        XCTAssertFalse(try UpdateWorker.hasUnknownSignature(s, commit: ids[2]))
+        XCTAssertThrowsError(try UpdateWorker.verify(s, newest: ids[3])) { XCTAssertTrue("\($0)".contains("git verify-commit failed"), "\($0)") }
+    }
+
+    /// The search for a revocation gives an answer only when the signature of the release is still good at its end. Here the
+    /// pinned file does not have the key, as when ssh-keygen stops working after `verify`.
+    func testTheSearchEndsWithAGoodSignature() throws {
+        let ids = try sh(repoScript + """
+        { s k1; s k2; } > allowed_signers; c k1 both
+        s k1 > allowed_signers; c '' unsigned
+        c k2 'Agent Sign release: two'
+        """)
+        try pin("k1", "k2")
+        XCTAssertNil(try UpdateWorker.revocation(source(ids[1]), of: ids[3]))
+        try pin("k1")
+        XCTAssertThrowsError(try UpdateWorker.revocation(source(ids[1]), of: ids[3])) {
+            XCTAssertTrue("\($0)".contains("cannot check signatures any more"), "\($0)")
+        }
+    }
+
     /// A signed commit with no marker is no failure and no candidate. A marker does not replace
     /// the signature.
     func testCheckOffersOnlyReleases() throws {

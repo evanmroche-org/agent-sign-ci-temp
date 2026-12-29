@@ -393,6 +393,8 @@ enum UpdateWorker {
         }
         func signed(_ commit: String, by signers: URL) throws -> Bool {
             let v = verifySignature(s, commit: commit, signers: signers)
+            // 128: an error of git itself, and not a timeout or a signal.
+            if v.status == 128, try hasUnknownSignature(s, commit: commit) { return false }
             guard !v.failed else { throw UpdateError("git verify-commit failed: \(v.output)") }
             return v.ok
         }
@@ -427,6 +429,9 @@ enum UpdateWorker {
             if !f.holds { return c }
             if !trusted.contains(f.file) { trusted.append(f.file) }
         }
+        // git also refuses each signature when ssh-keygen cannot work, for example with a full disk. Then the walk above
+        // missed a revocation. `verify` found the signature of `newest` good, so it must still be good.
+        guard try signed(newest, by: signersURL) else { throw UpdateError("cannot check signatures any more") }
         return nil
     }
 
@@ -468,7 +473,7 @@ enum UpdateWorker {
     /// /usr/bin/false. minTrustLevel=fully: a valid signature of a key that is not in the file fails.
     /// `failed`: git did not finish the check (a timeout, a signal, a git error), so it is no answer.
     static func verifySignature(_ s: UpdateLogic.Source, commit: String,
-                                signers: URL) -> (ok: Bool, failed: Bool, output: String) {
+                                signers: URL) -> (ok: Bool, failed: Bool, status: Int32, output: String) {
         let v = git(s, ["-c", "gpg.format=ssh",
                         "-c", "gpg.ssh.allowedSignersFile=\(signers.path)",
                         "-c", "gpg.ssh.program=/usr/bin/ssh-keygen",
@@ -479,7 +484,19 @@ enum UpdateWorker {
                         "verify-commit", commit])
         let ok = v.status == 0 && v.output.contains("Good \"git\" signature for ")
         // verify-commit exits with 1 when it refuses the commit.
-        return (ok, v.status != 0 && v.status != 1, "(\(v.status)) \(v.output)")
+        return (ok, v.status != 0 && v.status != 1, v.status, "(\(v.status)) \(v.output)")
+    }
+
+    /// git stops with an error at a signature of no known kind. No key made that one, so the commit counts as not
+    /// signed. Else everybody whose commit is merged could stop the updates. The relay has the same rule: "signed" in
+    /// agent-sign-update. No owner signs a commit that is longer than `ToolRunner.outputLimit`.
+    static func hasUnknownSignature(_ s: UpdateLogic.Source, commit: String) throws -> Bool {
+        let c = gitRaw(s, ["cat-file", "commit", commit])
+        guard c.status != outputTooLong else { return true }
+        guard c.status == 0 else { throw UpdateError("cannot read \(commit) (\(c.status))") }
+        let header = c.raw[..<(c.raw.range(of: Data("\n\n".utf8))?.lowerBound ?? c.raw.endIndex)]
+        let first = header.split(separator: 0x0A).first { $0.starts(with: Data("gpgsig ".utf8)) }
+        return first.map { !$0.starts(with: Data("gpgsig -----BEGIN SSH SIGNATURE-----".utf8)) } ?? false
     }
 
     /// True: one of `paths` differs between the two commits. nil: unknown.

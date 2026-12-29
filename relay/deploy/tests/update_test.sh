@@ -409,6 +409,73 @@ test_attacker_revokes_the_good_key() {
   check; eq $rc 0 rc; has "ignore the allowed_signers of"; eq "$(installed)" "$n" installed
 }
 
+# git stops with an error at a signature of no known kind. Such a commit counts as one with no signature.
+# broken <first line of the signature>: puts such a commit on main.
+broken() {
+  local who="Test <test@example.com> 1700000000 +0000" c
+  c=$(printf 'tree %s\nparent %s\nauthor %s\ncommitter %s\ngpgsig %s\n\nMore\n' "$(git -C "$T/work" rev-parse "HEAD^{tree}")" \
+    "$(git -C "$T/work" rev-parse HEAD)" "$who" "$who" "$1" | git -C "$T/work" hash-object -t commit -w --stdin --literally)
+  git -C "$T/work" reset -q --hard "$c"
+}
+test_broken_signature_stops_nothing() {
+  local n
+  signer second > "$T/work/allowed_signers"; commit none "Revoke the good key" > /dev/null
+  broken garbage; broken ""
+  { signer good; signer second; } > "$T/work/allowed_signers"
+  n=$(commit good "Agent Sign release: after a broken signature")
+  check; eq $rc 0 rc; eq "$(installed)" "$n" installed
+}
+test_broken_signature_hides_no_revocation() {
+  local r n
+  broken garbage
+  signer good > "$T/work/allowed_signers"; r=$(commit good "Revoke the second key")
+  broken garbage
+  { signer good; signer second; } > "$T/work/allowed_signers"
+  n=$(commit second "Agent Sign release: signed by the revoked key")
+  check; eq $rc 1 rc; has "refuse $n: $r revoked the key"; eq "$(installed)" "$A" installed
+}
+
+# broken_git <commit> <code> <true|false>: git ends with this code at the check of the signature of the commit, and
+# with true also at each check after it. Sets r and n: a revocation, and a release of the revoked key.
+broken_git() {
+  local real
+  real=$(command -v git)
+  mkdir "$T/bin"
+  cat > "$T/bin/git" <<STUB
+#!/bin/sh
+case "\$*" in
+  *"verify-commit $1") touch "$T/broken"; exit $2 ;;
+  *verify-commit*) if $3 && [ -e "$T/broken" ]; then exit $2; fi ;;
+esac
+exec $real "\$@"
+STUB
+  chmod 755 "$T/bin/git"
+}
+revoke_and_release() {
+  # The text of the message is no signature.
+  signer good > "$T/work/allowed_signers"; r=$(commit good "Revoke the second key
+
+gpgsig x")
+  { signer good; signer second; } > "$T/work/allowed_signers"
+  n=$(commit second "Agent Sign release: signed by the revoked key")
+}
+# Any other error of git is no answer: the commit can be a revocation.
+test_git_error_is_no_answer() {
+  local r n
+  revoke_and_release
+  broken_git "$r" 128 false
+  PATH=$T/bin:$PATH check
+  eq $rc 1 rc; has "cannot check the signature of $r"; eq "$(installed)" "$A" installed
+}
+# git also says "refused" when ssh-keygen does not work, for example with a full disk.
+test_ssh_keygen_that_breaks_hides_no_revocation() {
+  local r n
+  revoke_and_release
+  broken_git "$r" 1 true
+  PATH=$T/bin:$PATH check
+  eq $rc 1 rc; has "cannot check signatures any more"; eq "$(installed)" "$A" installed
+}
+
 # A merge with --no-ff: the signed merge vouches for the unsigned commit of the branch.
 test_revoked_in_a_merge() {
   local r n
