@@ -358,8 +358,8 @@ jobs:
       fail-fast: false
       matrix:
         screens:
-          # Each part needs about 6 minutes besides its tests. The first three have about 530 s of tests and get a Mac at
-          # once. The last two have 360 s, because they wait for the Macs of "macos" and "apps".
+          # Each part needs some minutes besides its tests. The first three have more tests and get a Mac at once. The last
+          # two have fewer, because they wait for the Macs of "macos" and "apps".
           # "rest": also the tests that choose their screens themselves: the room of the cards, and the notifications.
           # "motion." has recordings and no still screens, so it cannot be a part of its own.
           - "rest,motion.,icons."
@@ -377,19 +377,15 @@ jobs:
         with:
           name: ui-products
           path: ${{ runner.temp }}
-      - name: Start the simulator
-        # A new machine can need some minutes before it knows its simulators.
+      - name: Unpack
         run: |
           mkdir "$RUNNER_TEMP/products"
           tar -xzf "$RUNNER_TEMP/ui-products.tgz" -C "$RUNNER_TEMP/products"
-          for _ in $(seq 20); do
-            if xcrun simctl boot "iPhone 17" || xcrun simctl list devices booted | grep -F "iPhone 17 ("; then break; fi
-            sleep 15
-          done
-          xcrun simctl bootstatus "iPhone 17"
+      - name: Start a simulator without the services that the tests do not need
+        run: app/ui/simulator.sh agent-sign-ui
       - name: UI tests
         env:
-          AGENT_SIGN_SIMULATOR: iPhone 17
+          AGENT_SIGN_SIMULATOR: agent-sign-ui
           AGENT_SIGN_UI_RESULT: ${{ runner.temp }}/ui.xcresult
           SCREENS: ${{ matrix.screens }}
         run: |
