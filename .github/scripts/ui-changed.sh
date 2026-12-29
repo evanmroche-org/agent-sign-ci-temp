@@ -22,6 +22,14 @@ reads() {
   return 0
 }
 
+# The subject of a release changes the version that the app shows.
+subject=$(git log -1 --no-show-signature --format=%s HEAD)
+if [[ "$subject" == "Agent Sign release: "* ]]; then
+  echo "HEAD is a release" >&2
+  echo changed
+  exit 0
+fi
+
 list=$(mktemp)
 trap 'rm -f "$list"' EXIT
 if ! git diff --name-only -z --no-renames --no-ext-diff "$base^{commit}" HEAD -- >"$list"; then

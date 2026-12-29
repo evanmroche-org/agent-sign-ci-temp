@@ -28,6 +28,9 @@ is() {
   [ "$got" = "$1" ] || fail "$2: got '$got', want '$1'"
 }
 is same "no change"
+git commit -q --allow-empty -m "Agent Sign release: 1.4.0"
+[ "$("$here/ui-changed.sh" "$base" 2>/dev/null)" = changed ] || fail "a release"
+git reset -q --hard "$base"
 for f in relay/internal/server/server.go contrib/host/cap.sh e2e/run.sh docs/design.md CHANGELOG.md allowed_signers install.sh \
   app/README.md app/desk/check.sh app/tests/build_test.sh app/AgentSignCore/Tests/run.sh \
   app/AgentSignCore/Sources/AgentSignDeskUI/Window.swift app/AgentSignCore/Sources/agent-sign-desk/main.swift; do

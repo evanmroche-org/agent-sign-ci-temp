@@ -36,8 +36,8 @@ CI does not test the same files again, and it leaves out tests that a change can
 
 - When `main` moves to a commit that passed on a release branch, CI takes that result. It checks only the signature
   and the history.
-- A landing on `land-pr-<number>` does the same when the run of its pull request tested exactly the same files. That
-  run must be at most 7 days old. The owner must have started it, from a branch of this repo. When `main` moved since
+- A landing on `land-pr-<number>` does the same when the run of its pull request tested exactly the same files. The
+  owner must have started it, from a branch of this repo. GitHub keeps the proof of the tested files for 7 days. When `main` moved since
   that run, the files differ, and every job runs.
 - The UI tests of the iPhone do not run for a pull request or a landing when only files differ from `main` that they
   do not read. `.github/scripts/ui-changed.sh` has the list of these files.

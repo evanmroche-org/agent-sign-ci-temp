@@ -72,7 +72,8 @@ jobs:
           echo "tested=$tested" | tee -a "$GITHUB_OUTPUT"
 
   changes:
-    # Compares the files with main, where every check passed. The other refs run every job, so this one is not there.
+    # Compares the files with main. Each commit got there with a green "check", and this job does not look at that again.
+    # The weekly run finds a new fault of the tools on main. The other refs run every job, so this one is not there.
     if: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/land-pr-')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
