@@ -65,8 +65,9 @@ CMD ["/sbin/init"]
 DOCKER
 "${docker[@]}" build -q -t "$run" - < "$tmp/Dockerfile" >/dev/null &
 image_build=$!
-# A copy, because the updater's users must be able to read it.
-cp -R "$goroot" "$tmp/go" &
+# A copy, because the updater's users must be able to read it. Not in $tmp/go: with this HOME, Go keeps its modules
+# there, and the first build downloads them at the same time.
+cp -R "$goroot" "$tmp/goroot" &
 go_copy=$!
 
 git config --global user.name Test
@@ -100,7 +101,7 @@ mkdir -p "$tmp/modproxy/golang.org"
 cp -R "$modcache/cache/download/golang.org/x" "$tmp/modproxy/golang.org/"
 chmod -R a+rX "$tmp/modproxy"
 wait "$go_copy"
-chmod -R a+rX "$tmp/go" "$tmp/gocache"
+chmod -R a+rX "$tmp/goroot" "$tmp/gocache"
 chmod 755 "$tmp"
 cat > "$tmp/proxy.conf" <<'CONF'
 [Service]
@@ -128,7 +129,7 @@ CONF
 # new_container <image>: starts the container of this scenario.
 new_container() {
   "${docker[@]}" run -d --name "$name" --label "$run" --privileged --cgroupns=private --tmpfs /run --tmpfs /tmp \
-    -v "$tmp:/t:ro" -v "$tmp/go:/usr/local/go:ro" "$1" >/dev/null
+    -v "$tmp:/t:ro" -v "$tmp/goroot:/usr/local/go:ro" "$1" >/dev/null
 }
 boot() {
   local up=
