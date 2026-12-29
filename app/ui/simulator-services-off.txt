@@ -1,9 +1,10 @@
 # The services of iOS that the simulator of the UI tests does not start: see simulator.sh. The tests use none of them, and
 # they keep the few cores of a CI machine busy for minutes. These must stay on, so do not add them:
-#   com.apple.apsd                             the tests of the notifications
-#   com.apple.gamed                            without it, each start of an app takes about 10 s more
-#   com.apple.assistantd, com.apple.sharingd   simslim keeps them on too
-#   com.apple.donotdisturbd, com.apple.sleepd, com.apple.nano*   without them, the simulator can fail to boot
+#   com.apple.apsd, com.apple.usernotificationsd   the notifications, which some of the tests check
+#   com.apple.gamed                                without it, an app starts late in a UI test, says simslim
+#   com.apple.assistantd, com.apple.sharingd       simslim keeps them on too
+#   com.apple.donotdisturbd, com.apple.sleepd, com.apple.nano*
+#                                                  without them, the simulator can fail to boot
 #
 # The names come from simslim, https://github.com/MobAI-App/simslim, version 0.19.1, with this license:
 #

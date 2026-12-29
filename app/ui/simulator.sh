@@ -11,6 +11,12 @@ name=$1 type=${2:-iPhone 17}
 root=${AGENT_SIGN_SIMULATOR_STATE:-/private/var/tmp} # another folder for the test of this script
 wait=${AGENT_SIGN_SIMULATOR_WAIT:-15}
 
+# xcodebuild finds the simulator by its name, so there must be only one.
+devices=$(xcrun simctl list devices || true)
+if grep -qF " $name (" <<<"$devices"; then
+  echo "simulator.sh: there is a simulator $name. Remove it: xcrun simctl delete '$name'" >&2
+  exit 1
+fi
 # A new machine can need some minutes before it knows its simulators.
 for try in $(seq 20); do
   if id=$(xcrun simctl create "$name" "$type"); then break; fi
@@ -29,12 +35,19 @@ mkdir -p "$dir"
   echo '</dict></plist>'
 } >"$dir/disabled.plist"
 
-xcrun simctl boot "$id"
+for try in 1 2 3 4 5; do
+  if xcrun simctl boot "$id"; then break; fi
+  # An error can come after the boot began.
+  devices=$(xcrun simctl list devices booted || true)
+  if grep -qF "$id" <<<"$devices"; then break; fi
+  [ "$try" != 5 ] || { echo "simulator.sh: $name does not boot" >&2; exit 1; }
+  sleep "$wait"
+done
 xcrun simctl bootstatus "$id"
 want=$(wc -l <<<"$services" | tr -d ' ')
 off=$(xcrun simctl spawn "$id" launchctl print-disabled system | grep -cE '=> (disabled|true)' || true)
-echo "simulator.sh: $name ($id) runs without $off services. The list has $want"
+echo "simulator.sh: $name ($id) has $off names of services that stay off. The list has $want"
 if [ "$off" -lt "$want" ]; then
   # GitHub shows a line that starts so on the page of the run.
-  echo "::warning file=app/ui/simulator.sh::Only $off of $want services are off, so the UI tests can take longer. Did a new Xcode change the file?"
+  echo "::warning file=app/ui/simulator.sh::Only $off of the $want names on the list stay off, so the UI tests can take longer. Did a new Xcode change the file?"
 fi

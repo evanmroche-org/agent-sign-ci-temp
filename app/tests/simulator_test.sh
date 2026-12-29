@@ -16,12 +16,17 @@ case "$2" in
   create)
     [ ! -s "$T/busy" ] || { sed -i.bak 1d "$T/busy"; exit 1; }
     echo "${ID:-}" ;;
-  boot) [ -f "$AGENT_SIGN_SIMULATOR_STATE/com.apple.CoreSimulator.SimDevice.$3/disabled.plist" ] || { echo "no list at the boot" >&2; exit 1; } ;;
-  spawn) cat "$T/disabled" ;;
+  list) cat "$T/devices" ;;
+  boot)
+    [ -f "$AGENT_SIGN_SIMULATOR_STATE/com.apple.CoreSimulator.SimDevice.$3/disabled.plist" ] || touch "$T/no-list"
+    [ ! -s "$T/no-boot" ] || { sed -i.bak 1d "$T/no-boot"; exit 1; } ;;
+  bootstatus) [ ! -e "$T/no-status" ] ;;
+  spawn) [ "$3" = "$ID" ] && cat "$T/disabled" ;;
 esac
 STUB
 chmod +x "$T/bin/xcrun"
 export T ID=$id PATH="$T/bin:$PATH" AGENT_SIGN_SIMULATOR_STATE=$T/state AGENT_SIGN_SIMULATOR_WAIT=0
+echo "    iPhone 17 (FFFFFFFF-0000-1111-2222-333344445555) (Shutdown)" >"$T/devices"
 run() { : >"$T/log"; rc=0; "$here/ui/simulator.sh" "$@" >"$T/out" 2>&1 || rc=$?; }
 
 names | sed 's/.*/  "&" => disabled/' >"$T/disabled"
@@ -30,6 +35,7 @@ printf 'x\nx\n' >"$T/busy"
 run my-phone
 [ "$rc" = 0 ] || fail "exit $rc: $(cat "$T/out")"
 ! grep -q '^::warning' "$T/out" || fail "a warning with all services off"
+[ ! -e "$T/no-list" ] || fail "it writes the list after the boot"
 [ "$(grep -c '^simctl create my-phone iPhone 17$' "$T/log")" = 3 ] || fail "it does not try again: $(cat "$T/log")"
 for step in "boot $id" "bootstatus $id"; do grep -qx "simctl $step" "$T/log" || fail "no $step"; done
 python3 -I - "$T/state/com.apple.CoreSimulator.SimDevice.$id/disabled.plist" <(names) <<'PY' || fail "the list of the simulator"
@@ -59,8 +65,29 @@ run my-phone
 run
 [ "$rc" = 2 ] || fail "no name"
 
+# A boot that fails gets more tries, but not for ever. A boot that does not end is a failure.
+printf 'x\nx\n' >"$T/no-boot"
+run my-phone
+if [ "$rc" != 0 ] || [ "$(grep -c '^simctl boot ' "$T/log")" != 3 ]; then fail "it does not boot again: $(cat "$T/log")"; fi
+seq 30 >"$T/no-boot"
+run my-phone
+[ "$rc" = 1 ] || fail "a simulator that does not boot"
+# It counts as booted when simctl says so, whatever the boot said.
+echo "    my-phone-2 ($id) (Booted)" >>"$T/devices"
+run my-phone
+[ "$rc" = 0 ] || fail "a simulator that is booted: $(cat "$T/out")"
+: >"$T/no-boot"
+touch "$T/no-status"
+run my-phone
+[ "$rc" != 0 ] || fail "a boot that does not end"
+rm "$T/no-status"
+echo "    my-phone ($id) (Shutdown)" >>"$T/devices"
+run my-phone
+if [ "$rc" != 1 ] || grep -q "simctl create" "$T/log"; then fail "a second simulator with the same name"; fi
+grep -q '^root=.*:-/private/var/tmp}' "$here/ui/simulator.sh" || fail "the folder that launchd reads"
+
 # The names: each one time, in order, and none of those that the tests need.
 names | LC_ALL=C sort -uc || fail "the list is not sorted, or has a name twice"
 if names | grep -vE '^com\.apple\.[A-Za-z0-9._-]+$'; then fail "a wrong name"; fi
-if names | grep -E '^com\.apple\.(apsd|gamed|assistantd|sharingd|donotdisturbd|sleepd|nano.*)$'; then fail "a service that must stay on"; fi
+if names | grep -E '^com\.apple\.(apsd|usernotificationsd|gamed|assistantd|sharingd|donotdisturbd|sleepd|nano.*)$'; then fail "a service that must stay on"; fi
 echo "PASS"
