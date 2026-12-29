@@ -114,9 +114,12 @@ if [ "$cmd" = ui-test ]; then
   if grep -q ': error: ' "$log"; then
     echo "build.sh: what failed:" >&2
     sed -n '/: error: /{s|^[^ ]*/||;p;}' "$log" >&2
-  elif grep -q '^gallery found: ' "$log"; then
-    echo "build.sh: the tests did not end, and they found this before:" >&2
-    grep '^gallery found: ' "$log" >&2
+  fi
+  # A test that ends reports its problems as errors too. After a crash, some are only here.
+  lost=$(grep '^gallery found: ' "$log" | while IFS= read -r line; do grep -qF -- "failed - ${line#gallery found: }" "$log" || echo "$line"; done || true)
+  if [ -n "$lost" ]; then
+    echo "build.sh: a test did not end, and it found this before:" >&2
+    echo "$lost" >&2
   fi
   die 20 "the UI tests failed"
 fi

@@ -107,7 +107,15 @@ damaged() {
 }
 damaged "" 1700000000 0 "signed by a key" "takes a merge of an unsigned commit"
 damaged "gpgsig garbage" 1700000000 1 "git cannot check the signature of" "refuses a merged commit with a broken signature"
-damaged "" 99999999999999999999999 1 "refuses an object in the history" "refuses a merged commit that a relay does not fetch"
+damaged "gpgsig $(printf '\033[31m')red" 1700000000 1 "signature '?[31mred" "shows no escape codes of a commit"
+git config --global fetch.fsckObjects false
+git config --global fetch.fsck.badDateOverflow ignore
+damaged "" 99999999999999999999999 1 "cannot copy the history of HEAD" "refuses a merged commit that a relay does not fetch, with any git config"
+git config --global --unset fetch.fsckObjects
+git config --global --remove-section fetch.fsck 2>/dev/null || git config --global --unset fetch.fsck.badDateOverflow
+git clone -q --depth 1 "file://$PWD" ../shallow
+want 1 "git fetch --unshallow" "allowed-signers.sh wants the whole history" bash -c 'cd ../shallow && exec "$1"' sh "$here/allowed-signers.sh"
+rm -rf ../shallow
 signed "Agent Sign release: 1.4.0 clearer cards"
 want 0 "1.4.0 clearer cards" "allowed-signers.sh --tip accepts a release with a version" "$here/allowed-signers.sh" --tip
 for subject in "clearer cards" "v1.4.0" "1.4.0-rc1"; do
