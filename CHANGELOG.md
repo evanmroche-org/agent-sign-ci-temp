@@ -12,6 +12,11 @@ release gets fixes.
 - **App Store without a key.** `app/build.sh archive` and `upload-xcode` use the account in Xcode. You make no
   certificate and no profile. `archive` now needs a privacy page and a support page in `build.env`.
 
+### Updates
+
+- **Broken signatures.** A commit with a signature that git cannot read no longer stops the updates of a relay or of the
+  Mac app. It counts as a commit with no signature.
+
 ### Downloads
 
 - **Files for each release.** GitHub Releases has the relay, the Mac app, and the helpers of `contrib/`. The guide says

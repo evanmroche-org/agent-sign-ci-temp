@@ -409,6 +409,46 @@ test_attacker_revokes_the_good_key() {
   check; eq $rc 0 rc; has "ignore the allowed_signers of"; eq "$(installed)" "$n" installed
 }
 
+# git stops with an error at a signature of no known kind. Such a commit counts as one with no signature.
+# broken <first line of the signature>: puts such a commit on main.
+broken() {
+  local who="Test <test@example.com> 1700000000 +0000" c
+  c=$(printf 'tree %s\nparent %s\nauthor %s\ncommitter %s\ngpgsig %s\n\nMore\n' "$(git -C "$T/work" rev-parse "HEAD^{tree}")" \
+    "$(git -C "$T/work" rev-parse HEAD)" "$who" "$who" "$1" | git -C "$T/work" hash-object -t commit -w --stdin --literally)
+  git -C "$T/work" reset -q --hard "$c"
+}
+test_broken_signature_stops_nothing() {
+  local n
+  signer second > "$T/work/allowed_signers"; commit none "Revoke the good key" > /dev/null
+  broken garbage; broken ""
+  { signer good; signer second; } > "$T/work/allowed_signers"
+  n=$(commit good "Agent Sign release: after a broken signature")
+  check; eq $rc 0 rc; eq "$(installed)" "$n" installed
+}
+test_broken_signature_hides_no_revocation() {
+  local r n
+  broken garbage
+  signer good > "$T/work/allowed_signers"; r=$(commit good "Revoke the second key")
+  broken garbage
+  { signer good; signer second; } > "$T/work/allowed_signers"
+  n=$(commit second "Agent Sign release: signed by the revoked key")
+  check; eq $rc 1 rc; has "refuse $n: $r revoked the key"; eq "$(installed)" "$A" installed
+}
+
+# Any other error of git is no answer: the commit can be a revocation.
+test_git_error_is_no_answer() {
+  local r real
+  signer good > "$T/work/allowed_signers"; r=$(commit good "Revoke the second key")
+  { signer good; signer second; } > "$T/work/allowed_signers"
+  commit second "Agent Sign release: signed by the revoked key" > /dev/null
+  real=$(command -v git)
+  mkdir "$T/bin"
+  printf '#!/bin/sh\ncase "$*" in *"verify-commit %s") exit 128 ;; esac\nexec %s "$@"\n' "$r" "$real" > "$T/bin/git"
+  chmod 755 "$T/bin/git"
+  PATH=$T/bin:$PATH check
+  eq $rc 1 rc; has "cannot check the signature of $r"; eq "$(installed)" "$A" installed
+}
+
 # A merge with --no-ff: the signed merge vouches for the unsigned commit of the branch.
 test_revoked_in_a_merge() {
   local r n

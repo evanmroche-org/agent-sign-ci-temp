@@ -309,12 +309,19 @@ is_release() {
 }
 
 # signed <commit> <allowed_signers>: true when a key in the file signed the commit. When git cannot
-# finish the check, that is no answer, and the check ends.
+# finish the check, that is no answer, and the check ends. But git also stops at a signature of no known
+# kind. No key made that one, so the commit counts as not signed, and it cannot stop the updates.
 signed() {
   rc=0
   verify src.git "$1" "$2" >/dev/null 2>&1 || rc=$?
-  [ "$rc" -le 1 ] || die "cannot check the signature of $1: git ended with $rc"
-  return "$rc"
+  [ "$rc" -gt 1 ] || return "$rc"
+  g -C src.git cat-file commit "$1" > signed-commit || die "cannot read $1"
+  # The first line of the signature, before the message.
+  case $(sed -n '/^$/q;/^gpgsig /{p;q;}' signed-commit) in
+    "gpgsig -----BEGIN SSH SIGNATURE-----"*) ;;
+    "gpgsig "*) return 1 ;;
+  esac
+  die "cannot check the signature of $1: git ended with $rc"
 }
 
 # keeps_key <commit>: true when the allowed_signers of the commit holds the key that signed $newest.
