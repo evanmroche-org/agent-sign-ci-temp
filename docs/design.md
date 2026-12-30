@@ -1283,7 +1283,8 @@ another name than the one in the pairing, the app refuses before it asks for Fac
 
 The end time holds for new logins only. So the card says `New logins until about <time>`, and that open
 sessions can stay longer. It never says that the access ends by itself. When this does not fit on the screen,
-Approve waits until the owner scrolled to it.
+Approve waits until the owner scrolled to it. The same holds for each other card: in large text on a small iPhone, Approve
+waits until the end of the act was on the screen. That end names the commit or the host.
 
 The fingerprint is for an audit later. A relay machine that an attacker controls can also print any
 fingerprint there, so a comparison on that machine proves nothing.

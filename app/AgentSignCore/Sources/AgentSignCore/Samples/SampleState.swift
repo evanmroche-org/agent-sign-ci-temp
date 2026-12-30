@@ -198,6 +198,7 @@ public struct SampleState: Equatable {
     phase.waiting.yubikey mac no
     phase.failed.other both no
     phase.failed.long both no
+    phase.failed.notrecognized both no
     phase.failed.lockout both no
     phase.failed.notenrolled both no
     phase.failed.notallowed iphone no

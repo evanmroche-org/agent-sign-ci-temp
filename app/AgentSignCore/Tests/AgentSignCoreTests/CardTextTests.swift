@@ -20,7 +20,7 @@ final class CardTextTests: XCTestCase {
         .updatedByAnotherMac, .updaterBroken("raw"), .other("raw"),
     ]
     static let signTroubles: [SignTrouble] = [
-        .lockout, .notSetUp, .notAllowed, .keyDead, .keyMissing("git"), .macUnavailable, .noTouch, .agentUnreachable, .agentFailed("agent error 5"),
+        .notRecognized, .lockout, .notSetUp, .notAllowed, .keyDead, .keyMissing("git"), .macUnavailable, .noTouch, .agentUnreachable, .agentFailed("agent error 5"),
         .noLibrary(path: "/usr/local/lib/x"), .notAccepted, .relayRenamed(to: "lab"), .clockAhead, .other("raw"),
     ]
     static let pinSteps: [PINStep] = [.first, .reload, .wrong, .notAPIN, .stillRunning, .agentUnreachable, .noLibrary(path: "/x"), .blocked]
@@ -123,6 +123,7 @@ final class CardTextTests: XCTestCase {
 
     func testWordsFollowTheDevice() {
         XCTAssertEqual(CardText.signing(.lockout, relay: relay, .init(.iPhone, .touchID)).fact, "Touch ID is locked")
+        XCTAssertEqual(CardText.signing(.notRecognized, relay: relay, .iPhone), Words(.notice, "Face ID did not recognize you"))
         XCTAssertEqual(CardText.signing(.keyDead, relay: relay, .iPhone).sentence,
                        "Face ID was set up again on this iPhone. Make a new key in Agent Sign.")
         XCTAssertEqual(CardText.trouble(.relayIsNewer, relay: relay, .iPhone).fact, "build-vm runs a newer Agent Sign. Update this app.")

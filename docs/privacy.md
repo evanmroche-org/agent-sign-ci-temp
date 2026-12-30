@@ -1,6 +1,6 @@
 # Privacy policy of Agent Sign
 
-This policy covers versions 1.0 and 1.1 of the iPhone app Agent Sign. Date: 28 December 2026.
+This policy covers versions 1.0 and 1.1 of the iPhone app Agent Sign. Date: 30 December 2026.
 
 - **Version 1.0** has no push service. We run no server for it, and it sends us no data.
 - **Version 1.1** can send banners through a push service that we run. This happens only for a relay for which you said

@@ -204,8 +204,10 @@ final class CardModelTests: XCTestCase {
         XCTAssertEqual(m.approve?.isReady, false)
         XCTAssertEqual(m.footer.right, "Read the warning first")
         XCTAssertEqual(m.pinnedLine, "Unusual user name")
-        // No notice, so nothing to read.
-        XCTAssertEqual(card(checks.login(pins: [fp: "web-01"])) { $0.choices.warningsSeen = false }.approve?.isReady, true)
+        // With no notice, the end of the act has the host.
+        let act = card(checks.login(pins: [fp: "web-01"])) { $0.choices.warningsSeen = false }
+        XCTAssertEqual(act.approve?.isReady, false)
+        XCTAssertEqual(act.footer.right, "Scroll to see all")
         XCTAssertEqual(card(checks.login(user: "a b")).pinnedLine, "2 warnings")
     }
 
@@ -653,7 +655,7 @@ final class CardModelTests: XCTestCase {
     /// A text says what to do with a button that is there.
     func testEachTroubleNamesItsButton() {
         let v = checks.login(pins: [fp: "web-01"])
-        let all: [SignTrouble] = [.lockout, .notSetUp, .notAllowed, .keyDead, .keyMissing("git"), .macUnavailable, .noTouch, .agentUnreachable, .agentFailed("x"),
+        let all: [SignTrouble] = [.notRecognized, .lockout, .notSetUp, .notAllowed, .keyDead, .keyMissing("git"), .macUnavailable, .noTouch, .agentUnreachable, .agentFailed("x"),
                                   .noLibrary(path: "/x"), .notAccepted, .relayRenamed(to: "b"), .clockAhead, .other("x")]
         for w in [DeviceWords.iPhone, .mac] {
             for t in all {
@@ -777,6 +779,22 @@ final class CardModelTests: XCTestCase {
             XCTAssertEqual(m.footer.right, "Read the \(label.lowercased()) name first")
             XCTAssertEqual(card(v) { $0.choices.opened.insert(.checked(label)) }.approve?.isReady, true)
             XCTAssertEqual(card(v) { $0.choices.showDetails = true }.approve?.isReady, true)
+        }
+    }
+
+    /// Voice Control finds a button by its spoken name. So that name starts with the text on the button: "Tap Deny".
+    func testTheSpokenNameOfAButtonStartsWithItsText() {
+        let reviews = [checks.git(checks.commit("Subject")), checks.login(pins: [fp: "web-01"]), checks.login(), checks.cert()]
+        for v in reviews {
+            for time in v.durations.isEmpty ? [nil] : v.durations.map(Optional.some) {
+                let m = card(v) { if let time { $0.choices.pick(time) } }
+                XCTAssertEqual(m.footer.buttons.map(\.action), [.deny, .approve])
+                XCTAssertEqual(m.footer.buttons.first?.spoken, "Deny")
+                XCTAssertEqual(m.detailsLink, "Show details")
+                for (text, spoken) in m.footer.buttons.map({ ($0.text, $0.spoken) }) + m.times.map({ ($0.text, $0.spoken) }) {
+                    XCTAssertTrue(spoken.hasPrefix(text), "\(spoken) does not start with \(text)")
+                }
+            }
         }
     }
 

@@ -613,6 +613,35 @@ final class RequestControllerTests: XCTestCase {
         XCTAssertEqual(world.answers.count, 0)
     }
 
+    /// The error can take the room of the card, so that its view says "not seen" again. The owner approved this content, so
+    /// "Try again" signs.
+    func testTryAgainSignsWhenTheErrorTakesTheRoom() async {
+        let c = await world.ready()
+        c.approve()
+        var e = KeyError("raw")
+        e.trouble = .lockout
+        await world.attempts[0].finish(.failure(e), world)
+        c.warningsSeen(false)
+        XCTAssertEqual(c.card.footer.buttons.last?.isReady, true)
+        c.perform(.tryAgain)
+        XCTAssertEqual(world.attempts.count, 2)
+        XCTAssertEqual(c.phase, .waitingForOwner(.biometry))
+    }
+
+    /// Other content needs a new look. The button brings the card back, and never does nothing.
+    func testTryAgainAsksAgainForOtherContent() async {
+        let c = await world.ready()
+        c.approve()
+        await world.attempts[0].finish(.failure(KeyError("odd")), world)
+        world.pins = [:]
+        c.recheck()
+        XCTAssertNotNil(c.review?.unknownHostKey)
+        c.perform(.tryAgain)
+        XCTAssertEqual(world.attempts.count, 1, "nothing signs")
+        XCTAssertEqual(c.phase, .notReady)
+        XCTAssertEqual(c.card.footer.buttons.map(\.action), [.deny, .approve])
+    }
+
     /// The prompt can give a signature after it was taken away. It must not leave this device.
     func testASignatureAfterInvalidateIsNeverSent() async {
         let ways: [(String, RequestPhase, (RequestController, World) async -> Void)] = [
