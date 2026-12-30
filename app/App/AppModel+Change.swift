@@ -15,9 +15,8 @@ extension AppModel {
             return needs
         }, isAdult: {
             guard let front else { throw CancellationError() }
-            // Without a clear answer, the person counts as a minor.
-            guard case .sharing(let range) = try await AgeRangeService.shared.requestAgeRange(ageGates: 18, in: front) else { return false }
-            return range.lowerBound.map { $0 >= 18 } ?? false
+            guard case .sharing(let range) = try await AgeRangeService.shared.requestAgeRange(ageGates: 18, in: front) else { return nil }
+            return SignificantChange.isAdult(from: range.lowerBound, to: range.upperBound)
         }, showNotice: {
             guard let scene = front?.view.window?.windowScene else { throw CancellationError() }
             try await AgeRangeService.shared.showSignificantUpdateAcknowledgment(in: scene, updateDescription: PhoneText.changeDescription)

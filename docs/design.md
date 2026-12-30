@@ -763,11 +763,13 @@ change. iOS 26.4 is the first one that says it.
 - **The answer of a parent.** The newest one wins, and only for the same text. After a yes, the app asks the owner about
   the service again. After a no, the tickets go, and the owner can ask again.
 - **iOS wants both.** Only the age range says which one. The app asks for it when the owner wants banners, or when a relay
-  has a yes to the service. It drops the range at once.
+  has a yes to the service. It drops the range at once. With no clear answer, the person counts as a minor. When this iPhone
+  did the check for an adult before, the gate waits in place of that, and the relays keep their tickets.
 - **An error, or no answer in 10 seconds.** The app reads the needs again after about one minute. A notice that failed
   comes again at the next start, or when the owner wants banners.
 - A window of iOS keeps the screen until its call returns. A request that the owner opens gets the screen before that, when
-  the app sees no window. After 60 seconds with no window that the app sees, the app takes the screen back.
+  the app sees no window. After that, no other window of iOS opens for this step. After 60 seconds with no window
+  that the app sees, the app takes the screen back.
 - The app keeps only which of three steps this iPhone did for the change: the notice, the yes of a parent, or the check
   for an adult. No step stands for another one, because another person can use the iPhone later. The app does not log or
   send this. The next version does not ask again for the same change.

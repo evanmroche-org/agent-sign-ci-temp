@@ -11,12 +11,12 @@ final class SignificantChangeTests: XCTestCase {
                                        "AgentSignPushGatewayKey": "7:" + Curve25519.KeyAgreement.PrivateKey().publicKey.rawRepresentation.base64EncodedString()]
     private let suite = "agent-sign-change-\(UUID().uuidString)"
     private var needs: Result<Set<Need>, Error> = .success([])
-    private var isAdult: Result<Bool, Error> = .success(true)
+    private var isAdult: Result<Bool?, Error> = .success(true)
     private var window: Result<Void, Error> = .success(())
     private var isShowing = false, isStuck = false
     private var calls: [String] = [], holds: [Bool] = [], releases = 0, failedAsks = 0
     private var parent: AsyncStream<SignificantChange.Answer>.Continuation?
-    private var needsHang = false
+    private var needsHang = false, ageHangs = false, ignoresCancel = false
 
     override func setUp() async throws { Store.testDefaults = UserDefaults(suiteName: suite) }
     override func tearDown() async throws {
@@ -30,7 +30,11 @@ final class SignificantChangeTests: XCTestCase {
                 while self.needsHang { await Task.yield() }
                 return try self.needs.get()
             },
-            isAdult: { self.calls.append("age"); return try self.isAdult.get() },
+            isAdult: {
+                self.calls.append("age")
+                while self.ageHangs { await Task.yield() }
+                return try self.isAdult.get()
+            },
             showNotice: { try await self.open("notice") }, askParent: { try await self.open("ask") },
             answers: { self.calls.append("listen"); return AsyncStream { self.parent = $0 } },
             isShowing: { self.isShowing }, wait: { for _ in 0..<5 { await Task.yield() } }))
@@ -43,7 +47,7 @@ final class SignificantChangeTests: XCTestCase {
 
     private func open(_ name: String) async throws {
         calls.append(name)
-        while isStuck, !Task.isCancelled { await Task.yield() }
+        while isStuck, ignoresCancel || !Task.isCancelled { await Task.yield() }
         try window.get()
     }
 
@@ -210,6 +214,80 @@ final class SignificantChangeTests: XCTestCase {
         XCTAssertEqual(releases, 1)
     }
 
+    /// After the age range, the notice must not open over the card of a request.
+    func testNoSecondWindowOpensOverACard() async {
+        (needs, ageHangs) = (.success([.parent, .adultNotice]), true)
+        let c = change()
+        var ready: [Bool] = []
+        c?.prepare { ready.append($0) }
+        await look(c, times: 2)
+        c?.giveWay()
+        await seconds(5)
+        XCTAssertEqual(releases, 1)
+        ageHangs = false
+        await turns()
+        XCTAssertEqual(calls, ["needs", "listen", "age"])
+        XCTAssertEqual(c?.gate, .wait)
+        XCTAssertEqual(ready, [false])
+        c?.prepare { ready.append($0) }
+        await look(c)
+        XCTAssertEqual(calls.suffix(2), ["age", "notice"], "it comes again when the owner wants banners")
+        XCTAssertEqual(ready, [false, true])
+        XCTAssertEqual(releases, 2)
+    }
+
+    /// The age range after a question with no parent to ask, and a call that returns after the limit.
+    func testNoAgeRangeOpensOverACard() async {
+        (needs, window, isStuck) = (.success([.parent]), .failure(SignificantChange.NoParentNeeded()), true)
+        for isLate in [false, true] {
+            (isStuck, ignoresCancel, calls) = (true, true, [])
+            let c = change()
+            await look(c)
+            c?.askParent {}
+            await look(c, times: 1)
+            if isLate { await seconds(calm * 2) } else { c?.giveWay() }
+            await seconds(5)
+            isStuck = false
+            await turns()
+            XCTAssertEqual(calls, ["needs", "listen", "ask"])
+            XCTAssertEqual(c?.gate, .parent)
+        }
+        XCTAssertEqual(releases, 2)
+    }
+
+    /// The owner hears it when a call never returns, also when the card of a request took the screen.
+    func testACallThatNeverReturnsIsNotSilent() async {
+        (needs, isStuck, ignoresCancel) = (.success([.adultNotice]), true, true)
+        for givesWay in [false, true] {
+            let c = change()
+            var ready: [Bool] = []
+            c?.prepare { ready.append($0) }
+            await look(c, times: 2)
+            if givesWay { c?.giveWay() }
+            await seconds(calm * 2)
+            XCTAssertEqual(ready, [false], "the owner waited")
+            c?.prepare { ready.append($0) }
+            XCTAssertEqual(ready, [false, false], "at once")
+            isStuck = false
+            await turns()
+            XCTAssertEqual(c?.gate, .open, "a late return still counts")
+            (isStuck, calls) = (true, [])
+            Store.setDone(.notice, false)
+        }
+        XCTAssertEqual(releases, 2)
+        needs = .success([.parent])
+        let c = change()
+        await look(c)
+        c?.askParent { self.failedAsks += 1 }
+        await look(c, times: 2)
+        await seconds(calm * 2)
+        XCTAssertEqual(failedAsks, 0)
+        c?.askParent { self.failedAsks += 1 }
+        XCTAssertEqual(failedAsks, 1)
+        isStuck = false
+        await turns()
+    }
+
     // MARK: A parent
 
     func testAParentMustAgreeFirst() async {
@@ -292,7 +370,7 @@ final class SignificantChangeTests: XCTestCase {
     /// iOS names only the parent, and then asks none, because this is an adult.
     func testAnAdultWithNoParentToAskIsNotStuck() async {
         (needs, window) = (.success([.parent]), .failure(SignificantChange.NoParentNeeded()))
-        for (age, gate) in [(.success(false), .parent), (.failure(No()), .parent), (.success(true), .open)] as [(Result<Bool, Error>, SignificantChange.Gate)] {
+        for (age, gate) in [(.success(false), .parent), (.failure(No()), .parent), (.success(true), .open)] as [(Result<Bool?, Error>, SignificantChange.Gate)] {
             (isAdult, failedAsks, calls) = (age, 0, [])
             let c = change()
             await look(c)
@@ -358,6 +436,37 @@ final class SignificantChangeTests: XCTestCase {
         XCTAssertEqual(calls, ["needs", "listen", "age"])
         XCTAssertEqual(next?.gate, .wait)
         XCTAssertEqual(Store.banners("a", by: .gateway), true, "an error takes nothing away")
+    }
+
+    /// A person can decline the window for the age range. That says nothing about who this is.
+    func testNoClearAgeTakesNothingFromAnAdult() async {
+        (needs, isAdult) = (.success([.parent, .adultNotice]), .success(nil))
+        let new = change()
+        new?.prepare { _ in }
+        await look(new)
+        XCTAssertEqual(new?.gate, .parent, "nobody was an adult here")
+        isAdult = .success(true)
+        let adult = change()
+        adult?.prepare { _ in }
+        await look(adult)
+        XCTAssertEqual(adult?.gate, .open)
+        Store.setBanners(true, "a", by: .gateway)
+        isAdult = .success(nil)
+        let next = change()
+        await look(next)
+        XCTAssertEqual(next?.gate, .wait)
+        XCTAssertEqual(Store.banners("a", by: .gateway), true)
+        isAdult = .success(false)
+        let child = change()
+        await look(child)
+        XCTAssertEqual(child?.gate, .parent)
+        XCTAssertNil(Store.banners("a", by: .gateway))
+    }
+
+    func testTheAgeRange() {
+        for (from, to, isAdult) in [(18, nil, true), (nil, 17, false), (13, 17, false), (nil, nil, nil), (16, nil, nil)] as [(Int?, Int?, Bool?)] {
+            XCTAssertEqual(SignificantChange.isAdult(from: from, to: to), isAdult, "\(String(describing: from)) to \(String(describing: to))")
+        }
     }
 
     // MARK: The texts

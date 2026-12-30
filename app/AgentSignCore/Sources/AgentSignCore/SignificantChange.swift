@@ -37,8 +37,8 @@ public final class SignificantChange: ObservableObject {
     public struct Asks {
         /// It can wait for the network.
         var needs: () async throws -> Set<Need>
-        /// It drops the age range.
-        var isAdult: () async throws -> Bool
+        /// It drops the age range. Nil: no clear answer, for example when the person declined.
+        var isAdult: () async throws -> Bool?
         var showNotice: () async throws -> Void
         /// Throws `NoParentNeeded` when iOS says so.
         var askParent: () async throws -> Void
@@ -49,7 +49,7 @@ public final class SignificantChange: ObservableObject {
         /// One second.
         var wait: () async -> Void
 
-        public init(needs: @escaping () async throws -> Set<Need>, isAdult: @escaping () async throws -> Bool, showNotice: @escaping () async throws -> Void,
+        public init(needs: @escaping () async throws -> Set<Need>, isAdult: @escaping () async throws -> Bool?, showNotice: @escaping () async throws -> Void,
                     askParent: @escaping () async throws -> Void, answers: @escaping () -> AsyncStream<Answer>, isShowing: @escaping () -> Bool,
                     wait: @escaping () async -> Void = { try? await Task.sleep(for: .seconds(1)) }) {
             (self.needs, self.isAdult, self.showNotice, self.askParent) = (needs, isAdult, showNotice, askParent)
@@ -82,7 +82,10 @@ public final class SignificantChange: ObservableObject {
     private var onReady: ((Bool) -> Void)?
     private var onFailedAsk: () -> Void = {}
     private var answers: Task<Void, Never>?
+    /// The owner opened a request, so no other window of iOS may open.
     private var givesWay = false
+    /// A call is past the limit and did not return.
+    private var isStuck = false
 
     /// Nil: this build is not for the App Store, or it has no push service. Then nothing changes.
     public convenience init?(asks: Asks) { self.init(info: Bundle.main.infoDictionary ?? [:], asks: asks) }
@@ -120,6 +123,7 @@ public final class SignificantChange: ObservableObject {
     /// The owner wants banners while the gate waits. `then`: true when the gate does not wait any more.
     public func prepare(then: @escaping (Bool) -> Void) {
         guard gate == .wait else { return then(true) }
+        guard !isStuck else { return then(false) }
         onReady = then
         switch work {
         case .new: work = .new(looks: 0)
@@ -131,13 +135,21 @@ public final class SignificantChange: ObservableObject {
     /// The owner wants to send the question to a parent. It opens at the next look with a free screen.
     /// `failed`: iOS did not send it.
     public func askParent(failed: @escaping () -> Void) {
-        guard gate == .parent, case .idle = work else { return }
+        guard gate == .parent else { return }
+        guard !isStuck else { return failed() }
+        guard case .idle = work else { return }
         onFailedAsk = failed
         work = .ask
     }
 
     /// The owner opened a request. It gets the screen as soon as the app sees no window of iOS.
     public func giveWay() { givesWay = true }
+
+    /// If a range says that a person is an adult. Nil: it does not say it clearly.
+    public nonisolated static func isAdult(from lowest: Int?, to highest: Int?) -> Bool? {
+        if let lowest, lowest >= 18 { return true }
+        return highest == nil ? nil : false
+    }
 
     // MARK: The needs
 
@@ -174,24 +186,36 @@ public final class SignificantChange: ObservableObject {
 
     private func openWindows() async throws {
         if needs.contains(.parent) {
-            guard try await asks.isAdult() else { return Store.isDone(.parent) ? open() : parentFirst() }
+            try mayOpenWindow()
+            let isAdult = try await asks.isAdult()
+            // This iPhone had an adult. The relays keep their tickets until the age is clear.
+            if isAdult == nil, Store.isDone(.adult) { throw CancellationError() }
+            guard isAdult == true else { return Store.isDone(.parent) ? open() : parentFirst() }
             Store.setDone(.adult, true)
         }
         if needs.contains(.adultNotice), !Store.isDone(.notice) {
+            try mayOpenWindow()
             try await asks.showNotice()
             Store.setDone(.notice, true)
         }
         open()
     }
 
+    /// A card can be on the screen after the call before. Then the step comes again later.
+    private func mayOpenWindow() throws {
+        if givesWay || Task.isCancelled { throw CancellationError() }
+    }
+
     // MARK: A parent
 
     private func sendQuestion() async throws {
         do {
+            try mayOpenWindow()
             try await asks.askParent()
             work = .idle
         } catch is NoParentNeeded {
-            guard try await asks.isAdult() else { throw NoParentNeeded() }
+            try mayOpenWindow()
+            guard try await asks.isAdult() == true else { throw NoParentNeeded() }
             Store.setDone(.adult, true)
             Store.askAgainAboutService()
             open()
@@ -232,6 +256,10 @@ public final class SignificantChange: ObservableObject {
 
     private func end(_ next: Work) {
         work = next
+        tellOwner()
+    }
+
+    private func tellOwner() {
         let then = onReady
         onReady = nil
         then?(gate != .wait)
@@ -247,17 +275,23 @@ public final class SignificantChange: ObservableObject {
         var isOver = false
         let call = Task {
             do { try await body() } catch { failed() }
-            isOver = true
+            (isOver, isStuck) = (true, false)
         }
         Task {
-            var quiet = 0
-            while true {
+            var quiet = 0, isHeld = true
+            while isHeld || !isOver {
                 await asks.wait()
-                quiet = asks.isShowing() ? 0 : quiet + 1
-                if quiet > 0, isOver || givesWay || quiet >= Self.limit { break }
+                quiet = isHeld && asks.isShowing() ? 0 : quiet + 1
+                if isHeld, quiet > 0, isOver || givesWay || quiet >= Self.limit {
+                    isHeld = false
+                    release()
+                }
+                if !isOver, quiet >= Self.limit {
+                    isStuck = true
+                    call.cancel()
+                    return tellOwner()
+                }
             }
-            if quiet >= Self.limit { call.cancel() }
-            release()
         }
     }
 }
