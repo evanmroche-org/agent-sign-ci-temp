@@ -162,7 +162,7 @@ public struct CardChoices: Equatable, Sendable {
     public var subjectOpened = false
     /// The other long texts that were opened.
     public var opened: Set<CardFold> = []
-    /// The end of the last notice was on the screen. The view sets this to false when the notices
+    /// The end of the act and of the last notice was on the screen. The view sets this to false when they
     /// do not fit.
     public var warningsSeen = true
 
@@ -699,8 +699,7 @@ public struct CardModel: Equatable {
         if s.typing { return CardText.stopTyping }
         if phase == .ready || phase == .notReady {
             if !s.choices.warningsSeen {
-                if pinnedLine != nil { return CardText.readWarning }
-                if !times.isEmpty { return CardText.scrollToSeeAll }
+                return pinnedLine == nil ? CardText.scrollToSeeAll : CardText.readWarning
             }
             if subjectUnread(s) { return v?.kind == .tag ? CardText.readTagName : CardText.readSubject }
             if let label = unreadName(v) { return CardText.readName(label) }
@@ -716,7 +715,7 @@ public struct CardModel: Equatable {
         case .notReady, .ready:
             // One check for every rule: all switches, the whole subject, the notices, and time.
             let ready = phase == .ready && s.timeLeft > 0 && !subjectUnread(s) && unreadName(v) == nil
-                && (s.choices.warningsSeen || (pinnedLine == nil && times.isEmpty))
+                && s.choices.warningsSeen
                 && toggles.allSatisfy(\.isOn)
             let kind = v?.kind ?? .unknown, time = v?.time(picked: s.choices.time)
             let high = level >= .high

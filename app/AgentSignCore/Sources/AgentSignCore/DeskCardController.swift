@@ -49,6 +49,8 @@ final class DeskCardController: ObservableObject {
     var onUnexpected: () -> Void = {}
 
     private(set) var card: DeskCard
+    /// The content that the owner approved last on this card.
+    private var approvedReview: Review?
     private(set) var state: CardState
     private var ready: DeskReady
     private let senses: Senses
@@ -204,7 +206,9 @@ final class DeskCardController: ObservableObject {
     }
 
     private func draw() {
-        let new = CardModel(card.review, relay: card.relay, state: state, words: .mac)
+        var new = CardModel(card.review, relay: card.relay, state: state, words: .mac)
+        // A button that does nothing must not look as if it worked.
+        for i in new.footer.buttons.indices where new.footer.buttons[i].action == .tryAgain && !tryAgainWorks { new.footer.buttons[i].isReady = false }
         if new != model { model = new }
         // Never on a control that went away. A button that waits keeps it.
         if let f = focus, state.hasKeyboard, !stops.contains(f), !isWaitingButton(f) { focusFirst() }
@@ -246,11 +250,18 @@ final class DeskCardController: ObservableObject {
             switch action {
             case .deny: answer(.denied)
             case .unlock: unlock()
-            // It signs too, so it needs what Approve needs: each switch, and each text read.
-            default: if approveWorks { answer(.approved) }
+            case .tryAgain: if tryAgainWorks { answer(.approved) }
+            default:
+                guard approveWorks else { return }
+                approvedReview = card.review
+                answer(.approved)
             }
         }
     }
+
+    /// It signs too. For the content that the owner approved already, the rules of Approve hold, also when the error leaves
+    /// less room for it. Other content needs each switch and each text read again.
+    private var tryAgainWorks: Bool { (approvedReview == card.review && ready.approveIsReady(senses.now())) || approveWorks }
 
     private var approveWorks: Bool {
         var s = state

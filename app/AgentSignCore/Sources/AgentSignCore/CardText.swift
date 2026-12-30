@@ -128,6 +128,8 @@ public enum RelayTrouble: Equatable, Sendable {
 
 /// Why this device did not make a signature, or why the relay did not take it.
 public enum SignTrouble: Equatable, Sendable {
+    /// The face or the finger is not the one of the owner.
+    case notRecognized
     case lockout
     case notSetUp
     /// iOS: the owner does not let the app use Face ID.
@@ -604,6 +606,7 @@ public enum CardText {
 
     public static func signing(_ t: SignTrouble, relay: String, _ w: DeviceWords) -> Words {
         switch t {
+        case .notRecognized: return Words(.notice, "\(w.bio) did not recognize you")
         case .lockout:
             return Words(.notice, "\(w.bio) is locked", "Lock the \(w.name) and unlock it with the \(w.isMac ? "password" : "passcode"). Then try again.")
         case .notSetUp: return Words(.danger, "\(w.bio) is not set up",

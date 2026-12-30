@@ -6,23 +6,39 @@ release gets fixes.
 
 ## Next release
 
-- The iPhone key that can sign a release is new. The YubiKey is the same. The new key counts after this release.
 - **Banners without an Apple key.** A relay with no Apple key can send banners through the push service of the app's
   publisher. The app must be built with the same service.
   - **On the relay:** update it, then add `push_gateway` to its config. Remove the setting before a rollback.
   - **In the app:** it asks first, and says what the push service sees. Open the app at least once in 90 days to keep the
     banners on. A banner tells you when it is time.
-- **The age question.** The App Store build asks iOS for the age range where a law wants it, and drops the answer. For
-  TestFlight with your own profiles, turn on **Declared Age Range** for the app ID, and make the profile again.
 - **A step before the push service.** Where iOS wants it, the App Store build shows a notice of Apple, or asks a parent or
   guardian, before you can turn on the push service. Nothing else in the app waits for this.
+
+## 1.0.1, 2026-12-30
+
+- The iPhone key that can sign a release is new. The YubiKey is the same. The new key counts after this release.
+- **The age question.** The App Store build asks iOS for the age range where a law wants it, and drops the answer. For
+  TestFlight with your own profiles, turn on **Declared Age Range** for the app ID, and make the profile again.
+- **Privacy and help.** The [privacy policy](docs/privacy.md) and the [support page](docs/support.md) of the iPhone app
+  are new.
+- **What a relay gets.** The privacy policy now says that each paired relay gets the build of the app and how you
+  installed it. It said before that only a relay with banners gets them. The app did not change.
 - **App Store without a key.** `app/build.sh archive` and `upload-xcode` use the account in Xcode. You make no
   certificate and no profile. `archive` now needs a privacy page and a support page in `build.env`.
+
+### The card
+
+- **Large text.** **Approve** waits until the whole request was on the screen.
+- **Wrong face or finger.** The card says `Face ID did not recognize you`, not a text of the system.
+- **YubiKey on the Mac.** A card now comes in about 6 seconds while your own `git push` waits for a touch. Before, it could
+  take 15 seconds.
 
 ### Updates
 
 - **Broken signatures.** A commit with a signature that git cannot read no longer stops the updates of a relay or of the
   Mac app. It counts as a commit with no signature.
+- **A check that stops working.** A relay or the Mac app can lose the means to check signatures during an update, for
+  example with a full disk. It then stops the update and says `cannot check signatures any more`.
 
 ### Downloads
 

@@ -55,7 +55,8 @@ public struct AgentClient {
         // An agent that closes the socket before our write must give an error (EPIPE). The
         // default action of SIGPIPE ends the whole desk.
         _ = signal(SIGPIPE, SIG_IGN)
-        var tv = timeval(tv_sec: Int(timeout), tv_usec: 0)
+        // 0 would mean that it never ends.
+        var tv = timeval(tv_sec: Int(timeout), tv_usec: Int32(timeout.truncatingRemainder(dividingBy: 1) * 1_000_000))
         setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
         setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
         var addr = sockaddr_un()
