@@ -6,8 +6,9 @@ for tool in git ssh-keygen ssh-agent jq; do
   command -v $tool >/dev/null || { echo "SKIP: no $tool here"; exit 0; }
 done
 TOP=$(cd "$(mktemp -d)" && pwd -P)
+sock=$(mktemp -d /tmp/agent-sign.XXXXXX) # macOS limits the path of a socket to 104 bytes
 unset SSH_AUTH_SOCK AGENT_SIGN_PREFER
-trap 'ssh-agent -k >/dev/null 2>&1 || true; rm -rf "$TOP"' EXIT
+trap 'ssh-agent -k >/dev/null 2>&1 || true; rm -rf "$TOP" "$sock"' EXIT
 export HOME=$TOP GIT_CONFIG_GLOBAL=$TOP/gitconfig GIT_CONFIG_NOSYSTEM=1 AGENT_SIGN_RELEASE_WAIT=0 TOP HERE=$here
 mkdir "$TOP/bin"
 export PATH=$TOP/bin:$PATH
@@ -91,7 +92,7 @@ git config --global agent-sign.prefer phone,old
 git config --global gpg.ssh.program "$TOP/bin/signer"
 git config --global "url.$TOP/github.insteadOf" https://github.com/evanmroche/agent-sign
 for k in old phone stranger; do ssh-keygen -q -t ed25519 -N '' -C "$k-key" -f "$TOP/$k"; done
-eval "$(ssh-agent -s)" >/dev/null
+eval "$(ssh-agent -a "$sock/s" -s)" >/dev/null
 ssh-add -q "$TOP/old" "$TOP/phone"
 git config --global user.signingkey "$TOP/phone.pub"
 trust() { local k; for k in "$@"; do echo "owner namespaces=\"git\" $(cat "$TOP/$k.pub")"; done >allowed_signers; }
