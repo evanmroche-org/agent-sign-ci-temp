@@ -183,6 +183,36 @@ final class DeskPhaseTests: XCTestCase {
         XCTAssertEqual(results(), [.approved])
     }
 
+    /// The owner's own `git push` waits for a touch, and the ssh-agent does one thing at a time. The card still comes, and
+    /// the approval waits for its own touch.
+    func testARequestDuringAnOwnSignature() async throws {
+        let h = try q.relay("vm"), (d, a) = try yubiKeyDesk()
+        let busy = NSLock()
+        nonisolated(unsafe) var card: Date?
+        a.onList = { busy.lock(); busy.unlock() }
+        a.onSign = { [q] in
+            busy.lock(); defer { busy.unlock() }
+            return try? SSHSignature.ecdsaP256Blob(raw: q.key.signature(for: $0).rawRepresentation)
+        }
+        q.owner.onAsk = { _ in card = Date(); return .approved }
+        q.add("a", to: h, key: "yk-git")
+        let start = Date()
+        let own = Thread {
+            busy.lock()
+            Thread.sleep(forTimeInterval: 9)
+            busy.unlock()
+        }
+        own.start()
+        while busy.try() { busy.unlock(); usleep(1000) }
+        _ = await d.pollOnce()
+        // The desk waits 5 s for the agent one time only.
+        XCTAssertLessThan(try XCTUnwrap(card).timeIntervalSince(start), 8, "the card waited for the other signature")
+        XCTAssertGreaterThan(Date().timeIntervalSince(start), 8.9)
+        XCTAssertEqual(q.owner.phases, [.notReady])
+        XCTAssertEqual(a.signed, 1)
+        XCTAssertEqual(results(), [.approved])
+    }
+
     /// The owner loads the YubiKey in Terminal while the card has only Deny.
     func testTheCardGoesOnAfterALoadByHand() async throws {
         let h = try q.relay("vm"), (d, a) = try yubiKeyDesk()

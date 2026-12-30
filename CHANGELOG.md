@@ -17,6 +17,8 @@ release gets fixes.
 - **Large text.** When the commit subject or the host does not fit on the screen, **Approve** now waits until you scrolled
   to it. This was so for warnings and for the times of SSH access before.
 - **Wrong face or finger.** The card says `Face ID did not recognize you`, not a text of the system.
+- **YubiKey on the Mac.** A card now comes in about 6 seconds while your own `git push` waits for a touch. Before, it could
+  take 15 seconds.
 
 ### Updates
 

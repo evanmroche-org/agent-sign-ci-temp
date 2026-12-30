@@ -1558,6 +1558,8 @@ public final class DeskSigner: @unchecked Sendable {
         /// By relay rk: what the desk knows, and what it wrote last.
         var records: [String: RelayRecord] = [:]
         var savedRecords: [String: RelayRecord] = [:]
+        /// The ssh-agent did not answer in time a moment ago.
+        var agentBusyUntil = Date.distantPast
     }
 
     private let lock = NSLock()
@@ -1662,12 +1664,17 @@ public final class DeskSigner: @unchecked Sendable {
     // MARK: Presence
 
     /// The agent's keys, or nil when it does not answer. The timeout is short: only a signature
-    /// waits for a touch.
+    /// waits for a touch. An agent that waits for the owner's own touch answers nothing, and the card must not wait
+    /// for it again and again.
     private func agentKeys() -> Set<Data>? {
-        let stamp = pinTries.stamp
+        let stamp = pinTries.stamp, start = Date(), isBusy = locked { $0.agentBusyUntil } > start
         var lister = agent
-        lister.timeout = 5
-        guard let ids = try? lister.identities() else { return nil }
+        lister.timeout = isBusy ? 0.5 : 5
+        guard let ids = try? lister.identities() else {
+            if !isBusy, Date().timeIntervalSince(start) > 1 { locked { $0.agentBusyUntil = Date().addingTimeInterval(10) } }
+            return nil
+        }
+        locked { $0.agentBusyUntil = .distantPast }
         let blobs = Set(ids.map(\.blob))
         let mine = store.keys.contains { !$0.isEnclave && blobs.contains($0.blob) }
         pinTries.saw(yubiKeyInAgent: mine || !DeskKeys.pick(from: ids).isEmpty, stamp: stamp)
