@@ -64,6 +64,10 @@ public final class PhoneEngine: ObservableObject {
     let services: Services
     /// This build has a push service.
     public var hasGateway: Bool { services.gateway != nil }
+    /// The step before the first yes to the push service. Nil: this build or this iOS has none.
+    public var change: SignificantChange?
+    /// If the owner can say yes to the push service.
+    public var gate: SignificantChange.Gate { change?.gate ?? .open }
     private var lastKeyTry = Date.distantPast
     private var lastPushTry = Date.distantPast
     private var lastAnswers: [String: Date] = [:]
@@ -257,11 +261,12 @@ public final class PhoneEngine: ObservableObject {
     /// The owner's answer for one relay. `asked`: what the question offered. Nil: no question, for example `Turn off`.
     ///
     /// A yes counts only for the path that the question was about. A no turns every path off, but a question that
-    /// did not offer the push service does not answer that one.
+    /// did not offer the push service does not answer that one. A yes to the service does not count before `gate` is open.
     public func setBanners(_ on: Bool, rk: String, asked: BannerOffer? = nil) async {
         guard Store.relay(rk: rk) != nil else { return }
         objectWillChange.send()
         let offer = asked ?? self.offer(rk)
+        if on, offer == .gateway, gate != .open { return }
         if on {
             Store.setBanners(true, rk, by: offer?.path ?? .direct)
         } else {
@@ -294,9 +299,10 @@ public final class PhoneEngine: ObservableObject {
     }
 
     /// A relay that offers the push service, and whose owner never answered that question. This is so when the relay
-    /// got the service after the pairing. The question does not come while a request waits.
+    /// got the service after the pairing. The question does not come while a request waits, or before iOS said what a
+    /// significant change needs.
     public var relayToAsk: Relay? {
-        guard waiting.open.isEmpty else { return nil }
+        guard waiting.open.isEmpty, gate != .wait else { return nil }
         return relays.first { !removing.contains($0.rk) && offer($0.rk) == .gateway && Store.banners($0.rk, by: .gateway) == nil }
     }
 

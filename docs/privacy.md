@@ -1,6 +1,6 @@
 # Privacy policy of Agent Sign
 
-This policy covers versions 1.0 and 1.1 of the iPhone app Agent Sign. Date: 28 December 2026.
+This policy covers versions 1.0 and 1.1 of the iPhone app Agent Sign. Date: 30 December 2026.
 
 - **Version 1.0** has no push service. We run no server for it, and it sends us no data.
 - **Version 1.1** can send banners through a push service that we run. This happens only for a relay for which you said
@@ -120,7 +120,11 @@ Agent Sign is a tool for people who run servers. It is not made for children. It
 
 The law of some places, such as California and Texas, wants an app to ask for your age range. Only there, the app
 asks iOS for it, one time for each version. iOS can show a question, or give the range at once. The app does not
-use, keep, or send the answer. It keeps only the fact that this version asked.
+keep or send the answer. It keeps only the fact that this version asked.
+
+From version 1.1, iOS can say that a new feature needs a notice, or the consent of a parent or guardian. The app then uses
+the window of Apple for it. If iOS names both, the app uses the age range one time to choose, and drops it. Apple carries
+the question to the parent and the answer back. The app keeps only the fact that this step is done. We get nothing.
 
 ## Contact
 

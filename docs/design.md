@@ -745,6 +745,25 @@ Some places want each app of a store to ask for the age range of a person. Calif
   asked, and it sends nothing.
 - The question opens only on the home screen or the setup, never over a request, a sheet, or the demo. A card that comes while iOS asks opens after it.
 
+### A significant change
+
+Version 1.1 adds the push service. In some places, a person needs a notice or the consent of a parent before such a
+change. iOS 26.4 or later says what this person needs.
+
+- Only the build for the App Store with a push service has this step. On an older iOS, nothing changes.
+- The step holds back only a new yes to the push service. Approvals, the history, and banners from a relay with its own
+  Apple key never wait for it. It does not turn off banners that are on.
+- **iOS wants nothing.** The app shows nothing, and looks again at its next start.
+- **iOS wants a notice for an adult.** The notice of Apple opens one time, over the home screen.
+- **iOS wants the consent of a parent.** The question about the push service says that a parent or guardian must agree
+  first. The owner sends the question with the window of Apple. After a yes, the app asks the owner about the service
+  again. After a no, the service stays off, and the owner can ask again.
+- **iOS wants both.** The age range chooses: the notice for an adult, else the parent. The app drops the range at once.
+- **An error, or no answer.** The service stays off. The app reads the needs again after about one minute. A notice that
+  failed comes again at the next start, or when the owner wants banners.
+- The app keeps only the version whose step is done. It does not keep, log, or send who agreed. The next version
+  does not ask again for the same change.
+
 ## The agent protocol (the relay)
 
 The relay serves the ssh-agent protocol on `/run/agent-sign/agent.sock`, mode `0660`, group

@@ -14,6 +14,8 @@ release gets fixes.
     banners on. A banner tells you when it is time.
 - **The age question.** The App Store build asks iOS for the age range where a law wants it, and drops the answer. For
   TestFlight with your own profiles, turn on **Declared Age Range** for the app ID, and make the profile again.
+- **A step before the push service.** Where iOS wants it, the App Store build shows a notice of Apple, or asks a parent or
+  guardian, before you can turn on the push service. Nothing else in the app waits for this.
 - **App Store without a key.** `app/build.sh archive` and `upload-xcode` use the account in Xcode. You make no
   certificate and no profile. `archive` now needs a privacy page and a support page in `build.env`.
 

@@ -91,12 +91,16 @@ final class AppModel: ObservableObject {
     var asksChannel = false
     /// Nil: only the App Store build asks for the age range.
     let age = AppModel.newAgeSignal()
+    /// Nil: only the App Store build with a push service has it, from iOS 26.4.
+    let change = AppModel.newChange()
     private var watches: Set<AnyCancellable> = []
 
     init() {
         Keys.finishReplacing()
         reloadKeys()
         engine.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &watches)
+        engine.change = change
+        change?.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &watches)
         engine.$waiting.sink { [weak self] in
             self?.showCount($0)
             self?.stopDemo(for: $0)
@@ -124,6 +128,7 @@ final class AppModel: ObservableObject {
             Banners.sweepExpired()
             reloadKeys(inFront: true)
             askAge()
+            lookAtChange()
         }, isFree: { !showsDemo && screens.isFree(pages: path.count) }, ask: { screens.show(.banners($0, $1)) })
         await settings
     }

@@ -115,7 +115,8 @@ extension AppModel {
                 do { try Store.setDeviceName(deviceName) } catch { throw PairError(.badDeviceName, "\(error)") }
             }
             let done = try await engine.pair(link, transport: Keys.publicPoint(.transport))
-            screens.show(.banners(done.relay, done.offer))
+            // The question about the push service comes by itself when iOS said what a significant change needs.
+            if done.offer != .gateway || engine.gate != .wait { screens.show(.banners(done.relay, done.offer)) }
             // The setup has a last screen of its own.
             if Store.setup?.isOpen != true { screens.show(.paired(done.relay)) }
             screens.close(AppSheet.pair(link).id)
@@ -131,6 +132,10 @@ extension AppModel {
         guard let relay = Store.relay(rk: rk) else { return }
         guard let offer = engine.offer(rk) else {
             return say(CardText.trouble(.notReached, relay: relay.name, words), .init(title: "Try again", action: .tryAgain))
+        }
+        if offer == .gateway, engine.gate == .wait {
+            change?.tryAgain()
+            return say(PhoneText.changeNotReady)
         }
         screens.show(.banners(relay, offer))
     }

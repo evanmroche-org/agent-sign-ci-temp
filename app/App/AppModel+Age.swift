@@ -23,7 +23,7 @@ extension AppModel {
     }
 
     /// The view controller of the window in front.
-    private static var front: UIViewController? {
+    static var front: UIViewController? {
         UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
             .first { $0.activationState == .foregroundActive }?.keyWindow?.rootViewController
     }

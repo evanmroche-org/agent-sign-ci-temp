@@ -378,6 +378,17 @@ public enum Store {
         set { set("ageAsked", newValue) }
     }
 
+    /// The version whose significant change is done. Never who agreed, or how.
+    static var changeDone: String? {
+        get { get("changeDone", String.self) }
+        set { set("changeDone", newValue) }
+    }
+
+    /// Forgets each no to the push service, so that its question comes again.
+    static func askAgainAboutService() {
+        set(choicesKey(.gateway), bannerChoices(.gateway).filter(\.value))
+    }
+
     // MARK: History
 
     private static var historyFile: HistoryFile? { folder.map { HistoryFile($0.appendingPathComponent("history.json")) } }
