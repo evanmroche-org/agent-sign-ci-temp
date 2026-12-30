@@ -161,10 +161,12 @@ final class SignificantChangeTests: XCTestCase {
     func testACallThatDoesNotReturnGivesTheScreenBackLate() async {
         (needs, isStuck, window) = (.success([.adultNotice]), true, .failure(No()))
         let c = change()
-        await look(c, times: 2)
-        XCTAssertEqual(calls, ["needs", "notice"])
+        await look(c, times: 1)
+        // Not with the helper: it lets more than the limit pass.
+        c?.look(hold: { _ in true }, release: { self.releases += 1 })
         XCTAssertGreaterThanOrEqual(calm, 60, "a person needs time to read a notice that the app does not see")
         await seconds(calm / 2)
+        XCTAssertEqual(calls, ["needs", "notice"])
         XCTAssertEqual(releases, 0)
         await seconds(calm * 2)
         XCTAssertEqual(releases, 1)
