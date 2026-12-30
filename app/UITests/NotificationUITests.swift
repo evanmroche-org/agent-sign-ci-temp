@@ -83,6 +83,9 @@ final class NotificationUITests: XCTestCase {
         board.staticTexts["card.timeleft"].firstMatch.tap()
         if deny.waitForNonExistence(timeout: 1) {
             XCTAssertFalse(isSecondTry, "a touch on the time closes the card")
+            // Many of these in the results are a fault to look at, also when each test passes.
+            XCTContext.runActivity(named: "RETRY: iOS closed the card \(sample) at a touch on the time") { _ in keepPicture("retry.\(sample)") }
+            print("RETRY \(name): iOS closed the card \(sample) at a touch on the time")
             return try open(sample, isSecondTry: true)
         }
         return shown
