@@ -540,7 +540,7 @@ public struct DeskStore {
             try Keys.evaluate(ctx, reason)
         } catch {
             var e = KeyError(system: error)
-            if !e.canceled { e.trouble = signTrouble(error as NSError, biometry: Keys.biometryProblem()) }
+            if !e.canceled { e.trouble = Keys.promptTrouble(error, signTrouble(error as NSError, biometry: Keys.biometryProblem())) }
             throw e
         }
     }

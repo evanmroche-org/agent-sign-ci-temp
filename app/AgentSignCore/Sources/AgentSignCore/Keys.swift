@@ -333,9 +333,15 @@ public enum Keys {
             try evaluate(context, reason)
         } catch {
             var e = KeyError(system: error, canceledText: "Face ID was canceled.")
-            if !e.canceled { e.trouble = signTrouble(error as NSError, biometry: biometryProblem()) }
+            if !e.canceled { e.trouble = promptTrouble(error, signTrouble(error as NSError, biometry: biometryProblem())) }
             throw e
         }
+    }
+
+    /// The trouble of a prompt for the face or the finger. iOS gives this error after some tries. The one that locks Face ID
+    /// is a lockout. The same error from the key itself comes after the prompt, so it says nothing about the face.
+    static func promptTrouble(_ e: Error, _ known: SignTrouble?) -> SignTrouble? {
+        known ?? ((e as? LAError)?.code == .authenticationFailed ? .notRecognized : nil)
     }
 
     /// Signs with the key. A signing key asks for Face ID, in the prompt of `context`.
@@ -382,8 +388,6 @@ public enum Keys {
             default: break
             }
         }
-        // iOS says it after some tries. The last one before the lockout is a lockout.
-        if own == .authenticationFailed { return .notRecognized }
         let refused = e.domain == "CryptoTokenKit" || (e.domain == NSOSStatusErrorDomain && e.code == Int(errSecAuthFailed))
         return refused && biometry == nil ? .keyDead : nil
     }

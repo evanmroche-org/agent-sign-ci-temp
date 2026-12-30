@@ -23,9 +23,23 @@ final class SigningTroubleTests: XCTestCase {
         XCTAssertFalse(Biometry.isAllowed(.biometryNotAvailable))
         XCTAssertTrue(Biometry.isAllowed(.biometryNotEnrolled) && Biometry.isAllowed(nil))
         XCTAssertNil(why("CryptoTokenKit", -3, .systemCancel))
-        XCTAssertEqual(why(LAErrorDomain, LAError.authenticationFailed.rawValue), .notRecognized)
-        XCTAssertEqual(why(LAErrorDomain, LAError.authenticationFailed.rawValue, .biometryLockout), .lockout)
+        // The key can give this error after the prompt took the face. Only the prompt knows about the face.
+        XCTAssertNil(why(LAErrorDomain, LAError.authenticationFailed.rawValue))
+        XCTAssertEqual(Keys.promptTrouble(LAError(.authenticationFailed), nil), .notRecognized)
+        XCTAssertEqual(Keys.promptTrouble(LAError(.authenticationFailed), .lockout), .lockout)
+        XCTAssertNil(Keys.promptTrouble(LAError(.invalidContext), nil))
         XCTAssertNil(why(NSOSStatusErrorDomain, Int(errSecParam)))
+    }
+
+    /// The Mac asks for the finger before it signs, with the same words as the iPhone.
+    func testAWrongFingerOnTheMac() {
+        let evaluate = Keys.evaluate
+        defer { Keys.evaluate = evaluate }
+        Keys.evaluate = { _, _ in throw LAError(.authenticationFailed) }
+        XCTAssertThrowsError(try DeskStore.askTouchID(LAContext(), reason: "x")) {
+            // A Mac with no Touch ID says more than that.
+            if Keys.biometryProblem() == nil { XCTAssertEqual(($0 as? KeyError)?.trouble, .notRecognized) } else { XCTAssertNotNil(($0 as? KeyError)?.trouble) }
+        }
     }
 
     /// The prompt belongs to the context, so the context must reach the key.
