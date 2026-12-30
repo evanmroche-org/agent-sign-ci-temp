@@ -782,6 +782,22 @@ final class CardModelTests: XCTestCase {
         }
     }
 
+    /// Voice Control finds a button by its spoken name. So that name starts with the text on the button: "Tap Deny".
+    func testTheSpokenNameOfAButtonStartsWithItsText() {
+        let reviews = [checks.git(checks.commit("Subject")), checks.login(pins: [fp: "web-01"]), checks.login(), checks.cert()]
+        for v in reviews {
+            for time in v.durations.isEmpty ? [nil] : v.durations.map(Optional.some) {
+                let m = card(v) { if let time { $0.choices.pick(time) } }
+                XCTAssertEqual(m.footer.buttons.map(\.action), [.deny, .approve])
+                XCTAssertEqual(m.footer.buttons.first?.spoken, "Deny")
+                XCTAssertEqual(m.detailsLink, "Show details")
+                for (text, spoken) in m.footer.buttons.map({ ($0.text, $0.spoken) }) + m.times.map({ ($0.text, $0.spoken) }) {
+                    XCTAssertTrue(spoken.hasPrefix(text), "\(spoken) does not start with \(text)")
+                }
+            }
+        }
+    }
+
     /// The times of an SSH access, and that a session can stay open, must be seen before Approve.
     func testTheTimesMustBeSeen() {
         let m = card(checks.cert()) { $0.choices.warningsSeen = false }

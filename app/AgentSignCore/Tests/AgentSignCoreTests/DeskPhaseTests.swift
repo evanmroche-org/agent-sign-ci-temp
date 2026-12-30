@@ -183,6 +183,43 @@ final class DeskPhaseTests: XCTestCase {
         XCTAssertEqual(results(), [.approved])
     }
 
+    /// The owner pulls the YubiKey out while it waits for the touch. The card asks for it, then for its PIN, and one
+    /// approval signs.
+    func testAYubiKeyThatGoesOutDuringTheTouch() async throws {
+        let h = try q.relay("vm"), (d, a) = try yubiKeyDesk()
+        nonisolated(unsafe) var plugged = true, loads = 0
+        d.yubiKeyPlugged = { plugged }
+        // The ssh-agent of macOS still lists the key, and refuses to sign with it.
+        a.onSign = { [q] in
+            guard loads > 0 else { plugged = false; return nil }
+            return try? SSHSignature.ecdsaP256Blob(raw: q.key.signature(for: $0).rawRepresentation)
+        }
+        q.owner.onStuck = { [q] _ in plugged = true; q.owner.waitForDismiss(5); return .timedOut }
+        q.owner.onPIN = { _ in .pin("123456") }
+        d.loadYubiKey = { _, _ in loads += 1; return nil }
+        q.add("a", to: h, key: "yk-git")
+        _ = await d.pollOnce()
+        XCTAssertEqual(q.owner.phases.prefix(3), [.notReady, .noYubiKey(key: "yk-git"), .pin(.reload)])
+        XCTAssertEqual(loads, 1, "one PIN try")
+        XCTAssertEqual(a.signed, 1)
+        XCTAssertEqual(q.answers(h).count, 1)
+        XCTAssertEqual(results(), [.approved])
+    }
+
+    /// It stays out. Nothing is signed, and the history says why.
+    func testAYubiKeyThatStaysOut() async throws {
+        let h = try q.relay("vm"), (d, a) = try yubiKeyDesk()
+        nonisolated(unsafe) var plugged = true
+        d.yubiKeyPlugged = { plugged }
+        a.onSign = { _ in plugged = false; return nil }
+        q.owner.onStuck = { _ in .timedOut }
+        q.add("a", to: h, key: "yk-git")
+        _ = await d.pollOnce()
+        XCTAssertEqual(q.owner.phases, [.notReady, .noYubiKey(key: "yk-git")])
+        XCTAssertEqual(q.answers(h).count, 0)
+        XCTAssertEqual(results(), [.noYubiKey])
+    }
+
     /// The owner's own `git push` waits for a touch, and the ssh-agent does one thing at a time. The card still comes, and
     /// the approval waits for its own touch.
     func testARequestDuringAnOwnSignature() async throws {
