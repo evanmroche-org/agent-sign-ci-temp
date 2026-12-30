@@ -485,6 +485,10 @@ func (s *Server) handleToken(w http.ResponseWriter, path string, from phoneCall,
 	case b.notifyKey == nil:
 		s.fail(w, path, http.StatusBadRequest, "a ticket needs a notify_key")
 		return
+	case b.APNsEnv != "production":
+		// The push service sends only there.
+		s.fail(w, path, http.StatusBadRequest, "a ticket needs the apns_env production")
+		return
 	case b.Ends <= s.Now().Unix():
 		s.fail(w, path, http.StatusBadRequest, "ticket_ends is in the past")
 		return
