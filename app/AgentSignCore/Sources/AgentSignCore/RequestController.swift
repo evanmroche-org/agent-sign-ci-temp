@@ -122,6 +122,8 @@ public final class RequestController: ObservableObject {
     /// The relay said "still open" after the end that its clock gives, so its clock cannot be read.
     private var countsFromFirstSeen = false
 
+    /// The content that the owner approved last. "Try again" signs only this.
+    private var approvedReview: Review?
     /// The try that may still sign. A signature of any other one is thrown away.
     private var attempt: SigningAttempt?
     /// The last answer that left this device, and that the relay did not refuse.
@@ -205,7 +207,7 @@ public final class RequestController: ObservableObject {
             lastAsked = .distantPast
             tick()
         case .tryAgain:
-            if case .signFailed = phase { return sign() }
+            if case .signFailed = phase { return signAgain() }
             guard case .loadFailed = phase else { return }
             state.phase = .loading
             lastAsked = .distantPast
@@ -255,17 +257,24 @@ public final class RequestController: ObservableObject {
     }
 
     public func approve() {
-        if phase == .ready { sign() }
+        // The card has every rule: the switches, the whole subject, and the notices.
+        guard phase == .ready, let review, card.approve?.isReady == true else { return }
+        approvedReview = review
+        sign()
+    }
+
+    /// The owner approved this content already, so its rules hold, also when the error leaves less room for it. For other
+    /// content the card asks again. The button never does nothing.
+    private func signAgain() {
+        guard review == approvedReview else { return open() }
+        sign()
     }
 
     private func sign() {
         showTime()
-        guard endedAt == nil, let request, let review, state.timeLeft > 0 else { return }
-        // The card has every rule: the switches, the whole subject, and the notices.
-        var s = state
-        s.phase = .ready
-        guard CardModel(review, relay: relay.name, state: s, words: words).approve?.isReady == true else { return }
-        let attempt = services.newAttempt(), time = review.time(picked: s.choices.time), relay = relay
+        guard endedAt == nil, let request, let review else { return }
+        guard state.timeLeft > 0 else { return timeIsUp() }
+        let attempt = services.newAttempt(), time = review.time(picked: state.choices.time), relay = relay
         self.attempt = attempt
         state.phase = .waitingForOwner(attempt.waiting)
         Task { [weak self] in

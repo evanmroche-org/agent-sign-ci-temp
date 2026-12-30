@@ -103,6 +103,24 @@ You do not have to sign your commits. The owner signs what lands on `main`.
 
 ## For the owner
 
+### With one command
+
+`.github/scripts/release.sh` does all steps of the next two parts. It needs git 2.38. Run it in a clean clone, where git
+can sign:
+
+```sh
+.github/scripts/release.sh --dry-run --land 12 1.4.0
+.github/scripts/release.sh --land 12 1.4.0
+```
+
+- It lands each pull request that you name, and then makes the release. Leave out the version to only land.
+- It shows what you must read, and waits until you type `yes`. Then it prints the subject that the card must show.
+- One landing takes one signature, and a release takes one more. CI runs twice for a release, about 15 minutes each.
+- It stops at each thing that it does not expect. Start the same command again to go on.
+- It never forces a push. It makes the commit for `CHANGELOG.md` itself, with no signature.
+
+The steps by hand follow.
+
 ### Land a pull request
 
 Do not use the merge buttons on GitHub. They make a commit that no key in `allowed_signers` signed,
@@ -163,9 +181,6 @@ what the updaters check.
    git show <installed commit>:.github/scripts/allowed-signers.sh | bash -s -- --since-release
    ```
 
-   Before the first release, no installed commit has this option. Then read `.github/scripts/allowed-signers.sh`
-   first, and run it with `--since-release`.
-
    Read each change that you do not know, and each change of `allowed_signers`. The updaters check only the
    newest commit, so your signature on it stands for every commit below it.
 5. Make the signed release commit on top. It can be empty. Read the subject on the approval card
@@ -198,7 +213,8 @@ The workflow `release` starts by itself when `ci` is green for the push to `main
 keys of the release before, builds the files, starts each one, and publishes them with the text of `CHANGELOG.md`.
 It makes the tag `v<version>`. The updaters do not wait for it, and do not use its files.
 
-A key that this release removes from `allowed_signers` cannot sign it. See "Replace a key" in
+A key that this release adds to `allowed_signers`, or removes from it, cannot sign it. `--tip` does not find a key that
+is too new, but `release.sh` does. See "Replace a key" in
 [docs/operations.md](docs/operations.md#replace-a-key).
 
 ### Publish the files of a release again

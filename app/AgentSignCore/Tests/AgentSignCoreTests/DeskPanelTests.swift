@@ -439,9 +439,22 @@ final class DeskCardControllerTests: XCTestCase {
         wait(c, 1)
         c.press(.tryAgain)
         XCTAssertEqual(answers, [])
+        XCTAssertEqual(c.model.footer.buttons.last?.isReady, false, "it does nothing, so it looks off")
         c.actions.set(.unknownHost, true)
+        XCTAssertEqual(c.model.footer.buttons.last?.isReady, true)
         c.press(.tryAgain)
         XCTAssertEqual(answers, [.approved])
+    }
+
+    /// The error can take the room of the card. The owner approved this content, so "Try again" signs.
+    func testTryAgainWorksWhenTheErrorTakesTheRoom() {
+        let c = make(commit())
+        c.press(.approve)
+        c.ask(card(commit(), .signFailed(.lockout)))
+        wait(c, 1)
+        c.actions.warningsSeen(false)
+        c.press(.tryAgain)
+        XCTAssertEqual(answers, [.approved, .approved])
     }
 
     func testCancelGoesToDeskSigner() {

@@ -257,6 +257,7 @@ final class PhaseCardSamples: SampleSet {
             .card("phase.failed.long", details: true, ends: []) {
                 SampleCard(commit(), .signFailed(.other(SampleController.longError)), left: 28)
             },
+            .card("phase.failed.notrecognized", failed(.notRecognized)),
             .card("phase.failed.lockout", failed(.lockout)),
             .card("phase.failed.notenrolled", failed(.notSetUp)),
             .card("phase.failed.notallowed") { SampleCard(commit(), .signFailed(.notAllowed), left: 28) { $0.canClose = true } },

@@ -28,7 +28,7 @@ public struct CardActions {
     public var trust: () -> Void
     /// "Did not expect this?"
     public var unexpected: () -> Void
-    /// The notices do not fit (false), or their end was on the screen (true): `CardChoices.warningsSeen`.
+    /// The act and the notices do not fit (false), or their end was on the screen (true): `CardChoices.warningsSeen`.
     public var warningsSeen: (Bool) -> Void
 
     public init(press: @escaping (CardModel.Button.Action) -> Void = { _ in }, pick: @escaping (Int) -> Void = { _ in },
@@ -91,8 +91,11 @@ public struct ApprovalCardView<Extra: View>: View {
     @State private var heights = CardFit.Heights()
     @State private var fit = CardFit.full
     @State private var viewport: CGFloat = 0
-    @State private var noticeEnd = CGFloat.infinity
-    @State private var sawEnd = false
+    @State private var end: Place?
+    /// The top of the card as it was measured last.
+    @State private var topOf: Place?
+    /// What was on the screen up to its end. Other content must be seen again.
+    @State private var seen: Content?
     /// The rows go on under the footer.
     @State private var hasMoreBelow = false
     /// How far the rows are scrolled over their upper edge: 0 not at all, 1 by the height of the fade or more.
@@ -101,6 +104,29 @@ public struct ApprovalCardView<Extra: View>: View {
     @State private var restsWith: String?
 
     private enum Part { case act, footer }
+
+    /// What the owner must see before Approve. An error or the time that is left does not change it.
+    private struct Content: Equatable {
+        var act: [String]
+        var subject: CardModel.Subject?
+        var notices: [String]
+    }
+
+    /// A height or an end, and the content and the text size that it was measured with. An old number never counts for
+    /// new content.
+    private struct Place: Equatable {
+        var y: CGFloat
+        var content: Content
+        var size: DynamicTypeSize
+    }
+
+    /// Everything that says if the whole top is on the screen.
+    private struct Whole: Equatable {
+        var heights: CardFit.Heights
+        var top: Place?
+        var fit: CardFit
+        var content: Content
+    }
     private static var scroll: String { "card.scroll" }
 
     private let model: CardModel
@@ -176,9 +202,12 @@ public struct ApprovalCardView<Extra: View>: View {
         // Only these two can make the card full again.
         .onChange(of: space) { fit = CardFit(heights, middle: Theme.Size.cardMiddle, space: space) }
         .onChange(of: size) { fit = .full }
-        .onChange(of: endIsOnScreen, initial: true) { if endIsOnScreen { sawEnd = true } }
-        // Another warning must be read too.
-        .onChange(of: model.notices.map(\.fact)) { sawEnd = endIsOnScreen }
+        .onChange(of: endIsOnScreen ? content : nil, initial: true) { _, now in if let now { seen = now } }
+        // A card that fits showed all of it. The parts tell their heights one by one, so this waits until they are quiet.
+        .task(id: Whole(heights: heights, top: topOf, fit: fit, content: content)) {
+            try? await Task.sleep(nanoseconds: 100_000_000)
+            if !Task.isCancelled, isWhole { seen = content }
+        }
         .onChange(of: mustRead, initial: true) { actions.warningsSeen(!mustRead) }
         .onAppear { spokenFocus = .act }
         .onChange(of: model.footer.result?.words.fact) { _, fact in
@@ -198,13 +227,30 @@ public struct ApprovalCardView<Extra: View>: View {
     /// The notices that show, in the order of the card.
     private var shownNotices: [CardModel.NoticeItem] { model.notices + model.grants.filter(\.isShown).compactMap(\.notice) }
 
-    /// Nobody may approve before the end of the notices, or of the times and what they mean, was on the screen.
-    private var mustRead: Bool {
-        isCompact && !sawEnd && (!shownNotices.isEmpty || !model.times.isEmpty)
+    /// Nobody may approve before the end of the act, of the notices, and of the times and what they mean, was on the
+    /// screen. In large text the act alone can be higher than the room, and its end names the commit or the host.
+    private var mustRead: Bool { endScrolls && seen != content && hasTop }
+
+    /// The end of what the owner must see is in the part that scrolls. In a card that is not compact, only an opened
+    /// subject is there.
+    private var endScrolls: Bool { isCompact || (!isSmall && openedSubject != nil) }
+
+    private var content: Content {
+        // Another time of an SSH access changes the act, and nothing moves.
+        .init(act: model.times.isEmpty ? model.act?.lines ?? [] : [], subject: model.act?.subject, notices: model.notices.map(\.fact))
+    }
+
+    /// The act, the notices, and the times stand over the rows, and nothing of them is cut.
+    private var isWhole: Bool {
+        !isSmall && fit == .full && openedSubject == nil && topOf?.content == content && topOf?.size == size && heights.footer > 0
+            && CardFit(heights, middle: Theme.Size.cardMiddle, space: space) == .full
     }
 
     /// One point of room, because the end of a scroll is not always a whole number.
-    private var endIsOnScreen: Bool { isCompact && viewport > 0 && noticeEnd <= viewport + 1 }
+    private var endIsOnScreen: Bool {
+        guard endScrolls, viewport > 0, let end, end.content == content, end.size == size else { return false }
+        return end.y <= viewport + 1
+    }
 
     @ViewBuilder private var pinned: some View {
         let mayPin = model.pinnedLine != nil || model.grants.contains { $0.notice != nil }
@@ -251,23 +297,30 @@ public struct ApprovalCardView<Extra: View>: View {
     /// The act, the notices, the times and what they mean. All of it is fixed while it fits.
     private var top: some View {
         VStack(alignment: .leading, spacing: Theme.Size.blockGap) {
-            if let act = model.act { self.act(act) }
+            if let act = model.act {
+                self.act(act).background(alignment: .bottom) { if isCompact, model.notices.isEmpty, model.times.isEmpty { endMark } }
+            }
             if !model.notices.isEmpty {
-                NoticeBlock(model.notices, focused: focused, set: actions.set).background(alignment: .bottom) { if model.times.isEmpty { endMark } }
+                NoticeBlock(model.notices, focused: focused, set: actions.set).background(alignment: .bottom) { if isCompact, model.times.isEmpty { endMark } }
             }
             if !model.times.isEmpty {
                 TimePicker(model.times, focused: focused, pick: actions.pick)
                 GrantBlock(model.grants, title: model.checkedTitle, line: model.sessionsLine, focused: focused, set: actions.set)
-                    .background(alignment: .bottom) { endMark }
+                    .background(alignment: .bottom) { if isCompact { endMark } }
             }
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { heights.top = $0 }
+        .onGeometryChange(for: Place.self) { [content, size] in Place(y: $0.size.height, content: content, size: size) } action: {
+            heights.top = $0.y
+            topOf = $0
+        }
     }
 
-    /// One point at the end of the last notice. Its place says if that end is on the screen.
+    /// One point at the end of the last notice, of the act, or of an opened subject. Its place says if that end is on the screen.
     private var endMark: some View {
         Color.clear.frame(height: 1).id(Self.scroll)
-            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(Self.scroll)).maxY } action: { noticeEnd = $0 }
+            .onGeometryChange(for: Place.self) { [content, size] in
+                Place(y: $0.frame(in: .named(Self.scroll)).maxY, content: content, size: size)
+            } action: { end = $0 }
     }
 
     private func act(_ act: CardModel.Act) -> some View {
@@ -318,7 +371,7 @@ public struct ApprovalCardView<Extra: View>: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.Size.blockGap) {
                     if isCompact { top }
-                    if let s = openedSubject { subject(s) }
+                    if let s = openedSubject { subject(s).background(alignment: .bottom) { endMark } }
                     if hasChecked { checked }
                     // In a commit the text and the files come first.
                     if let from = model.from {
