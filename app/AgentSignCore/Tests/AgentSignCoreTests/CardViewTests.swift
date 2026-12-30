@@ -204,6 +204,86 @@ final class CardViewTests: XCTestCase {
         XCTAssertEqual(said(checks.git(checks.commit("Subject")), 150), false, "the subject")
     }
 
+    private final class Live: ObservableObject {
+        @Published var model: CardModel
+        init(_ m: CardModel) { model = m }
+    }
+
+    private struct LiveCard: View {
+        @ObservedObject var live: Live
+        let space: CGFloat
+        let said: (Bool) -> Void
+        var body: some View { ApprovalCardView(live.model, space: space, actions: CardActions(warningsSeen: said)).environment(\.lessMotion, true) }
+    }
+
+    /// One card that shows `first` and then `then`. What it says about the end of its text, after each of them.
+    private func says(_ first: CardModel, then: CardModel, _ space: CGFloat) -> [Bool?] {
+        var last: Bool?
+        let live = Live(first), host = NSHostingView(rootView: LiveCard(live: live, space: space) { last = $0 })
+        let w = NSWindow(contentRect: CGRect(x: -20_000, y: -20_000, width: 460, height: 400), styleMask: [.borderless], backing: .buffered, defer: false)
+        w.isReleasedWhenClosed = false
+        w.contentView = host
+        w.orderFrontRegardless()
+        defer { w.orderOut(nil); w.contentView = nil }
+        return [first, then].map { m in
+            live.model = m
+            for _ in 0..<5 {
+                w.setContentSize(host.fittingSize)
+                RunLoop.main.run(until: Date().addingTimeInterval(0.06))
+            }
+            return last
+        }
+    }
+
+    private func model(_ v: Review, change: (inout CardState) -> Void = { _ in }) -> CardModel {
+        CardModel(v, relay: "build-vm", state: state(change: change), words: .mac)
+    }
+
+    /// An error is higher than the time, so a card that was whole gets compact. Its act was on the screen, and that counts.
+    func testAnErrorDoesNotMakeTheCardUnseen() {
+        let v = checks.git(checks.commit(String(repeating: "word ", count: 50)))
+        let error = String(repeating: "The token driver gave a long reason. ", count: 6)
+        let ready = model(v), failed = model(v) { $0.phase = .signFailed(.other(error)) }
+        var smaller = 0
+        for space in stride(from: CGFloat(380), through: 500, by: 20) {
+            let (before, after) = (says(ready, then: failed, space), says(failed, then: failed, space))
+            guard before[0] == true else { continue }
+            if after[1] == false { smaller += 1 }
+            XCTAssertEqual(before[1], true, "\(space)")
+        }
+        XCTAssertGreaterThan(smaller, 0, "no room where the error hides the act")
+    }
+
+    /// Other text must be seen again, at its own place. It does not matter what the card showed before.
+    func testNewTextMustBeSeenAtItsNewPlace() {
+        let known = checks.login(pins: [fingerprint: "web-01"]), amber = checks.login(user: "a b", pins: [fingerprint: "web-01"])
+        let pairs = [("warning", model(known), model(amber)), ("no warning", model(amber), model(known))]
+        for (name, first, then) in pairs {
+            var results: Set<Bool> = []
+            for space in stride(from: CGFloat(180), through: 460, by: 70) {
+                let fresh = says(then, then: then, space)[1]
+                XCTAssertEqual(says(first, then: then, space)[1], fresh, "\(name) at \(space)")
+                if let fresh { results.insert(fresh) }
+            }
+            XCTAssertEqual(results, [true, false], "\(name): the rooms do not cover both answers")
+        }
+    }
+
+    /// The rest of a long subject goes on under the edge when the owner opens it. This holds in a compact card, and in one
+    /// that keeps the act over the rows.
+    func testAnOpenedSubjectMustBeSeen() {
+        let v = checks.git(checks.commit(String(repeating: "word ", count: 600)))
+        let closed = model(v), open = model(v) { $0.choices.subjectOpened = true }
+        var wasSeen = 0
+        for space in stride(from: CGFloat(260), through: 620, by: 90) {
+            let said = says(closed, then: open, space)
+            if said[0] == true { wasSeen += 1 }
+            XCTAssertEqual(said[1], false, "\(space)")
+        }
+        XCTAssertGreaterThan(wasSeen, 1, "the closed subject was never on the screen")
+        XCTAssertEqual(says(closed, then: open, 4000), [true, true], "with room for all of it")
+    }
+
     /// Two buttons of one width need room for the longer text twice. Else they stand one under the other.
     func testARowOfEqualButtonsAsksForItsLongestText() {
         func width(_ v: some View) -> CGFloat { NSHostingView(rootView: v).fittingSize.width }
