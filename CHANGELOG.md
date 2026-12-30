@@ -12,6 +12,11 @@ release gets fixes.
 - **App Store without a key.** `app/build.sh archive` and `upload-xcode` use the account in Xcode. You make no
   certificate and no profile. `archive` now needs a privacy page and a support page in `build.env`.
 
+### The card
+
+- **Large text.** When the commit subject or the host does not fit on the screen, **Approve** now waits until you scrolled
+  to it. This was so for warnings and for the times of SSH access before.
+
 ### Updates
 
 - **Broken signatures.** A commit with a signature that git cannot read no longer stops the updates of a relay or of the

@@ -204,8 +204,10 @@ final class CardModelTests: XCTestCase {
         XCTAssertEqual(m.approve?.isReady, false)
         XCTAssertEqual(m.footer.right, "Read the warning first")
         XCTAssertEqual(m.pinnedLine, "Unusual user name")
-        // No notice, so nothing to read.
-        XCTAssertEqual(card(checks.login(pins: [fp: "web-01"])) { $0.choices.warningsSeen = false }.approve?.isReady, true)
+        // With no notice, the end of the act has the host.
+        let act = card(checks.login(pins: [fp: "web-01"])) { $0.choices.warningsSeen = false }
+        XCTAssertEqual(act.approve?.isReady, false)
+        XCTAssertEqual(act.footer.right, "Scroll to see all")
         XCTAssertEqual(card(checks.login(user: "a b")).pinnedLine, "2 warnings")
     }
 

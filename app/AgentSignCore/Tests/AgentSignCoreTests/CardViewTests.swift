@@ -199,7 +199,9 @@ final class CardViewTests: XCTestCase {
         XCTAssertEqual(said(checks.login(), 260), false, "also with a switch")
         XCTAssertEqual(said(checks.cert(), 260), false, "the times")
         XCTAssertEqual(said(checks.cert(), .infinity), true)
-        XCTAssertEqual(said(checks.login(pins: [fingerprint: "web-01"]), 200), true, "no notice")
+        XCTAssertEqual(said(checks.login(pins: [fingerprint: "web-01"]), 200), true, "no notice, and the act fits")
+        XCTAssertEqual(said(checks.login(pins: [fingerprint: "web-01"]), 150), false, "the act does not fit")
+        XCTAssertEqual(said(checks.git(checks.commit("Subject")), 150), false, "the subject")
     }
 
     /// Two buttons of one width need room for the longer text twice. Else they stand one under the other.

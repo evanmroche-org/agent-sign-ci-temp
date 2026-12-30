@@ -28,7 +28,7 @@ public struct CardActions {
     public var trust: () -> Void
     /// "Did not expect this?"
     public var unexpected: () -> Void
-    /// The notices do not fit (false), or their end was on the screen (true): `CardChoices.warningsSeen`.
+    /// The act and the notices do not fit (false), or their end was on the screen (true): `CardChoices.warningsSeen`.
     public var warningsSeen: (Bool) -> Void
 
     public init(press: @escaping (CardModel.Button.Action) -> Void = { _ in }, pick: @escaping (Int) -> Void = { _ in },
@@ -198,10 +198,9 @@ public struct ApprovalCardView<Extra: View>: View {
     /// The notices that show, in the order of the card.
     private var shownNotices: [CardModel.NoticeItem] { model.notices + model.grants.filter(\.isShown).compactMap(\.notice) }
 
-    /// Nobody may approve before the end of the notices, or of the times and what they mean, was on the screen.
-    private var mustRead: Bool {
-        isCompact && !sawEnd && (!shownNotices.isEmpty || !model.times.isEmpty)
-    }
+    /// Nobody may approve before the end of the act, of the notices, and of the times and what they mean, was on the
+    /// screen. In large text the act alone can be higher than the room, and its end names the commit or the host.
+    private var mustRead: Bool { isCompact && !sawEnd && hasTop }
 
     /// One point of room, because the end of a scroll is not always a whole number.
     private var endIsOnScreen: Bool { isCompact && viewport > 0 && noticeEnd <= viewport + 1 }
@@ -251,7 +250,9 @@ public struct ApprovalCardView<Extra: View>: View {
     /// The act, the notices, the times and what they mean. All of it is fixed while it fits.
     private var top: some View {
         VStack(alignment: .leading, spacing: Theme.Size.blockGap) {
-            if let act = model.act { self.act(act) }
+            if let act = model.act {
+                self.act(act).background(alignment: .bottom) { if model.notices.isEmpty, model.times.isEmpty { endMark } }
+            }
             if !model.notices.isEmpty {
                 NoticeBlock(model.notices, focused: focused, set: actions.set).background(alignment: .bottom) { if model.times.isEmpty { endMark } }
             }
@@ -264,7 +265,7 @@ public struct ApprovalCardView<Extra: View>: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { heights.top = $0 }
     }
 
-    /// One point at the end of the last notice. Its place says if that end is on the screen.
+    /// One point at the end of the last notice, or of the act. Its place says if that end is on the screen.
     private var endMark: some View {
         Color.clear.frame(height: 1).id(Self.scroll)
             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(Self.scroll)).maxY } action: { noticeEnd = $0 }
