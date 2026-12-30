@@ -212,11 +212,12 @@ choose_key() {
   [ -n "$key" ] || die "no key in allowed_signers can sign this release. See \"Replace a key\" in docs/operations.md"
   [ -n "$new" ] || key=""
 }
-# usable <commit>: true when only commits to CHANGELOG.md, one after the other, are on top of $main. The newest one can
-# be the release, when a key of the last release signed it.
+# usable <commit>: true when only commits to CHANGELOG.md, one after the other, are on top of $main. Only the newest
+# one can be the release, when a key of the last release signed it.
 usable() {
   contains "$1" "$main" && [ -z "$(git rev-list --min-parents=2 "$main..$1")" ] &&
     [ -z "$(git log --no-show-signature --no-renames --format= --name-only "$main..$1" -- . ':(exclude,literal)CHANGELOG.md')" ] &&
+    [ -z "$(git log --no-show-signature --format=%s "$main..$1^" | grep "^$marker")" ] &&
     plain_changelog "$1" || return 1
   case "$(subject_of "$1")" in
     "$subject") signed "$1" "$T/last" ;;

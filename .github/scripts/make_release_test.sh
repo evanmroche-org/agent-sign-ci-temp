@@ -316,6 +316,9 @@ git reset -q --hard
 git push -q origin "$(git commit-tree 'main^{tree}' -p "$(git commit-tree "$hidden" -p main -m a)" -m b):refs/heads/release-next"
 want 1 "git push origin --delete release-next" "a change in the history of the branch does not count" 1.0.1
 git -C "$TOP/github" update-ref -d refs/heads/release-next
+git push -q origin "$(git commit-tree "$planted" -p "$(git commit-tree "$planted" -p main -m "Agent Sign release: 1.0.2")" -m b):refs/heads/release-next"
+want 1 "git push origin --delete release-next" "a release below the newest commit does not count" 1.0.1
+git -C "$TOP/github" update-ref -d refs/heads/release-next
 rm CHANGELOG.md
 ln -s "$TOP/victim" CHANGELOG.md
 printf '## Next release\n\n- A.\n' >"$TOP/victim"
