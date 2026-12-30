@@ -35,6 +35,8 @@ Its proxy can also write its own errors to the log of the app.
 - People behind one shared address share its limits. An IPv6 /64 has the limits of one address, and a /48 has
   10 times as much.
 - With 200 open calls, the next one gets `off`. Many addresses together can cause this on purpose.
+- The service counts at most 100000 IPv4 addresses and IPv6 /48s at one time. When the table is full, each address
+  that is not in it waits. Somebody with a very large network can cause this on purpose.
 - A wrong topic makes Apple refuse every push address. The relays then get `apple` and keep their tickets. An
   alarm names `GATEWAY_APNS_TOPIC`. One caller with an address of another app also causes this alarm.
 - A wrong `GATEWAY_HOST` or a wrong ticket key gives `unknown_key`. The relays then drop their tickets, and each
