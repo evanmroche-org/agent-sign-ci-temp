@@ -119,12 +119,14 @@ GitHub. The push service of version 1.1 keeps nothing about you for longer than 
 Agent Sign is a tool for people who run servers. It is not made for children. It is the same for every age.
 
 The law of some places, such as California and Texas, wants an app to ask for your age range. Only there, the app
-asks iOS for it, one time for each version. iOS can show a question, or give the range at once. The app does not
-keep or send the answer. It keeps only the fact that this version asked.
+asks iOS for it, one time for each version. iOS can show a question, or give the range at once. For this question, the app
+does not use, keep, or send the answer. It keeps only the fact that this version asked.
 
 From version 1.1, iOS can say that a new feature needs a notice, or the consent of a parent or guardian. The app then uses
-the window of Apple for it. If iOS names both, the app uses the age range one time to choose, and drops it. Apple carries
-the question to the parent and the answer back. The app keeps only the fact that this step is done. We get nothing.
+the window of Apple for it. Apple carries the question to the parent and the answer back. Sometimes only the age range
+says which of the two you need. The app then asks iOS for the range when you want banners through the push service. It
+uses the range only to choose, and drops it. The app keeps only which step is done: the notice, the consent, or the check for
+an adult. This stays on your iPhone. We get nothing.
 
 ## Contact
 

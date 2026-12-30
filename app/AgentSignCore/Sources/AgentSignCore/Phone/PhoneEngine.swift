@@ -65,7 +65,13 @@ public final class PhoneEngine: ObservableObject {
     /// This build has a push service.
     public var hasGateway: Bool { services.gateway != nil }
     /// The step before the first yes to the push service. Nil: this build or this iOS has none.
-    public var change: SignificantChange?
+    public var change: SignificantChange? {
+        didSet {
+            // A parent must agree: the tickets go. The gate is open: a ticket that waited goes out.
+            changeWatch = change?.$gate.dropFirst().removeDuplicates().sink { [weak self] _ in Task { await self?.syncPush() } }
+        }
+    }
+    private var changeWatch: AnyCancellable?
     /// If the owner can say yes to the push service.
     public var gate: SignificantChange.Gate { change?.gate ?? .open }
     private var lastKeyTry = Date.distantPast
@@ -104,7 +110,7 @@ public final class PhoneEngine: ObservableObject {
         pushes = RelayLane(paired: paired, ask: { [weak self, forced] r in
             let c = client(r), status = try await c.status()
             await self?.took(status, from: r)
-            try await c.syncPush(status.push, app: services.app(), topic: services.topic, gateway: services.gateway, force: forced.take(r.rk), now: services.now())
+            try await c.syncPush(status.push, app: services.app(), topic: services.topic, gateway: services.gateway, gate: self?.gate ?? .wait, force: forced.take(r.rk), now: services.now())
         }, took: { [weak self] in self?.tookPush($0, $1) })
     }
 

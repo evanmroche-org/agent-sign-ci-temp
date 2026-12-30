@@ -213,15 +213,18 @@ extension RelayClient {
     /// owner asked for it, so a dropped address goes again at once. Do not run two at the same time.
     ///
     /// Only a relay whose banners the owner turned on gets the address. A relay with a push service gets a
-    /// ticket in its place, and never the address.
-    public func syncPush(_ push: RelayStatus.Push?, app: AppBuild?, topic: String, gateway: PushGateway? = nil, force: Bool = false, now: Date = Date()) async throws {
+    /// ticket in its place, and never the address. `gate`: only an open one lets a ticket out.
+    public func syncPush(_ push: RelayStatus.Push?, app: AppBuild?, topic: String, gateway: PushGateway? = nil, gate: SignificantChange.Gate = .open, force: Bool = false, now: Date = Date()) async throws {
         let rk = relay.rk, mark = Store.pushMark(rk), last = Store.pushSent(rk)
         // The owner may have forgotten the relay in the meantime.
         guard Store.relay(rk: rk) != nil else { return }
         var want = PushSent(token: "", env: Store.apnsEnv, at: now)
         var key: Data?, seal: (token: String, pushKey: Data, gateway: PushGateway)?
         let offer = BannerOffer.of(push, topic: topic, gateway: gateway, env: want.env)
-        if offer != .notPossible, Store.banners(rk, by: offer.path) == true {
+        let isYes = offer != .notPossible && Store.banners(rk, by: offer.path) == true
+        // The relay keeps what it has until iOS answers.
+        if isYes, offer == .gateway, gate == .wait { return }
+        if isYes, offer != .gateway || gate == .open {
             // iOS gives the address later. Until then the one on the relay may still be good, and an
             // empty one would say that the owner wants no banners.
             guard let t = Store.apnsToken else { return }

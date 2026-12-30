@@ -378,16 +378,21 @@ public enum Store {
         set { set("ageAsked", newValue) }
     }
 
-    /// The version whose significant change is done. Never who agreed, or how.
-    static var changeDone: String? {
-        get { get("changeDone", String.self) }
-        set { set("changeDone", newValue) }
+    /// The steps of the significant change that are done on this iPhone. Never who agreed.
+    private static var changeSteps: [String] { Self.get("changeSteps", [String].self) ?? [] }
+    private static func name(_ s: SignificantChange.Step) -> String { "\(SignificantChange.version) \(s.rawValue)" }
+    static func isDone(_ s: SignificantChange.Step) -> Bool { changeSteps.contains(name(s)) }
+    static func setDone(_ s: SignificantChange.Step, _ on: Bool) {
+        guard isDone(s) != on else { return }
+        set("changeSteps", on ? changeSteps + [name(s)] : changeSteps.filter { $0 != name(s) })
     }
 
+    /// The owner said yes to the push service for a relay.
+    static var wantsService: Bool { bannerChoices(.gateway).values.contains(true) }
     /// Forgets each no to the push service, so that its question comes again.
-    static func askAgainAboutService() {
-        set(choicesKey(.gateway), bannerChoices(.gateway).filter(\.value))
-    }
+    static func askAgainAboutService() { set(choicesKey(.gateway), bannerChoices(.gateway).filter(\.value)) }
+    /// Forgets each yes to the push service. The next sync takes the ticket off the relay.
+    static func forgetYesToService() { set(choicesKey(.gateway), bannerChoices(.gateway).filter { !$0.value }) }
 
     // MARK: History
 

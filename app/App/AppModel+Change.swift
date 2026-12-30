@@ -24,11 +24,17 @@ extension AppModel {
         }, askParent: {
             guard let front else { throw CancellationError() }
             let topic = SignificantAppUpdateTopic(description: PhoneText.changeDescription)
-            try await AskCenter.shared.ask(PermissionQuestion(significantAppUpdateTopic: topic), in: front)
+            do {
+                try await AskCenter.shared.ask(PermissionQuestion(significantAppUpdateTopic: topic), in: front)
+            } catch AskError.notAvailable {
+                throw SignificantChange.NoParentNeeded()
+            }
         }, answers: {
             AsyncStream { out in
                 let task = Task {
-                    for await r in AskCenter.shared.responses(for: SignificantAppUpdateTopic.self) { out.yield(r.choice.answer == .approval) }
+                    for await r in AskCenter.shared.responses(for: SignificantAppUpdateTopic.self) {
+                        out.yield(.init(question: r.question.topic.description, isYes: r.choice.answer == .approval))
+                    }
                     out.finish()
                 }
                 out.onTermination = { _ in task.cancel() }
@@ -37,8 +43,8 @@ extension AppModel {
         }, isShowing: { front.map { $0.presentedViewController != nil } ?? true }))
     }
 
-    /// The next step of the significant change. Never over a request, a sheet, or the demo. iOS shows its notice only over
-    /// the home screen. The question to a parent also opens over a page, because the owner asked for it there.
+    /// The next step of the significant change. Never over a request, a sheet, or the demo. A window that
+    /// comes by itself opens only over the home screen. One that the owner asked for also opens over a page.
     func lookAtChange() {
         change?.look(hold: { byOwner in !showsDemo && (byOwner || path.isEmpty) && engine.waiting.open.isEmpty && screens.hold() },
                      release: { [weak self] in self?.screens.release() })

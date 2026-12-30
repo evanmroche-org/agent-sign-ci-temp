@@ -5,13 +5,19 @@ extension AppModel {
     // MARK: Requests
 
     /// A tap on a row.
-    func open(_ r: WaitingRequest) { show(RequestController(relay: r.relay, request: r.request), .request) }
+    func open(_ r: WaitingRequest) {
+        change?.giveWay()
+        show(r)
+    }
+
+    private func show(_ r: WaitingRequest) { show(RequestController(relay: r.relay, request: r.request), .request) }
 
     /// A tap on a banner, or a link on the notification card.
     func open(rid: String, rk: String, page: Store.Page) {
         endDemo()
         guard let relay = Store.relay(rk: rk) else { return sayNotPaired() }
         if page == .unexpected { return path = [.unexpected(.request(rk: rk, rid: rid))] }
+        change?.giveWay()
         show(RequestController(relay: relay, requestID: rid), page)
     }
 
@@ -19,7 +25,7 @@ extension AppModel {
     func openWhileConnecting() {
         guard Store.setup?.isOpen == true || path.last == .serverPage(.agent),
               let r = engine.waiting.open.first(where: { !closedCards.contains(AppSheet.card(rk: $0.relay.rk, $0.request.id)) }) else { return }
-        open(r)
+        show(r)
     }
 
     func sayNotPaired() { say(PhoneText.notPaired, .init(title: "Pair a relay…", action: .pair)) }
@@ -133,11 +139,11 @@ extension AppModel {
         guard let offer = engine.offer(rk) else {
             return say(CardText.trouble(.notReached, relay: relay.name, words), .init(title: "Try again", action: .tryAgain))
         }
-        if offer == .gateway, engine.gate == .wait {
-            change?.tryAgain()
-            return say(PhoneText.changeNotReady)
+        guard offer == .gateway, let change else { return screens.show(.banners(relay, offer)) }
+        change.prepare { [weak self] isReady in
+            if isReady { self?.screens.show(.banners(relay, offer)) } else { self?.say(PhoneText.changeNotReady) }
         }
-        screens.show(.banners(relay, offer))
+        lookAtChange()
     }
 
     // MARK: One relay

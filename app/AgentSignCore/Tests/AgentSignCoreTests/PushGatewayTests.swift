@@ -329,7 +329,7 @@ final class PushGatewayTests: XCTestCase {
     func testASignificantChangeHoldsBackOnlyTheService() async throws {
         Store.apnsToken = address
         let r = try push.pushRelay(status()), rk = r.fake.relay.rk, e = engine()
-        var needs: Set<SignificantChange.Need>?, parent: AsyncStream<Bool>.Continuation?
+        var needs: Set<SignificantChange.Need>?, parent: AsyncStream<SignificantChange.Answer>.Continuation?
         let info: [String: Any] = ["AgentSignAsksAge": "YES", "AgentSignPushGateway": gateway.host, "AgentSignPushGatewayKey": "7:\(gateway.key.base64EncodedString())"]
         let c = try XCTUnwrap(SignificantChange(info: info, asks: .init(needs: {
             guard let needs else { throw CancellationError() }
@@ -346,7 +346,7 @@ final class PushGatewayTests: XCTestCase {
 
         needs = [.parent]
         await until("no parent") {
-            c.tryAgain()
+            c.prepare { _ in }
             c.look(hold: { _ in true }, release: {})
             return e.gate == .parent
         }
@@ -357,12 +357,51 @@ final class PushGatewayTests: XCTestCase {
         await e.closedQuestion(.gateway, rk: rk)
         XCTAssertNil(e.relayToAsk)
 
-        parent?.yield(true)
+        parent?.yield(.init(question: PhoneText.changeDescription, isYes: true))
         await until("the parent agreed") { e.gate == .open }
         XCTAssertEqual(e.relayToAsk?.rk, rk)
         await e.setBanners(true, rk: rk, asked: .gateway)
         XCTAssertEqual(Store.banners(rk, by: .gateway), true)
         XCTAssertNotNil(r.sent.last?["ticket"])
+    }
+
+    /// A test build can have a yes from before iOS says what the change needs.
+    func testTicketsWaitForTheGate() async throws {
+        Store.apnsToken = address
+        let r = try push.pushRelay(status()), rk = r.fake.relay.rk
+        Store.setBanners(true, rk, by: .gateway)
+        await engine().syncPush()
+        XCTAssertEqual(r.sent.count, 1)
+        XCTAssertNotNil(r.sent.last?["ticket"])
+
+        // The next start is so late that the ticket is due.
+        clock += 60 * 86400
+        let e = engine()
+        var needs: Set<SignificantChange.Need>?
+        let info: [String: Any] = ["AgentSignAsksAge": "YES", "AgentSignPushGateway": gateway.host, "AgentSignPushGatewayKey": "7:\(gateway.key.base64EncodedString())"]
+        let c = try XCTUnwrap(SignificantChange(info: info, asks: .init(needs: {
+            guard let needs else { throw CancellationError() }
+            return needs
+        }, isAdult: { true }, showNotice: {}, askParent: {}, answers: { AsyncStream { _ in } }, isShowing: { false }, wait: {})))
+        e.change = c
+        await e.syncPush()
+        await e.sendAddress(rk: rk)
+        XCTAssertEqual(r.sent.count, 1, "nothing goes out, and the relay keeps its ticket")
+        XCTAssertEqual(Store.banners(rk, by: .gateway), true)
+
+        needs = [.parent]
+        await until("the relay kept the ticket") {
+            c.prepare { _ in }
+            c.look(hold: { _ in true }, release: {})
+            return r.sent.count > 1
+        }
+        XCTAssertEqual(e.gate, .parent)
+        XCTAssertNil(r.sent.last?["ticket"])
+        XCTAssertNil(Store.banners(rk, by: .gateway))
+        // A yes that comes back by another way does not help.
+        Store.setBanners(true, rk, by: .gateway)
+        await e.syncPush()
+        XCTAssertNil(r.sent.last?["ticket"])
     }
 
     /// Version 1.0 kept the push address that it sent, and no answer to a question.

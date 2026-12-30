@@ -15,7 +15,8 @@ final class SignificantChangeTests: XCTestCase {
     private var window: Result<Void, Error> = .success(())
     private var isShowing = false, isStuck = false
     private var calls: [String] = [], holds: [Bool] = [], releases = 0, failedAsks = 0
-    private var parent: AsyncStream<Bool>.Continuation?
+    private var parent: AsyncStream<SignificantChange.Answer>.Continuation?
+    private var needsHang = false
 
     override func setUp() async throws { Store.testDefaults = UserDefaults(suiteName: suite) }
     override func tearDown() async throws {
@@ -24,11 +25,20 @@ final class SignificantChangeTests: XCTestCase {
     }
 
     private func change(_ info: [String: Any]? = nil) -> SignificantChange? {
-        SignificantChange(info: info ?? self.info, asks: .init(needs: { self.calls.append("needs"); return try self.needs.get() },
+        SignificantChange(info: info ?? self.info, asks: .init(needs: {
+                self.calls.append("needs")
+                while self.needsHang { await Task.yield() }
+                return try self.needs.get()
+            },
             isAdult: { self.calls.append("age"); return try self.isAdult.get() },
             showNotice: { try await self.open("notice") }, askParent: { try await self.open("ask") },
             answers: { self.calls.append("listen"); return AsyncStream { self.parent = $0 } },
             isShowing: { self.isShowing }, wait: { for _ in 0..<5 { await Task.yield() } }))
+    }
+
+    private func answer(_ isYes: Bool, _ question: String = PhoneText.changeDescription) async {
+        parent?.yield(.init(question: question, isYes: isYes))
+        await turns()
     }
 
     private func open(_ name: String) async throws {
@@ -44,7 +54,7 @@ final class SignificantChangeTests: XCTestCase {
         }
     }
 
-    private func turns() async { for _ in 0..<150 { await Task.yield() } }
+    private func turns() async { for _ in 0..<500 { await Task.yield() } }
 
     // MARK: Who gets the step
 
@@ -60,21 +70,39 @@ final class SignificantChangeTests: XCTestCase {
         XCTAssertEqual(c?.gate, .open)
         XCTAssertEqual(calls, ["needs"])
         XCTAssertEqual(holds, [])
-        XCTAssertNil(Store.changeDone, "another account can need the step, so the next start looks again")
+        XCTAssertFalse(Store.isDone(.notice) || Store.isDone(.parent) || Store.isDone(.adult))
     }
 
     func testAnErrorKeepsTheServiceOffAndLooksAgain() async {
         needs = .failure(No())
         let c = change()
+        var ready: [Bool] = []
         await look(c)
         XCTAssertEqual(c?.gate, .wait)
         XCTAssertEqual(calls, ["needs"])
         await look(c, times: SignificantChange.looksAfterError)
         XCTAssertEqual(calls, ["needs", "needs"], "once a minute")
-        needs = .success([])
-        c?.tryAgain()
+        c?.prepare { ready.append($0) }
         await look(c, times: 1)
-        XCTAssertEqual(c?.gate, .open, "the owner does not wait for the minute")
+        XCTAssertEqual(ready, [false], "the owner hears that it failed")
+        needs = .success([])
+        c?.prepare { ready.append($0) }
+        await look(c, times: 1)
+        XCTAssertEqual(ready, [false, true], "the owner does not wait for the minute")
+        XCTAssertEqual(c?.gate, .open)
+    }
+
+    func testNeedsWithNoAnswerAreReadAgain() async {
+        needsHang = true
+        let c = change()
+        await look(c, times: 1)
+        XCTAssertEqual(c?.gate, .wait)
+        needsHang = false
+        await turns()
+        XCTAssertEqual(c?.gate, .wait, "the first call is over")
+        await look(c, times: SignificantChange.looksAfterError + 1)
+        XCTAssertEqual(calls, ["needs", "needs"])
+        XCTAssertEqual(c?.gate, .open)
     }
 
     // MARK: The notice
@@ -90,11 +118,22 @@ final class SignificantChangeTests: XCTestCase {
         XCTAssertEqual(c?.gate, .open)
         XCTAssertEqual(holds, [false])
         XCTAssertEqual(releases, 1)
-        XCTAssertEqual(Store.changeDone, "1.1")
         let next = change()
-        XCTAssertEqual(next?.gate, .open)
+        XCTAssertEqual(next?.gate, .wait, "each start reads the needs")
         await look(next)
-        XCTAssertEqual(calls, ["needs", "notice"], "the next start asks nothing")
+        XCTAssertEqual(next?.gate, .open)
+        XCTAssertEqual(calls, ["needs", "notice", "needs"])
+    }
+
+    func testANoticeIsNoYesOfAParent() async {
+        needs = .success([.adultNotice])
+        await look(change())
+        XCTAssertTrue(Store.isDone(.notice))
+        // Now a child uses the iPhone.
+        needs = .success([.parent])
+        let c = change()
+        await look(c)
+        XCTAssertEqual(c?.gate, .parent)
     }
 
     func testANoticeThatFailsKeepsTheServiceOff() async {
@@ -104,30 +143,66 @@ final class SignificantChangeTests: XCTestCase {
         XCTAssertEqual(calls, ["needs", "notice"], "it does not come again by itself")
         XCTAssertEqual(c?.gate, .wait)
         XCTAssertEqual(releases, 1)
-        XCTAssertNil(Store.changeDone)
+        XCTAssertFalse(Store.isDone(.notice))
         window = .success(())
-        c?.tryAgain()
+        var ready: [Bool] = []
+        c?.prepare { ready.append($0) }
         await look(c)
         XCTAssertEqual(c?.gate, .open)
+        XCTAssertEqual(ready, [true])
+        XCTAssertEqual(holds, [false, true], "the owner asked for the second one")
     }
 
-    func testANoticeThatNeverAnswersGivesTheScreenBack() async {
+    // MARK: The screen
+
+    private var calm: Int { SignificantChange.limit }
+    private func seconds(_ n: Int) async { for _ in 0..<n * 8 { await Task.yield() } }
+
+    func testACallThatDoesNotReturnGivesTheScreenBackLate() async {
         (needs, isStuck, window) = (.success([.adultNotice]), true, .failure(No()))
         let c = change()
-        await look(c, times: 6)
+        await look(c, times: 2)
+        XCTAssertEqual(calls, ["needs", "notice"])
+        await seconds(calm * 2)
         XCTAssertEqual(releases, 1)
         XCTAssertEqual(c?.gate, .wait)
     }
 
-    func testAnOpenWindowKeepsTheScreen() async {
+    /// The app does not see each window of iOS. Between two windows, no card may open.
+    func testAGapBetweenTwoWindowsKeepsTheScreen() async {
         (needs, isStuck, isShowing) = (.success([.adultNotice]), true, true)
         let c = change()
-        await look(c, times: 6)
-        XCTAssertEqual(releases, 0)
-        (isStuck, isShowing) = (false, false)
-        await turns()
+        await look(c, times: 2)
+        await seconds(calm * 2)
+        XCTAssertEqual(releases, 0, "an open window has no limit")
+        isShowing = false
+        await seconds(calm / 4)
+        XCTAssertEqual(releases, 0, "the call did not return")
+        isShowing = true
+        await seconds(calm)
+        isShowing = false
+        await seconds(calm / 4)
+        XCTAssertEqual(releases, 0, "the count starts again")
+        isStuck = false
+        await seconds(5)
         XCTAssertEqual(releases, 1)
         XCTAssertEqual(c?.gate, .open)
+    }
+
+    func testARequestThatTheOwnerOpensGetsTheScreen() async {
+        (needs, isStuck, isShowing) = (.success([.adultNotice]), true, true)
+        let c = change()
+        await look(c, times: 2)
+        c?.giveWay()
+        await seconds(5)
+        XCTAssertEqual(releases, 0, "a card under a window would be lost")
+        isShowing = false
+        await seconds(5)
+        XCTAssertEqual(releases, 1)
+        isStuck = false
+        await turns()
+        XCTAssertEqual(c?.gate, .open, "the notice still counts")
+        XCTAssertEqual(releases, 1)
     }
 
     // MARK: A parent
@@ -135,9 +210,11 @@ final class SignificantChangeTests: XCTestCase {
     func testAParentMustAgreeFirst() async {
         needs = .success([.parent])
         let c = change()
+        Store.setBanners(true, "b", by: .gateway)
         await look(c)
         XCTAssertEqual(c?.gate, .parent)
         XCTAssertEqual(calls, ["needs", "listen"], "nothing opens before the owner wants it")
+        XCTAssertNil(Store.banners("b", by: .gateway), "a yes from before does not count")
         Store.setBanners(false, "a", by: .gateway)
         Store.setBanners(false, "a")
         c?.askParent { self.failedAsks += 1 }
@@ -148,25 +225,36 @@ final class SignificantChangeTests: XCTestCase {
         XCTAssertEqual(holds, [true])
         XCTAssertEqual([releases, failedAsks], [1, 0])
         XCTAssertEqual(c?.gate, .parent, "a question is no yes")
-        parent?.yield(false)
-        await turns()
-        XCTAssertEqual(c?.gate, .parent)
-        XCTAssertNil(Store.changeDone)
-        parent?.yield(true)
-        await turns()
+        await answer(true)
         XCTAssertEqual(c?.gate, .open)
-        XCTAssertEqual(Store.changeDone, "1.1")
         XCTAssertNil(Store.banners("a", by: .gateway), "the question about the service comes again")
         XCTAssertEqual(Store.banners("a"), false, "the other way keeps its answer")
+        let next = change()
+        await look(next)
+        XCTAssertEqual(next?.gate, .open)
     }
 
-    func testAnAnswerFromAnEarlierStartCounts() async {
+    func testTheNewestAnswerOfAParentWins() async {
         needs = .success([.parent])
         let c = change()
         await look(c)
-        parent?.yield(true)
-        await turns()
+        await answer(true, "another change")
+        XCTAssertEqual(c?.gate, .parent, "a yes to another question")
+        await answer(true)
         XCTAssertEqual(c?.gate, .open)
+        Store.setBanners(true, "a", by: .gateway)
+        await answer(false, "another change")
+        XCTAssertEqual(c?.gate, .open)
+        await answer(false)
+        XCTAssertEqual(c?.gate, .parent)
+        XCTAssertNil(Store.banners("a", by: .gateway))
+        let next = change()
+        await look(next)
+        XCTAssertEqual(next?.gate, .parent, "the next start knows the no")
+        await answer(true)
+        Store.setBanners(false, "a", by: .gateway)
+        await answer(true)
+        XCTAssertEqual(Store.banners("a", by: .gateway), false, "the same yes again asks nothing")
     }
 
     func testAQuestionThatFailsCanBeSentAgain() async {
@@ -177,6 +265,7 @@ final class SignificantChangeTests: XCTestCase {
         await look(c)
         XCTAssertEqual([releases, failedAsks], [1, 1])
         XCTAssertEqual(c?.gate, .parent)
+        XCTAssertFalse(calls.contains("age"), "only a clear word of iOS leads to the age range")
         window = .success(())
         c?.askParent { self.failedAsks += 1 }
         await look(c)
@@ -189,30 +278,91 @@ final class SignificantChangeTests: XCTestCase {
         let c = change()
         await look(c)
         c?.askParent { self.failedAsks += 1 }
-        await look(c, times: 6)
+        await look(c, times: 2)
+        await seconds(calm * 2)
         XCTAssertEqual([releases, failedAsks], [1, 0], "it can be on its way")
         XCTAssertEqual(c?.gate, .parent)
     }
 
+    /// iOS names only the parent, and then asks none, because this is an adult.
+    func testAnAdultWithNoParentToAskIsNotStuck() async {
+        (needs, window) = (.success([.parent]), .failure(SignificantChange.NoParentNeeded()))
+        for (age, gate) in [(.success(false), .parent), (.failure(No()), .parent), (.success(true), .open)] as [(Result<Bool, Error>, SignificantChange.Gate)] {
+            (isAdult, failedAsks, calls) = (age, 0, [])
+            let c = change()
+            await look(c)
+            Store.setBanners(false, "a", by: .gateway)
+            c?.askParent { self.failedAsks += 1 }
+            await look(c)
+            XCTAssertEqual(calls, ["needs", "listen", "ask", "age"])
+            XCTAssertEqual(c?.gate, gate)
+            XCTAssertEqual(failedAsks, gate == .open ? 0 : 1)
+        }
+        XCTAssertNil(Store.banners("a", by: .gateway), "the question about the service comes again")
+        Store.setBanners(true, "a", by: .gateway)
+        calls = []
+        let next = change()
+        await look(next)
+        XCTAssertEqual(calls, ["needs", "listen", "age"], "another person can have the iPhone now")
+        XCTAssertEqual(next?.gate, .open)
+        XCTAssertEqual(Store.banners("a", by: .gateway), true)
+        isAdult = .success(false)
+        let child = change()
+        await look(child)
+        XCTAssertEqual(child?.gate, .parent)
+        XCTAssertNil(Store.banners("a", by: .gateway))
+    }
+
     // MARK: Both needs
 
-    func testTheAgeRangeChoosesBetweenBothNeeds() async {
-        needs = .success([.parent, .adultNotice])
-        let adult = change()
-        await look(adult)
-        XCTAssertEqual(calls, ["needs", "age", "notice"])
-        XCTAssertEqual(adult?.gate, .open)
-        (calls, Store.changeDone, isAdult) = ([], nil, .success(false))
+    func testTheAgeRangeWaitsUntilSomebodyWantsBanners() async {
+        (needs, isAdult) = (.success([.parent, .adultNotice]), .success(false))
+        for _ in 0..<2 {
+            calls = []
+            let c = change()
+            await look(c)
+            XCTAssertEqual(calls, ["needs", "listen"], "no start asks for the age")
+            XCTAssertEqual(c?.gate, .wait)
+        }
+        var ready: [Bool] = []
         let minor = change()
         await look(minor)
-        XCTAssertEqual(calls, ["needs", "age", "listen"])
+        minor?.prepare { ready.append($0) }
+        await look(minor)
+        XCTAssertEqual(calls.last, "age")
         XCTAssertEqual(minor?.gate, .parent)
-        (calls, isAdult) = ([], .failure(No()))
-        let unknown = change()
-        await look(unknown)
-        XCTAssertEqual(calls, ["needs", "age"])
-        XCTAssertEqual(unknown?.gate, .wait)
-        XCTAssertNil(Store.changeDone)
-        XCTAssertEqual(releases, 3)
+        XCTAssertEqual(ready, [true])
+        let other = change()
+        await look(other)
+        await answer(true)
+        XCTAssertEqual(other?.gate, .open, "an answer counts before the age is known")
+    }
+
+    func testAnAdultWithBothNeeds() async {
+        needs = .success([.parent, .adultNotice])
+        let c = change()
+        c?.prepare { _ in }
+        await look(c)
+        XCTAssertEqual(calls, ["needs", "listen", "age", "notice"])
+        XCTAssertEqual(c?.gate, .open)
+        Store.setBanners(true, "a", by: .gateway)
+        calls = []
+        isAdult = .failure(No())
+        let next = change()
+        await look(next)
+        XCTAssertEqual(calls, ["needs", "listen", "age"])
+        XCTAssertEqual(next?.gate, .wait)
+        XCTAssertEqual(Store.banners("a", by: .gateway), true, "an error takes nothing away")
+    }
+
+    // MARK: The texts
+
+    /// A parent reads the description on another device, and iOS can say what a notice means.
+    func testTheTexts() {
+        XCTAssertFalse(PhoneText.changeDescription.contains("this iPhone"))
+        for w in [PhoneText.changeNotReady, PhoneText.parentNotAsked] {
+            let text = "\(w.fact) \(w.sentence ?? "")"
+            for place in ["home screen", "page of the relay"] { XCTAssertFalse(text.contains(place), "the setup has no such place: \(text)") }
+        }
     }
 }

@@ -1,9 +1,9 @@
 import Combine
 import Foundation
 
-/// The step that some places want before a person uses a large change of an app (design: "A significant change").
-/// The change is the push service of version 1.1. Until the step is done, no relay gets a new yes to that service.
-/// Nothing else in the app waits for it. The app keeps only that the step for this change is done.
+/// The step that iOS can want before a person uses a large change of an app (design: "A significant change").
+/// The change is the push service of version 1.1. Until the step is done, no relay gets a ticket for that service.
+/// Nothing else in the app waits for it. The app keeps only which step for this change is done.
 @MainActor
 public final class SignificantChange: ObservableObject {
     /// The version that brought the change. A later version with the same change does not ask again.
@@ -12,174 +12,251 @@ public final class SignificantChange: ObservableObject {
     /// What iOS wants for this person.
     public enum Need: Sendable { case parent, adultNotice }
 
-    /// If the owner can say yes to the push service.
+    /// If a relay can get a ticket for the push service.
     public enum Gate: Sendable {
-        /// iOS did not answer yet, or its notice did not show yet.
+        /// Not known yet. No new ticket goes out, and the relays keep what they have.
         case wait
         /// A parent must agree first.
         case parent
         case open
     }
 
+    /// What happened on this iPhone. Another person can use it later, so no step stands for another one.
+    enum Step: String { case notice, parent, adult }
+
+    /// An answer of a parent. `question`: the description that the parent saw.
+    public struct Answer: Sendable {
+        var question: String
+        var isYes: Bool
+        public init(question: String, isYes: Bool) { (self.question, self.isYes) = (question, isYes) }
+    }
+
+    /// iOS asks no parent for this person.
+    public struct NoParentNeeded: Error { public init() {} }
+
     public struct Asks {
         /// It can wait for the network.
         var needs: () async throws -> Set<Need>
-        /// Only when iOS names both needs. It drops the age range.
+        /// It drops the age range.
         var isAdult: () async throws -> Bool
         var showNotice: () async throws -> Void
+        /// Throws `NoParentNeeded` when iOS says so.
         var askParent: () async throws -> Void
-        /// The answers of a parent, also to a question from an earlier start.
-        var answers: () -> AsyncStream<Bool>
-        /// A window of iOS is over the app.
+        /// The answers of a parent, also to a question from an earlier start. The newest comes last.
+        var answers: () -> AsyncStream<Answer>
+        /// A window of iOS is over the app. The app does not see each one.
         var isShowing: () -> Bool
         /// One second.
         var wait: () async -> Void
 
         public init(needs: @escaping () async throws -> Set<Need>, isAdult: @escaping () async throws -> Bool, showNotice: @escaping () async throws -> Void,
-                    askParent: @escaping () async throws -> Void, answers: @escaping () -> AsyncStream<Bool>, isShowing: @escaping () -> Bool,
+                    askParent: @escaping () async throws -> Void, answers: @escaping () -> AsyncStream<Answer>, isShowing: @escaping () -> Bool,
                     wait: @escaping () async -> Void = { try? await Task.sleep(for: .seconds(1)) }) {
             (self.needs, self.isAdult, self.showNotice, self.askParent) = (needs, isAdult, showNotice, askParent)
             (self.answers, self.isShowing, self.wait) = (answers, isShowing, wait)
         }
     }
 
-    private enum Step {
+    private enum Work {
         /// Asks iOS for the needs after this number of looks.
         case new(looks: Int)
-        /// The notice must show. `isSure`: the person is an adult.
-        case notice(isSure: Bool)
+        /// The age range, when it must choose, and the notice.
+        case window
         /// The owner tapped `Ask a parent`.
         case ask
         case busy, idle
-        /// The notice did not show. It comes again at the next start, or when the owner wants banners.
-        case failed(isSure: Bool)
     }
 
     /// About one minute, with one look every 4 seconds.
     static let looksAfterError = 15
-    /// iOS showed nothing for this number of seconds.
-    static let limit = 10
+    /// Seconds for iOS to say the needs.
+    static let needsLimit = 10
+    /// Seconds with no window that the app sees, before it takes the screen back from a call that does not return.
+    static let limit = 60
 
-    @Published public private(set) var gate: Gate
-    private var step: Step
+    @Published public private(set) var gate = Gate.wait
+    private var work = Work.new(looks: 0)
+    private var needs: Set<Need> = []
     private let asks: Asks
+    /// The owner wants banners, and waits for the gate.
+    private var onReady: ((Bool) -> Void)?
     private var onFailedAsk: () -> Void = {}
     private var answers: Task<Void, Never>?
+    private var givesWay = false
 
     /// Nil: this build is not for the App Store, or it has no push service. Then nothing changes.
     public convenience init?(asks: Asks) { self.init(info: Bundle.main.infoDictionary ?? [:], asks: asks) }
 
     init?(info: [String: Any], asks: Asks) {
         guard info["AgentSignAsksAge"] as? String == "YES", PushGateway(info: info) != nil else { return nil }
-        let isDone = Store.changeDone == Self.version
-        gate = isDone ? .open : .wait
-        step = isDone ? .idle : .new(looks: 0)
         self.asks = asks
     }
 
     deinit { answers?.cancel() }
 
+    // MARK: What the app calls
+
     /// Does the next step. The app calls it again and again while it is in front.
     /// `hold`: keeps the screen for iOS, and is false when something else has it. Its value is true when the owner
     /// asked for the window. `release` gives the screen back.
     public func look(hold: (Bool) -> Bool, release: @escaping () -> Void) {
-        switch step {
-        case .new(let looks) where looks > 0: step = .new(looks: looks - 1)
-        case .new:
-            step = .busy
-            Task { await readNeeds() }
-        case .notice(let isSure):
-            guard hold(false) else { return }
-            step = .busy
-            run(release) { [asks] in
-                if !isSure, !(try await asks.isAdult()) { return self.waitForParent() }
-                try await asks.showNotice()
-                self.finish()
-            } failed: { self.step = .failed(isSure: isSure) }
+        switch work {
+        case .new(let looks) where looks > 0: work = .new(looks: looks - 1)
+        case .new: readNeeds()
+        case .window:
+            guard hold(onReady != nil) else { return }
+            run(release) { try await self.openWindows() } failed: { self.end(.idle) }
         case .ask:
             guard hold(true) else { return }
-            step = .busy
-            run(release) { [asks] in
-                try await asks.askParent()
-                self.step = .idle
-            } failed: {
-                self.step = .idle
+            run(release) { try await self.sendQuestion() } failed: {
+                self.work = .idle
                 // Canceled: iOS gave no answer in time. The question can be on its way.
                 if !Task.isCancelled { self.onFailedAsk() }
             }
-        case .busy, .idle, .failed: return
+        case .busy, .idle: return
+        }
+    }
+
+    /// The owner wants banners while the gate waits. `then`: true when the gate does not wait any more.
+    public func prepare(then: @escaping (Bool) -> Void) {
+        guard gate == .wait else { return then(true) }
+        onReady = then
+        switch work {
+        case .new: work = .new(looks: 0)
+        case .idle: work = .window
+        case .window, .ask, .busy: return
         }
     }
 
     /// The owner wants to send the question to a parent. It opens at the next look with a free screen.
     /// `failed`: iOS did not send it.
     public func askParent(failed: @escaping () -> Void) {
-        guard gate == .parent, case .idle = step else { return }
+        guard gate == .parent, case .idle = work else { return }
         onFailedAsk = failed
-        step = .ask
+        work = .ask
     }
 
-    /// The owner wants banners, and the last try failed.
-    public func tryAgain() {
-        switch step {
-        case .new: step = .new(looks: 0)
-        case .failed(let isSure): step = .notice(isSure: isSure)
-        case .notice, .ask, .busy, .idle: return
+    /// The owner opened a request. It gets the screen as soon as the app sees no window of iOS.
+    public func giveWay() { givesWay = true }
+
+    // MARK: The needs
+
+    private func readNeeds() {
+        work = .busy
+        var isOver = false
+        func took(_ new: Set<Need>?) {
+            guard !isOver else { return }
+            isOver = true
+            // An error is no answer, so the gate stays as it is.
+            guard let new else { return end(.new(looks: Self.looksAfterError)) }
+            needs = new
+            settle()
+        }
+        Task { took(try? await asks.needs()) }
+        Task {
+            for _ in 0..<Self.needsLimit { await asks.wait() }
+            took(nil)
         }
     }
 
-    private func readNeeds() async {
-        // An error is no answer, so the gate stays closed.
-        guard let needs = try? await asks.needs() else { return step = .new(looks: Self.looksAfterError) }
-        if needs.isEmpty {
-            // Not stored: another place or account can change it, so the next start looks again.
-            (gate, step) = (.open, .idle)
-        } else if needs == [.parent] {
-            waitForParent()
-        } else {
-            step = .notice(isSure: !needs.contains(.parent))
+    private func settle() {
+        guard needs.contains(.parent) else {
+            if needs.isEmpty || Store.isDone(.notice) { return open() }
+            return work = .window
+        }
+        listen()
+        if Store.isDone(.parent) { return open() }
+        // iOS named both, or it said before that a person here needs no parent. Only the age range says who this is, and
+        // the app asks for it only when somebody wants the service.
+        guard needs.contains(.adultNotice) || Store.isDone(.adult) else { return parentFirst() }
+        work = onReady != nil || Store.wantsService ? .window : .idle
+    }
+
+    private func openWindows() async throws {
+        if needs.contains(.parent) {
+            guard try await asks.isAdult() else { return Store.isDone(.parent) ? open() : parentFirst() }
+            Store.setDone(.adult, true)
+        }
+        if needs.contains(.adultNotice), !Store.isDone(.notice) {
+            try await asks.showNotice()
+            Store.setDone(.notice, true)
+        }
+        open()
+    }
+
+    // MARK: A parent
+
+    private func sendQuestion() async throws {
+        do {
+            try await asks.askParent()
+            work = .idle
+        } catch is NoParentNeeded {
+            guard try await asks.isAdult() else { throw NoParentNeeded() }
+            Store.setDone(.adult, true)
+            Store.askAgainAboutService()
+            open()
         }
     }
 
-    private func waitForParent() {
-        (gate, step) = (.parent, .idle)
+    /// The newest answer wins, so this never stops.
+    private func listen() {
+        guard answers == nil else { return }
         let all = asks.answers()
         answers = Task { [weak self] in
-            // A no changes nothing: the service is off, and the owner can ask again.
-            for await isYes in all where isYes {
-                self?.parentAgreed()
-                return
-            }
+            for await a in all where a.question == PhoneText.changeDescription { self?.took(a.isYes) }
         }
     }
 
-    private func parentAgreed() {
-        guard gate == .parent else { return }
-        // The parent only allows the service. The owner still answers for each relay.
-        Store.askAgainAboutService()
-        finish()
+    private func took(_ isYes: Bool) {
+        if isYes {
+            // The parent only allows the service. The owner still answers for each relay.
+            if !Store.isDone(.parent) { Store.askAgainAboutService() }
+            Store.setDone(.parent, true)
+            open()
+        } else {
+            Store.setDone(.parent, false)
+            parentFirst()
+        }
     }
 
-    private func finish() {
-        Store.changeDone = Self.version
-        (gate, step) = (.open, .idle)
+    private func parentFirst() {
+        Store.forgetYesToService()
+        gate = .parent
+        end(.idle)
     }
 
-    /// Runs `work`, and gives the screen back when the window of iOS is gone. When iOS shows nothing and never answers,
+    private func open() {
+        gate = .open
+        end(.idle)
+    }
+
+    private func end(_ next: Work) {
+        work = next
+        let then = onReady
+        onReady = nil
+        then?(gate != .wait)
+    }
+
+    // MARK: The screen
+
+    /// Runs `body`, and gives the screen back when it returned and the app sees no window of iOS. A call can open more than
+    /// one window, and the app does not see each one, so only the return says that all are gone. When iOS never returns,
     /// a request must still get its card.
-    private func run(_ release: @escaping () -> Void, _ work: @escaping @MainActor () async throws -> Void, failed: @escaping @MainActor () -> Void) {
+    private func run(_ release: @escaping () -> Void, _ body: @escaping @MainActor () async throws -> Void, failed: @escaping @MainActor () -> Void) {
+        (work, givesWay) = (.busy, false)
         var isOver = false
-        let question = Task {
-            do { try await work() } catch { failed() }
+        let call = Task {
+            do { try await body() } catch { failed() }
             isOver = true
         }
         Task {
-            var seconds = 0
-            repeat {
+            var quiet = 0
+            while true {
                 await asks.wait()
-                seconds += 1
-            } while asks.isShowing() || (!isOver && seconds < Self.limit)
-            if !isOver { question.cancel() }
+                quiet = asks.isShowing() ? 0 : quiet + 1
+                if quiet > 0, isOver || givesWay || quiet >= Self.limit { break }
+            }
+            if quiet >= Self.limit { call.cancel() }
             release()
         }
     }
