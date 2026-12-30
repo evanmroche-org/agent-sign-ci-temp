@@ -382,6 +382,8 @@ public enum Keys {
             default: break
             }
         }
+        // iOS says it after some tries. The last one before the lockout is a lockout.
+        if own == .authenticationFailed { return .notRecognized }
         let refused = e.domain == "CryptoTokenKit" || (e.domain == NSOSStatusErrorDomain && e.code == Int(errSecAuthFailed))
         return refused && biometry == nil ? .keyDead : nil
     }

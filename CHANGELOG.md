@@ -16,6 +16,7 @@ release gets fixes.
 
 - **Large text.** When the commit subject or the host does not fit on the screen, **Approve** now waits until you scrolled
   to it. This was so for warnings and for the times of SSH access before.
+- **Wrong face or finger.** The card says `Face ID did not recognize you`, not a text of the system.
 
 ### Updates
 

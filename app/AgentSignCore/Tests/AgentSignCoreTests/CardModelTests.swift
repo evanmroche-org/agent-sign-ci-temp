@@ -655,7 +655,7 @@ final class CardModelTests: XCTestCase {
     /// A text says what to do with a button that is there.
     func testEachTroubleNamesItsButton() {
         let v = checks.login(pins: [fp: "web-01"])
-        let all: [SignTrouble] = [.lockout, .notSetUp, .notAllowed, .keyDead, .keyMissing("git"), .macUnavailable, .noTouch, .agentUnreachable, .agentFailed("x"),
+        let all: [SignTrouble] = [.notRecognized, .lockout, .notSetUp, .notAllowed, .keyDead, .keyMissing("git"), .macUnavailable, .noTouch, .agentUnreachable, .agentFailed("x"),
                                   .noLibrary(path: "/x"), .notAccepted, .relayRenamed(to: "b"), .clockAhead, .other("x")]
         for w in [DeviceWords.iPhone, .mac] {
             for t in all {
