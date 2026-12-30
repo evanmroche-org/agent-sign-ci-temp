@@ -1,6 +1,6 @@
 # Privacy policy of Agent Sign
 
-This policy covers version 1.0 of the iPhone app Agent Sign. Date: 28 December 2026.
+This policy covers version 1.0 of the iPhone app Agent Sign. Date: 30 December 2026.
 
 The publisher is Evan Roche. "We" on this page means the publisher. [Contact](#contact) says how to reach us.
 
@@ -29,12 +29,12 @@ A relay is a program that you, or somebody you trust, run on a server. When you 
 - your public keys
 - the network address that your iPhone uses, as with every internet connection
 - your answers: a signature when you approve, or a denial
-- the version of the app, and the time of its last call
+- the version and the build of the app, how you installed it, and the date when a test build ends
+- the time of its last call
 
-If you turn on banners for a relay, that relay also gets the push address of the app on your iPhone. It then also gets
-a key that seals its notifications, the build of the app, and how you installed it. Version 1.0 offers banners only when
-the relay has an Apple push key for this copy of the app. A person who installs the app from the App Store does not have
-that key.
+If you turn on banners for a relay, that relay also gets the push address of the app on your iPhone, and a key that
+seals its notifications. Version 1.0 offers banners only when the relay has an Apple push key for this copy of the
+app. A person who installs the app from the App Store does not have that key.
 
 The relay keeps the pairing until you remove it. It writes a line about each request to the log of its server. The person
 who runs the server decides how long that log stays. We get no data from a relay.

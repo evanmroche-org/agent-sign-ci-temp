@@ -513,7 +513,7 @@ You make no certificate, no profile, and no key. Use a second settings file, so 
 Before the signed release commit, put `AGENT_SIGN_RELEASE=1.0.0` in front of `archive` to set the version by hand.
 Apple wants a higher build number for each upload of a version. When the history got shorter, set `AGENT_SIGN_BUILD`.
 
-**Not tested yet:** no real upload to Apple used these two steps. The tests use stand-ins for Xcode.
+A real upload to Apple with these two steps worked on 2026-12-28. The tests use stand-ins for Xcode.
 
 With two copies of the app on one iPhone, scan the pairing code inside the app. A pairing link can open the other copy.
 

@@ -6,9 +6,15 @@ release gets fixes.
 
 ## Next release
 
+## 1.0.1, 2026-12-30
+
 - The iPhone key that can sign a release is new. The YubiKey is the same. The new key counts after this release.
 - **The age question.** The App Store build asks iOS for the age range where a law wants it, and drops the answer. For
   TestFlight with your own profiles, turn on **Declared Age Range** for the app ID, and make the profile again.
+- **Privacy and help.** The [privacy policy](docs/privacy.md) and the [support page](docs/support.md) of the iPhone app
+  are new.
+- **What a relay gets.** The privacy policy now says that each paired relay gets the build of the app and how you
+  installed it. It said before that only a relay with banners gets them. The app did not change.
 - **App Store without a key.** `app/build.sh archive` and `upload-xcode` use the account in Xcode. You make no
   certificate and no profile. `archive` now needs a privacy page and a support page in `build.env`.
 
@@ -23,6 +29,8 @@ release gets fixes.
 
 - **Broken signatures.** A commit with a signature that git cannot read no longer stops the updates of a relay or of the
   Mac app. It counts as a commit with no signature.
+- **A check that stops working.** A relay or the Mac app can lose the means to check signatures during an update, for
+  example with a full disk. It then stops the update and says `cannot check signatures any more`.
 
 ### Downloads
 
