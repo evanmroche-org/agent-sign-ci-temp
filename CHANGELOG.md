@@ -20,6 +20,8 @@ release gets fixes.
 
 - **Broken signatures.** A commit with a signature that git cannot read no longer stops the updates of a relay or of the
   Mac app. It counts as a commit with no signature.
+- **A check that stops working.** A relay or the Mac app can lose the means to check signatures during an update, for
+  example with a full disk. It then stops the update and says `cannot check signatures any more`.
 
 ### Downloads
 
