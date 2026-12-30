@@ -188,6 +188,20 @@ func TestClockAnswer(t *testing.T) {
 	}
 }
 
+// The expiry comes from the clock of the relay too. So a slow relay must hear about its clock, and not that its
+// call is bad. It is no failure either.
+func TestSlowClockIsNoBadRequest(t *testing.T) {
+	e := newEnv(t)
+	r := newRelay(e, token(1))
+	for _, slow := range []time.Duration{5 * time.Minute, day} {
+		at := e.clock.now().Add(-slow)
+		body := r.body(t, e, func(c *pushwire.PushCall) { c.Expires = at.Add(time.Minute).Unix() })
+		for range addressFails + 1 {
+			want(t, slow.String(), do(e, r.request(body, testHost, at)), 401, "clock")
+		}
+	}
+}
+
 func TestOldTicketKeyStays(t *testing.T) {
 	e := newEnv(t, func(c *Config) { c.TicketKeys[8] = c.TicketKeys[7] })
 	r := newRelay(e, token(1))

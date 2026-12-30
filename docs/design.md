@@ -988,7 +988,7 @@ An answer is `{"ok":true}` or `{"ok":false,"error":"<error>"}`:
 | 502, 503 | `apple`, `off` | Up to 3 tries while the request lives |
 
 The checks go in this order: limits of the address, open calls, size, JSON, ticket, end, revoked, signature, time
-(120 seconds), nonce, limits of the ticket and the phone, then Apple. The service sets each visible word,
+(120 seconds), `expires`, nonce, limits of the ticket and the phone, then Apple. The service sets each visible word,
 the topic, the priority, and the collapse ID, and cuts `expires` to 75 seconds from now. It sends only
 alerts, and only to production. So the relay sends it no `end` blob, and an answered banner stays until
 the app or the extension runs again.

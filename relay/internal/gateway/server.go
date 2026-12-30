@@ -266,10 +266,6 @@ func (s *Server) checked(r *http.Request, body []byte, from *caller) (res result
 	if pushwire.StrictJSON(body, &c) != nil || len(c.Blob) != pushwire.BlobSize {
 		return badRequest
 	}
-	// A relay with a slow clock can name a time that is just over. An older one is a mistake.
-	if c.Expires < now.Add(-pushwire.MaxSkew).Unix() {
-		return badRequest
-	}
 	t, err := pushwire.OpenTicket(s.cfg.TicketKeys, s.cfg.Host, c.Ticket, now)
 	switch {
 	case errors.Is(err, pushwire.ErrUnknownKey):
@@ -285,6 +281,11 @@ func (s *Server) checked(r *http.Request, body []byte, from *caller) (res result
 	}
 	if now.Sub(at).Abs() > pushwire.MaxSkew {
 		return badClock
+	}
+	// After the clock, because the relay takes this time from the same one. A relay with a slow clock can name a
+	// time that is just over. An older one is a mistake.
+	if c.Expires < now.Add(-pushwire.MaxSkew).Unix() {
+		return badRequest
 	}
 	select {
 	case s.slots <- struct{}{}:
