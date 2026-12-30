@@ -217,7 +217,7 @@ choose_key() {
 usable() {
   contains "$1" "$main" && [ -z "$(git rev-list --min-parents=2 "$main..$1")" ] &&
     [ -z "$(git log --no-show-signature --no-renames --format= --name-only "$main..$1" -- . ':(exclude,literal)CHANGELOG.md')" ] &&
-    [ -z "$(git log --no-show-signature --format=%s "$main..$1^" | grep "^$marker")" ] &&
+    [ "$(git log --no-show-signature --format=%s "$main..$1^" | grep -c "^$marker")" = 0 ] &&
     plain_changelog "$1" || return 1
   case "$(subject_of "$1")" in
     "$subject") signed "$1" "$T/last" ;;
