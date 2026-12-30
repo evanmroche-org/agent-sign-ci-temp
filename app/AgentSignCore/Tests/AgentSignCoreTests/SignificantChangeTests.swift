@@ -160,14 +160,19 @@ final class SignificantChangeTests: XCTestCase {
     // MARK: The screen
 
     private var calm: Int { SignificantChange.limit }
+    /// One look, and a few seconds. `look` lets more than the limit pass.
+    private func start(_ c: SignificantChange?) async {
+        c?.look(hold: { self.holds.append($0); return true }, release: { self.releases += 1 })
+        await seconds(3)
+        XCTAssertFalse(calls.isEmpty)
+    }
     private func seconds(_ n: Int) async { for _ in 0..<n * 8 { await Task.yield() } }
 
     func testACallThatDoesNotReturnGivesTheScreenBackLate() async {
         (needs, isStuck, window) = (.success([.adultNotice]), true, .failure(No()))
         let c = change()
         await look(c, times: 1)
-        // Not with the helper: it lets more than the limit pass.
-        c?.look(hold: { _ in true }, release: { self.releases += 1 })
+        await start(c)
         XCTAssertGreaterThanOrEqual(calm, 60, "a person needs time to read a notice that the app does not see")
         await seconds(calm / 2)
         XCTAssertEqual(calls, ["needs", "notice"])
@@ -220,7 +225,10 @@ final class SignificantChangeTests: XCTestCase {
         let c = change()
         var ready: [Bool] = []
         c?.prepare { ready.append($0) }
-        await look(c, times: 2)
+        await look(c, times: 1)
+        await start(c)
+        XCTAssertEqual(calls.last, "age")
+        XCTAssertEqual(releases, 0)
         c?.giveWay()
         await seconds(5)
         XCTAssertEqual(releases, 1)
@@ -244,7 +252,9 @@ final class SignificantChangeTests: XCTestCase {
             let c = change()
             await look(c)
             c?.askParent {}
-            await look(c, times: 1)
+            let before = releases
+            await start(c)
+            XCTAssertEqual(releases, before)
             if isLate { await seconds(calm * 2) } else { c?.giveWay() }
             await seconds(5)
             isStuck = false
@@ -262,7 +272,9 @@ final class SignificantChangeTests: XCTestCase {
             let c = change()
             var ready: [Bool] = []
             c?.prepare { ready.append($0) }
-            await look(c, times: 2)
+            await look(c, times: 1)
+            await start(c)
+            XCTAssertEqual(ready, [])
             if givesWay { c?.giveWay() }
             await seconds(calm * 2)
             XCTAssertEqual(ready, [false], "the owner waited")
