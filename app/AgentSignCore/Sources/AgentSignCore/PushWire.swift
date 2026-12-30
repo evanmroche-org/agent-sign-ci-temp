@@ -48,9 +48,12 @@ public enum PushWire {
         return out
     }
 
-    /// The ticket of this relay ends in less than 14 days. Only the app makes a new one, so the owner must open it.
+    /// The owner wants the banners of this relay, and its ticket ends in less than 14 days. Only the app makes a new one,
+    /// so the owner must open it.
     public static func ticketEndsSoon(_ rk: String, now: Date = Date()) -> Bool {
-        Store.pushSent(rk)?.ticket.map { TimeInterval($0.ends) - now.timeIntervalSince1970 < 14 * 86400 } ?? false
+        // The relay may not know yet that they are off.
+        guard Store.banners(rk, by: .gateway) == true else { return false }
+        return Store.pushSent(rk)?.ticket.map { TimeInterval($0.ends) - now.timeIntervalSince1970 < 14 * 86400 } ?? false
     }
 
     struct Fields: Equatable {
@@ -86,6 +89,11 @@ public enum PushWire {
               t.v == 1, ["new", "end"].contains(t.op) else { return nil }
         return Fields(rid: t.rid, rk: t.rk, exp: t.exp, end: t.op == "end")
     }
+}
+
+/// Another relay needs its notification key first.
+struct TooManyRelays: Error, CustomStringConvertible {
+    var description: String { "This iPhone takes banners from at most \(NotifyKeys.limit) relays." }
 }
 
 /// The notification keys: for each relay, 32 random bytes that seal its pushes to this phone. They
@@ -239,7 +247,7 @@ extension RelayClient {
             want.app = app
             if wantsBanners { key = try NotifyKeys.current(rk) }
             // The relay takes no ticket without the key.
-            if seal != nil, key == nil { throw KeyError("This iPhone takes banners from at most \(NotifyKeys.limit) relays.") }
+            if seal != nil, key == nil { throw TooManyRelays() }
             want.key = key.map(NotifyKeys.id)
         }
         if let last {

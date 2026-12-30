@@ -206,6 +206,7 @@ final class RelaySamples: SampleSet {
             state("detail.banners.off", ends: ["app is open."]) { $0.banners = .off },
             state("detail.banners.none", ends: ["agent works."]) { $0.banners = .notPossible },
             state("detail.banners.noaddress") { $0.banners = .noAddress },
+            state("detail.banners.toomany", ends: ["agent works."]) { ($0.banners, $0.bannersByService) = (.tooMany, true) },
             state("detail.banners.failing") { $0.banners = .failing },
         ]
     }

@@ -119,6 +119,9 @@ public struct RelayPageModel: Equatable {
             return (StateLine(.gray, title, "Not possible"), nil,
                     "Keep this app open while your agent works.")
         case .noAddress: return (StateLine(.notice, r.bannersByService ? "\(name) cannot reach this iPhone yet" : "\(name) does not have this iPhone’s push address"), .sendAddress, nil)
+        case .tooMany:
+            return (StateLine(.notice, title, "Not possible from more than \(NotifyKeys.limit) relays"), .askToTurnOff,
+                    "Remove a relay that you do not need, or keep this app open while your agent works.")
         case .failing: return (StateLine(.notice, "The last banner did not go out", here), .askToTurnOff, nil)
         }
     }

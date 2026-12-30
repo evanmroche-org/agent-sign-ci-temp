@@ -611,6 +611,7 @@ public struct SampleState: Equatable {
     detail.banners.none iphone no
     detail.banners.noaddress iphone no
     detail.banners.noaddress.service iphone no
+    detail.banners.toomany iphone no
     detail.banners.failing iphone no
     detail.banners.failing.page iphone no
     detail.banners.failing.page.service iphone no
