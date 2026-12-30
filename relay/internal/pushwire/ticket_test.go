@@ -126,6 +126,7 @@ func TestOpenTicketRefuses(t *testing.T) {
 		"token short":    {seal(func(x *Ticket) { x.Token = x.Token[:62] }), ErrTicket},
 		"key":            {seal(func(x *Ticket) { x.Key = x.Key[:31] }), ErrTicket},
 		"id":             {seal(func(x *Ticket) { x.ID = x.ID[:20] }), ErrTicket},
+		"id line":        {seal(func(x *Ticket) { x.ID = x.ID[:9] + "\r\n" + x.ID[9:] }), ErrTicket},
 		"revoke":         {seal(func(x *Ticket) { x.Revoke = nil }), ErrTicket},
 		"version":        {text(strings.Replace(string(plain), `"v":1`, `"v":2`, 1)), ErrTicket},
 		"unknown field":  {text(strings.Replace(string(plain), `"v":1`, `"v":1,"x":1`, 1)), ErrTicket},
@@ -176,6 +177,18 @@ func TestCall(t *testing.T) {
 		host, b := bad(h)
 		if _, _, ok := CheckCall(h, pub, host, b); ok {
 			t.Errorf("%s: the call passes", name)
+		}
+	}
+}
+
+// A nonce with a line break is another text for the same bytes.
+func TestNonceHasOneText(t *testing.T) {
+	key := ed25519.NewKeyFromSeed(make([]byte, 32))
+	for nonce, want := range map[string]bool{strings.Repeat("A", 22): true, strings.Repeat("A", 22) + "\n": false, "\r\n" + strings.Repeat("A", 22): false} {
+		h := http.Header{}
+		signCall(h, key, "push.example.com", "1797465600", nonce, nil)
+		if _, _, ok := CheckCall(h, key.Public().(ed25519.PublicKey), "push.example.com", nil); ok != want {
+			t.Errorf("%q: %v", nonce, ok)
 		}
 	}
 }

@@ -49,9 +49,22 @@ type Ticket struct {
 // tokenRE matters: the token goes into the path of the call to Apple.
 var tokenRE = regexp.MustCompile(`^[0-9a-f]{64,200}$`)
 
+// hostRE takes a host name in small letters only, because the phone, the relay, and the service sign this exact
+// text. The app and its build scripts have the same rule.
+var hostRE = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$`)
+
+// IsHost reports whether s can be the host name of a push service.
+func IsHost(s string) bool { return len(s) <= 253 && hostRE.MatchString(s) }
+
+// is16Bytes reports whether s is the b64url of 16 bytes. Go skips a line break in b64, so the length counts too:
+// one value must have one text.
+func is16Bytes(s string) bool {
+	b, err := base64.RawURLEncoding.Strict().DecodeString(s)
+	return err == nil && len(b) == 16 && len(s) == 22
+}
+
 func (t *Ticket) check(now time.Time) error {
-	id, err := base64.RawURLEncoding.Strict().DecodeString(t.ID)
-	if t.V != 1 || !tokenRE.MatchString(t.Token) || len(t.Key) != ed25519.PublicKeySize || err != nil || len(id) != 16 ||
+	if t.V != 1 || !tokenRE.MatchString(t.Token) || len(t.Key) != ed25519.PublicKeySize || !is16Bytes(t.ID) ||
 		len(t.Revoke) != sha256.Size || t.Exp > now.Add(ticketMax).Unix() {
 		return ErrTicket
 	}
