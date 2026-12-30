@@ -5,7 +5,7 @@
 # done on GitHub, and it keeps a signed commit that is not pushed yet below refs/release-sh/.
 # --dry-run asks for no signature and pushes nothing. It makes unsigned commits in a temporary worktree only.
 # It never forces a push, and it moves main only after the job "check" passed for the same commit.
-# It needs git, gh with a sign-in, jq, and the git signing of the owner.
+# It needs git 2.38, gh with a sign-in, jq, and the git signing of the owner.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 # shellcheck disable=SC1091
@@ -19,6 +19,8 @@ pause=${AGENT_SIGN_RELEASE_WAIT:-20}
 marker="Agent Sign release: "
 
 subject_of() { git log -1 --no-show-signature --format=%s "$1"; }
+# contents <commit>: its files, its parents, and its subject.
+contents() { git log -1 --no-show-signature --format='%T %P %s' "$1"; }
 contains() { git merge-base --is-ancestor "$2" "$1"; }
 saved() { git rev-parse --verify -q "refs/release-sh/$1" || true; }
 save() { [ -n "$dry" ] || git update-ref "refs/release-sh/$1" "$2"; }
@@ -45,14 +47,17 @@ push() { # <branch>: pushes $commit
   local old
   old=$(remote_at "$1")
   if [ "$old" = "$commit" ]; then echo "$1 on GitHub is already at $commit"; return; fi
-  [ -z "$old" ] || contains "$commit" "$old" || in_the_way "$1"
+  if [ -n "$old" ] && ! contains "$commit" "$old"; then
+    [ "$1" != main ] || die "main moved to $old. Look at that commit first"
+    in_the_way "$1"
+  fi
   if [ -n "$dry" ]; then echo "dry run: push $commit to $1"; return; fi
   git push -q --no-follow-tags origin "$commit:refs/heads/$1" || die "GitHub did not take the push to $1"
   echo "pushed $commit to $1"
 }
 # wait_for <workflow> <event> <branch>: waits until its newest run for $commit is green. For ci, the job "check" too.
 wait_for() {
-  local none=0 run id status result url ok
+  local none=0 lost=0 run id status result url ok
   if [ -n "$dry" ]; then echo "dry run: wait for $1 on $3"; return; fi
   echo "wait for $1 on $3, commit $commit"
   while :; do
@@ -73,6 +78,8 @@ wait_for() {
           jq 'any(.jobs[]; .name == "check" and .conclusion == "success")') || ok=""
         [ "$ok" != false ] || die "the job check did not pass: $url"
         [ "$ok" != true ] || break
+        lost=$((lost + 1))
+        [ "$lost" -lt 60 ] || die "GitHub does not show the jobs of $url. $again"
       fi
     fi
     sleep "$pause"
@@ -98,7 +105,7 @@ show() {
     cat "$T/text"
   fi
 }
-changes() { git diff --text --no-color --no-ext-diff --no-textconv "$@"; }
+changes() { git diff --text --no-renames --ignore-submodules=none --no-color --no-ext-diff --no-textconv "$@"; }
 # sign <git command...>: makes the signed commit $subject in the worktree, on top of what is there.
 sign() {
   local cmd=(env -u AGENT_SIGN_PREFER git -C "$W")
@@ -112,53 +119,62 @@ sign() {
     echo "    $subject"
     [ -z "${key:-}" ] || echo "Only the last release decides who can sign this one. So use this key: ${key##* }"
     "${cmd[@]}" ${key:+-c gpg.format=ssh -c agent-sign.prefer= -c "user.signingkey=key::$key"} \
-      "$@" -S -m "$subject" >/dev/null || {
-      [ -z "$(git -C "$W" ls-files --unmerged)" ] || die "it has a conflict with main. Merge main into its branch"
-      die "there is no signature. $again, and approve in time"
-    }
+      "$@" -S -m "$subject" >/dev/null || die "there is no signature. $again, and approve in time"
   fi
   commit=$(git -C "$W" rev-parse HEAD)
   [ "$(subject_of "$commit")" = "$subject" ] || die "the new commit has another subject"
 }
-# tip: the checks of allowed-signers.sh for $commit.
+# tip <name>: the checks of allowed-signers.sh for $commit. A refused commit must not stay below refs/release-sh/.
 tip() {
   [ -z "$dry" ] || return 0
   at "$commit"
-  (cd "$W" && "$here/allowed-signers.sh" --tip) >"$T/tip" 2>&1 || { cat "$T/tip" >&2; die "allowed-signers.sh --tip refuses $commit"; }
+  (cd "$W" && "$here/allowed-signers.sh" --tip) >"$T/tip" 2>&1 || { forget "$1"; cat "$T/tip" >&2; die "allowed-signers.sh --tip refuses $commit"; }
 }
 
+# pull <number>: its state, "true" for a draft, its base, and its newest commit.
+pull() { gh api "repos/$repo/pulls/$1" | jq -r '"\(.state) \(.draft) \(.base.ref) \(.head.sha)"' || die "cannot read pull request $1"; }
 land() { # <pull request>
-  local n=$1 head old c state draft base sha
+  local n=$1 head old c tree want state
   echo
   echo "== Pull request $n"
   fetch "refs/pull/$n/head"
   head=$(git rev-parse FETCH_HEAD)
   if contains "$main" "$head"; then echo "It is already on main."; forget "land-$n"; return; fi
-  read -r state draft base sha <<<"$(gh api "repos/$repo/pulls/$n" | jq -r '"\(.state) \(.draft) \(.base.ref) \(.head.sha)"')"
-  [ "$state $draft $base" = "open false main" ] || die "pull request $n is not open, or is a draft, or is not for main"
-  [ "$sha" = "$head" ] || die "pull request $n just got a new commit. Look at it. $again"
+  state=$(pull "$n")
+  [ "${state% *}" = "open false main" ] || die "pull request $n is not open, or is a draft, or is not for main"
+  [ "${state##* }" = "$head" ] || die "pull request $n just got a new commit. Look at it. $again"
   subject="Merge pull request $n"
+  tree=$(git merge-tree --write-tree "$main" "$head") || die "pull request $n has a conflict with main. Merge main into its branch"
+  # Only a merge with exactly these files counts, and a key of main must have signed it. The pull request can change
+  # allowed_signers, so the keys in the merge itself prove nothing.
+  want="$tree $main $head $subject"
+  signers "$main" "$T/keys"
   old=$(remote_at "land-pr-$n") commit=""
-  # A merge from an earlier start of this script counts when it merges the same two commits.
   for c in $old $(saved "land-$n"); do
-    [ "$(git log -1 --no-show-signature --format='%P %s' "$c")" != "$main $head $subject" ] || commit=$c
+    [ "$(contents "$c")" != "$want" ] || ! signed "$c" "$T/keys" || commit=$c
   done
+  [ -z "$old" ] || [ "$old" = "$commit" ] || in_the_way "land-pr-$n"
   if [ -z "$commit" ]; then
-    [ -z "$old" ] || in_the_way "land-pr-$n"
-    changes --stat "$main...$head" >"$T/stat"
-    show "All files that pull request $n changes. Read the changes: https://github.com/$repo/pull/$n/files" <"$T/stat"
-    changes "$main...$head" -- .github >"$T/diff"
+    # Compare main with the merge. "main...head" can leave out a change when the two have more than one merge base.
+    changes --stat=400,350 "$main" "$tree" >"$T/stat"
+    show "All files that pull request $n changes. Read the changes: https://github.com/$repo/pull/$n/files/$head" <"$T/stat"
+    changes "$main" "$tree" -- .github >"$T/diff"
     show "Its changes below .github. The next push runs them with the rights of this repo" <"$T/diff"
-    ask "Did you read all changes of pull request $n, and each change below .github?"
+    echo "All changes at https://github.com/$repo/pull/$n/files/$head"
+    echo "or with: git diff $main $tree"
+    ask "Did you read all changes of pull request $n up to the commit $head, and each change below .github?"
+    [ "$(pull "$n")" = "$state" ] || die "pull request $n changed while you read it. Look at it. $again"
     at "$main"
     key="" sign merge --no-ff "$head"
+    [ "$(contents "$commit")" = "$want" ] || die "the new merge is not the one that you read: $commit"
+    [ -n "$dry" ] || signed "$commit" "$T/keys" || die "no key in the allowed_signers of main signed $commit. $again, and use another key"
     save "land-$n" "$commit"
   fi
-  tip
+  tip "land-$n"
   push "land-pr-$n"
   wait_for ci.yml push "land-pr-$n"
   same_main
-  tip
+  tip "land-$n"
   push main
   main=$commit
   forget "land-$n"
@@ -196,11 +212,19 @@ choose_key() {
   [ -n "$key" ] || die "no key in allowed_signers can sign this release. See \"Replace a key\" in docs/operations.md"
   [ -n "$new" ] || key=""
 }
-# on_main <commit>: true when only commits to CHANGELOG.md, one after the other, are on top of $main.
-on_main() {
+# usable <commit>: true when only commits to CHANGELOG.md, one after the other, are on top of $main. The newest one can
+# be the release, when a key of the last release signed it.
+usable() {
   contains "$1" "$main" && [ -z "$(git rev-list --min-parents=2 "$main..$1")" ] &&
-    [ -z "$(git diff --name-only "$main" "$1" -- . ':(exclude)CHANGELOG.md')" ]
+    [ -z "$(git log --no-show-signature --no-renames --format= --name-only "$main..$1" -- . ':(exclude,literal)CHANGELOG.md')" ] &&
+    plain_changelog "$1" || return 1
+  case "$(subject_of "$1")" in
+    "$subject") signed "$1" "$T/last" ;;
+    "$marker"*) return 1 ;;
+  esac
 }
+# plain_changelog <commit>: this script writes to CHANGELOG.md, so it must not be a link or a folder.
+plain_changelog() { [[ "$(git ls-tree "$1" -- CHANGELOG.md)" == "100644 blob "* ]]; }
 # changelog: puts the version and the date of today in CHANGELOG.md of the worktree.
 changelog() {
   local file=$W/CHANGELOG.md
@@ -222,7 +246,7 @@ changelog() {
 }
 
 release() {
-  local old c
+  local old c base
   echo
   echo "== Release $version"
   subject=$marker$version key=""
@@ -234,41 +258,40 @@ release() {
     last_release
     newer "$version" "$last_version" || die "version $version is not higher than the last version $last_version"
     old=$(remote_at release-next) commit=$main
-    [ -z "$old" ] || contains "$main" "$old" || on_main "$old" || in_the_way release-next
+    plain_changelog "$main" || die "CHANGELOG.md on main is not a plain file"
+    [ -z "$old" ] || contains "$main" "$old" || usable "$old" || in_the_way release-next
     for c in $old $(saved "release-$version"); do
-      if on_main "$c" && contains "$c" "$commit"; then commit=$c; fi
+      if usable "$c" && contains "$c" "$commit"; then commit=$c; fi
     done
-    case "$(subject_of "$commit")" in
-      "$subject") echo "Its signed commit is there: $commit" ;;
-      "$marker"*) die "release-next has another release: $commit" ;;
-      *)
-        at "$commit"
-        changelog
-        commit=$(git -C "$W" rev-parse HEAD)
-        push release-next
-        wait_for ci.yml push release-next
-        same_main
-        # The script of the last release, because a newer commit of another person can change this list.
-        git show "$last:.github/scripts/allowed-signers.sh" >"$T/since.sh"
-        (cd "$W" && bash "$T/since.sh" --since-release) >"$T/since" || die "cannot list the changes since the last release"
-        show "What the release installs" <"$T/since"
-        changes "$last" "$commit" -- .github >"$T/diff"
-        show "All changes below .github since release $last_version" <"$T/diff"
-        ask "Did you read the list, each change that you did not know, and each change below .github?"
-        choose_key "$commit"
-        sign commit --allow-empty
-        save "release-$version" "$commit" ;;
-    esac
-    # The updaters and release.yml take only a key of the last release. "--tip" looks at the keys of today.
-    if [ -z "$dry" ] && ! signed "$commit" "$T/last"; then
-      forget "release-$version"
-      die "a key that release $last_version does not trust signed $commit, so no updater takes it. $again, and use another key"
+    if [ "$(subject_of "$commit")" = "$subject" ]; then
+      echo "Its signed commit is there: $commit"
+    else
+      at "$commit"
+      changelog
+      commit=$(git -C "$W" rev-parse HEAD) base=$commit
+      push release-next
+      wait_for ci.yml push release-next
+      same_main
+      # The script of the last release, because a newer commit of another person can change this list.
+      git show "$last:.github/scripts/allowed-signers.sh" >"$T/since.sh"
+      (cd "$W" && bash "$T/since.sh" --since-release) >"$T/since" || die "cannot list the changes since the last release"
+      show "What the release installs" <"$T/since"
+      changes "$last" "$commit" -- .github >"$T/diff"
+      show "All changes below .github since release $last_version" <"$T/diff"
+      ask "Did you read the list, each change that you did not know, and each change below .github?"
+      choose_key "$commit"
+      sign commit --allow-empty
+      [ "$(contents "$commit")" = "$(git rev-parse "$base^{tree}") $base $subject" ] || die "the release has other files than you read: $commit"
+      # The updaters and release.yml take only a key of the last release. "--tip" looks at the keys of today.
+      [ -n "$dry" ] || signed "$commit" "$T/last" ||
+        die "a key that release $last_version does not trust signed $commit, so no updater takes it. $again, and use another key"
+      save "release-$version" "$commit"
     fi
-    tip
+    tip "release-$version"
     push release-next
     wait_for ci.yml push release-next
     same_main
-    tip
+    tip "release-$version"
     push main
     forget "release-$version"
   fi
@@ -295,6 +318,8 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$version" ] || [ "${#prs[@]}" -gt 0 ] || usage
 for tool in git gh jq ssh-keygen; do command -v "$tool" >/dev/null || die "there is no $tool here"; done
+v=$(git version | sed -E 's/^git version ([0-9]+\.[0-9]+).*/\1/')
+newer "$v" 2.37 || die "git $v is too old. Install git 2.38 or newer"
 cd "$(git rev-parse --show-toplevel)"
 [ -z "$(git status --porcelain)" ] || die "this folder has changes. Commit them, or use a clean clone"
 [ "$(git rev-parse --is-shallow-repository)" = false ] || die "this clone does not have the whole history. Run: git fetch --unshallow"

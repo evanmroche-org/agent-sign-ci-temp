@@ -105,7 +105,8 @@ You do not have to sign your commits. The owner signs what lands on `main`.
 
 ### With one command
 
-`.github/scripts/release.sh` does all steps of the next two parts. Run it in a clean clone, where git can sign:
+`.github/scripts/release.sh` does all steps of the next two parts. It needs git 2.38. Run it in a clean clone, where git
+can sign:
 
 ```sh
 .github/scripts/release.sh --dry-run --land 12 1.4.0
