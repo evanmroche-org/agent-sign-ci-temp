@@ -35,10 +35,11 @@ A relay is a program that you, or somebody you trust, run on a server. When you 
 - your public keys
 - the network address that your iPhone uses, as with every internet connection
 - your answers: a signature when you approve, or a denial
-- the version of the app, and the time of its last call
+- the version and the build of the app, how you installed it, and the date when a test build ends
+- the time of its last call
 
-If you turn on banners for a relay, that relay also gets a key that seals its notifications, the build of the app, and
-how you installed it. The way of the banners decides what else it gets:
+If you turn on banners for a relay, that relay also gets a key that seals its notifications. The way of the banners
+decides what else it gets:
 
 - **The relay has an Apple push key for this copy of the app.** It gets the push address of the app on your iPhone. In the
   App Store version, only our own relays have that key. Version 1.0 offers only this way.
