@@ -8,7 +8,7 @@ it. A relay with its own `apns` block does not need it. The protocol is in
 
 **What a relay with a ticket can do.** It can send banners with the fixed text to that phone until the ticket
 ends. That is at most 91 days. This version has no revoke, so removing a relay in the app does not end its
-ticket here. The limits still count. To stop all pushes at once, set `GATEWAY_OFF` to `1`.
+ticket here. The limits still count. "Run it" says how to stop all pushes at once.
 
 **What the service sees.** It sees the push address of a phone, the address of the relay, and the time. It can
 link the relays of one phone. It cannot read a request, approve it, or sign.
@@ -139,7 +139,19 @@ Your address now waits for up to an hour. `fly apps restart <app>` ends the wait
 
 - **Alarms** are log lines that start with `alarm:`. Each kind comes at most once an hour. Read them with
   `fly logs --app <app>`.
-- **Stop all pushes:** set `GATEWAY_OFF` to `"1"` in `fly.toml`, and deploy again.
+- **Stop all pushes now:** stop each machine. This needs no build.
+
+  ```sh
+  fly machine list --app <app>
+  fly machine stop <machine ID> --app <app>
+  fly secrets set GATEWAY_OFF=1 --stage --app <app>
+  ```
+
+  The proxy starts no stopped machine, because `auto_start_machines` is `false`. `fly scale count 0 --app <app>` removes
+  all machines in one step. The secret wins over the same name in `[env]`, so the next start or deploy stays off.
+- **Send pushes again:** run `fly secrets unset GATEWAY_OFF --stage --app <app>`, make sure that `fly.toml` has `"0"`, and
+  deploy with the command of step 6. Then check that the count is 1.
+- **Stop pushes with a clear answer to the relays:** set `GATEWAY_OFF` to `"1"` in `fly.toml`, and deploy again.
 - **Open calls:** the service refuses a call above 200 open ones at once. Keep `hard_limit` in `fly.toml` well above
   that. If not, the proxy holds calls back, and the service cannot refuse them.
 - **Never use a key ID again.** Not for another key, and not after you remove the old line. `keygen` takes the

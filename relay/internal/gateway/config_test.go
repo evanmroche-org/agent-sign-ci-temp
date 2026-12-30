@@ -56,6 +56,7 @@ func TestLoadRefuses(t *testing.T) {
 	for _, c := range []struct{ name, value string }{
 		{"GATEWAY_HOST", ""}, {"GATEWAY_HOST", "Push.example.com"}, {"GATEWAY_HOST", "push.example.com:443"},
 		{"GATEWAY_HOST", "https://push.example.com"}, {"GATEWAY_HOST", "push.example.com\n"},
+		{"GATEWAY_HOST", strings.Repeat("a", 64) + ".example.com"}, {"GATEWAY_HOST", strings.Repeat("a.", 126) + "ab"},
 		{"GATEWAY_APNS_KEY_ID", "short"}, {"GATEWAY_APNS_TEAM_ID", ""}, {"GATEWAY_APNS_TOPIC", "a b"},
 		{"GATEWAY_LISTEN", "localhost:1"}, {"GATEWAY_CLIENT_HEADER", "X-Forwarded-For"}, {"GATEWAY_CLIENT_HEADER", "a b"},
 		{"GATEWAY_DAILY_CAP", "0"}, {"GATEWAY_DAILY_CAP", "100001"}, {"GATEWAY_DAILY_CAP", "x"}, {"GATEWAY_OFF", "yes"},

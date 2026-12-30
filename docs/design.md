@@ -1027,7 +1027,9 @@ the app or the extension runs again.
 | Pushes for each ticket `id` | 20 in 10 minutes, 200 a day |
 | Pushes for each phone | 40 in 10 minutes, 400 a day |
 | Calls from each IPv4 address or IPv6 /64 | 600 an hour, 60 failures an hour, 5 open at one time |
-| Calls from each IPv6 /48 | 10 times as much |
+| Calls from each IPv6 /48 | 10 times as much. At most 250 of its /64s have limits of their own, and the others share those of the /48 |
+| Calls with a wrong clock | 20 an hour for each address are no failure. Each other one is |
+| Pushes that get `apple`, for each address | 60 in 10 minutes |
 | Open calls, all callers | 200 |
 | Time to read a body | 2 seconds |
 | Revokes, in a later version | 10 an hour for each address, 5 a day for each phone |
@@ -1045,7 +1047,9 @@ ticket, a blob, or a line for one push. `relay/deploy/gateway/README.md` says ho
   open calls it gets `off`, so the relay tries again.
 - Each open call reserves one failure and one dead push address. The service gives them back when the call is
   not at fault.
-- A dead push address does not use up the daily cap.
+- A dead push address does not use up the daily cap, and no limit of the ticket and the phone. The same holds for each
+  push that gets `apple`.
+- The service makes one try at Apple, because the relay tries again. Only a refused Apple token gets a second one.
 - `DeviceTokenNotForTopic` from Apple gives `apple`, and counts as a failure and as a dead push address. It is
   not `token_dead`: with a wrong topic in the config, every relay would drop its ticket.
 - The service has one process, because its limits live in memory.
@@ -1088,7 +1092,8 @@ In the status, `push` is then
 - A new ticket goes out after 30 days, and when the push address, the push key, or the key of the service changes. It
   also goes out when the relay reports `no_address`, at most once in 10 minutes. **Send now** does not wait.
 - The app must run for that. A person who answers only on the notification card gets no new ticket. So in the last 14
-  days of a ticket, the service extension adds `Open Agent Sign once to keep banners on.` to each banner of that relay.
+  days of a ticket, the service extension adds `Open Agent Sign once to keep banners on.` to each banner for which it
+  asks that relay. A request that ended before that gets no such text. Banners that the owner turned off get none too.
   The extension makes no ticket itself.
 - The keychain holds the `id` and the secret of the tickets for each relay. Removing the relay deletes them.
 - Turning banners off sends the empty choice, and the relay then deletes the ticket. The service does not hear of it.
@@ -1106,9 +1111,11 @@ In the status, `push` is then
 | `relay` | The relay's name at that time |
 | `version`, `seen` | The last version that the device sent, and when it first sent that one. The time of the last call is only in memory. |
 | `calls` | The nonces of the last applied `/v1/keys` and `/v1/token` calls, 64 at most |
-| `push_off` | Why and when the relay dropped the push token |
+| `push_off` | Why and when the relay dropped the push token or the ticket |
 | `notify_key` | The notification key, a secret |
-| `no_banners` | The device sent an empty token |
+| `ticket`, `ticket_ends` | The ticket for the push service, a secret, and when it ends, Unix time |
+| `push_seed` | The seed of the push key for this device, 32 bytes, b64, a secret |
+| `no_banners` | The device sent an empty token and no ticket |
 | `app` | The last `app` report |
 
 The fields from `relay` on are optional. A file without them loads, and so does the format with one

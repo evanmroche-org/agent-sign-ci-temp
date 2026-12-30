@@ -143,7 +143,7 @@ func TestTablesAreBounded(t *testing.T) {
 	call := func(addr netip.Addr) bool {
 		c, _ := l.begin(addr, now)
 		if c != nil {
-			l.end(c, false)
+			l.end(c, false, false, now)
 		}
 		return c != nil
 	}
@@ -151,13 +151,13 @@ func TestTablesAreBounded(t *testing.T) {
 	v6 := func(network, host int) netip.Addr {
 		return netip.AddrFrom16([16]byte{0x20, 1, 0xd, 0xb8, byte(network >> 8), byte(network), byte(host >> 8), byte(host)})
 	}
-	// Each /48 has 5000 networks. When their table is full, the limits of the /48 still count.
+	// When the table of the /64s is full, the limits of the /48 still count.
 	for i := range maxHosts + 10 {
-		if !call(v6(i/5000, i%5000)) {
+		if !call(v6(i/maxNetworkHosts, i%maxNetworkHosts)) {
 			t.Fatalf("network %d waits", i)
 		}
 	}
-	if len(l.hosts) != maxHosts || len(l.networks) != maxHosts/5000+1 {
+	if len(l.hosts) != maxHosts || len(l.networks) != maxHosts/maxNetworkHosts+1 {
 		t.Errorf("%d hosts, %d networks", len(l.hosts), len(l.networks))
 	}
 	for i := range maxNetworks + 10 {
@@ -180,8 +180,8 @@ func TestTablesAreBounded(t *testing.T) {
 			now = now.Add(day - time.Second)
 			l.total = window{}
 		}
-		if p, _ := l.take(from, name(i), name(i), name(i), now); p != nil {
-			l.pushed(from, p, false, true, now)
+		if p, _ := l.take(from, name(i), name(i), name(i), now, now); p != nil {
+			l.pushed(from, p, goodPush, now)
 		}
 	}
 	if len(l.nonces) != maxPushes || len(l.tickets) != maxPushes || len(l.phones) != maxPushes {
@@ -189,14 +189,14 @@ func TestTablesAreBounded(t *testing.T) {
 	}
 	// Refused calls add nothing.
 	for i := range 1000 {
-		if p, v := l.take(from, name(-1-i), name(-1-i), name(-1-i), now); p != nil || v.wait == 0 {
+		if p, v := l.take(from, name(-1-i), name(-1-i), name(-1-i), now, now); p != nil || v.wait == 0 {
 			t.Fatal("it passes")
 		}
 	}
 	if len(l.nonces) != maxPushes || len(l.tickets) != maxPushes {
 		t.Error("a refused call takes memory")
 	}
-	l.end(from, false)
+	l.end(from, false, false, now)
 	l.sweep(start.Add(day))
 	if len(l.tickets) != maxCap || len(l.networks) != 1 || len(l.hosts) != 0 {
 		t.Errorf("%d tickets, %d networks, %d hosts", len(l.tickets), len(l.networks), len(l.hosts))
@@ -204,6 +204,83 @@ func TestTablesAreBounded(t *testing.T) {
 	l.sweep(start.Add(2 * day))
 	if len(l.nonces)+len(l.tickets)+len(l.phones)+len(l.networks) != 0 {
 		t.Error("entries stay")
+	}
+}
+
+// One /48 cannot fill the table of the /64s, also not with a call that has an old time.
+func TestOneNetworkCannotFillTheHosts(t *testing.T) {
+	e := newEnv(t)
+	r := newRelay(e, token(1))
+	good := newRelay(e, token(2))
+	good.addr = "[2001:db8:1:ffff::1]:1"
+	good.pushes(t, e, 1, 200)
+	old := e.clock.now().Add(-time.Hour)
+	body := r.body(t, e, nil)
+	got := map[int]int{}
+	for i := range 2000 {
+		req := r.request(body, testHost, old)
+		req.RemoteAddr = fmt.Sprintf("[2001:db8:2:%x::1]:1", i)
+		got[do(e, req).Code]++
+	}
+	// 200 answers name the clock and are no failure. The next 600 are the failures that a /48 may have.
+	if got[401] != (addressClocks+addressFails)*networkShare || got[429] != 2000-got[401] {
+		t.Errorf("answers: %v", got)
+	}
+	if n := len(e.limits.hosts); n != maxNetworkHosts+1 {
+		t.Errorf("%d hosts", n)
+	}
+	e.limits.dead = window{start: e.clock.now(), n: deadMost}
+	good.pushes(t, e, 1, 200)
+	e.limits.dead = window{}
+
+	// The places come back, and the /48 goes last.
+	e.clock.add(time.Hour)
+	e.tick()
+	if len(e.limits.hosts) != 1 || len(e.limits.networks) != 1 {
+		t.Errorf("%d hosts, %d networks", len(e.limits.hosts), len(e.limits.networks))
+	}
+	e.clock.add(day)
+	e.tick()
+	if len(e.limits.hosts) != 0 || len(e.limits.networks) != 0 {
+		t.Errorf("%d hosts, %d networks", len(e.limits.hosts), len(e.limits.networks))
+	}
+}
+
+// The clock of the server can go back. So the end of a nonce comes from the same clock as the check of the call,
+// and not from the clock of Go that only goes on.
+func TestNonceEndsByTheTimeOfTheCall(t *testing.T) {
+	l := newLimits(maxCap)
+	now := time.Now()
+	from, _ := l.begin(netip.MustParseAddr("192.0.2.1"), now)
+	at := time.Unix(now.Unix(), 0).Add(pushwire.MaxSkew)
+	nonce := l.key("nonce", "a")
+	if p, _ := l.take(from, nonce, l.key("t", ""), l.key("p", ""), at, now); p == nil {
+		t.Fatal("refused")
+	}
+	if l.nonces[nonce] != at {
+		t.Errorf("kept %v, want the time of the call %v", l.nonces[nonce], at)
+	}
+	l.sweep(at.Add(pushwire.MaxSkew + time.Second))
+	if len(l.nonces) != 1 {
+		t.Error("forgotten while the call is good")
+	}
+	l.sweep(at.Add(nonceLife))
+	if len(l.nonces) != 0 {
+		t.Error("it stays")
+	}
+}
+
+// A caller waits only until its own dead push address does not count any more.
+func TestDeadWaitIsNotTooLong(t *testing.T) {
+	e := newEnv(t)
+	e.apple(says(410, "Unregistered"))
+	newRelay(e, token(1)).pushes(t, e, 1, 410)
+	e.clock.add(50 * time.Minute)
+	e.limits.dead = window{start: e.clock.now(), n: deadTokens}
+	w := newRelay(e, token(2)).call(t, e, nil)
+	want(t, "wait", w, 429, "slow_down")
+	if got := w.Header().Get("Retry-After"); got != "600" {
+		t.Errorf("Retry-After %s", got)
 	}
 }
 

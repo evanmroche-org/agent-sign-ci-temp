@@ -110,6 +110,8 @@ type Client struct {
 	// before the first push.
 	HTTP *http.Client
 	Now  func() time.Time
+	// Once makes one try for each push. Only a refused JWT gets a second one. Set it before the first push.
+	Once bool
 
 	key *ecdsa.PrivateKey
 
@@ -377,7 +379,7 @@ func (c *Client) post(ctx context.Context, env, deviceToken, collapse string, bo
 			return canceled(ctx, err) // this says nothing about the connection
 		}
 
-		var wait time.Duration
+		wait, isNewToken := time.Duration(0), false
 		if attempt < len(backoff) {
 			wait = backoff[attempt]
 		}
@@ -403,7 +405,7 @@ func (c *Client) post(ctx context.Context, env, deviceToken, collapse string, bo
 			if ok, terr := c.renewToken(tok, gap); terr != nil || !ok {
 				return errors.Join(err, terr)
 			}
-			wait = 0
+			wait, isNewToken = 0, true
 		case se.status == http.StatusTooManyRequests && se.reason == "TooManyRequests" && !throttled:
 			// Too many pushes to this device: one more try, after the longer wait.
 			throttled = true
@@ -416,7 +418,7 @@ func (c *Client) post(ctx context.Context, env, deviceToken, collapse string, bo
 		default:
 			return err
 		}
-		if attempt+1 >= maxAttempts || !sleep(ctx, wait) {
+		if attempt+1 >= maxAttempts || c.Once && !isNewToken || !sleep(ctx, wait) {
 			return canceled(ctx, err)
 		}
 	}
@@ -479,7 +481,10 @@ func (c *Client) dropConnections(failed *http.Client) {
 func send(ctx context.Context, hc *http.Client, req *http.Request) error {
 	ctx, cancel := context.WithTimeout(ctx, attemptTimeout)
 	defer cancel()
-	resp, err := hc.Do(req.WithContext(ctx))
+	// APNs never redirects. A redirect would send the JWT and the push to another place.
+	direct := *hc
+	direct.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	resp, err := direct.Do(req.WithContext(ctx))
 	if err != nil {
 		// The text of a url.Error holds the URL, and so the device token. Keep it out of the log.
 		var ue *url.Error

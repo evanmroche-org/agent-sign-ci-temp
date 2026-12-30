@@ -96,7 +96,7 @@ func CheckCall(h http.Header, key ed25519.PublicKey, host string, body []byte) (
 	if err != nil || strconv.FormatInt(n, 10) != unix {
 		return at, "", false
 	}
-	if b, err := base64.RawURLEncoding.Strict().DecodeString(nonce); err != nil || len(b) != NonceSize {
+	if !is16Bytes(nonce) {
 		return at, "", false
 	}
 	sig, err := base64.StdEncoding.Strict().DecodeString(h.Get(HeaderAuth))

@@ -19,6 +19,7 @@ import (
 	"strings"
 
 	"github.com/evanmroche/agent-sign/relay/internal/apns"
+	"github.com/evanmroche/agent-sign/relay/internal/pushwire"
 )
 
 // Config is the whole setup. It comes from the environment.
@@ -41,7 +42,6 @@ const (
 )
 
 var (
-	hostRE   = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$`)
 	headerRE = regexp.MustCompile(`^[A-Za-z0-9-]+$`)
 	appleRE  = regexp.MustCompile(`^[A-Z0-9]{10}$`)
 	topicRE  = regexp.MustCompile(`^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$`)
@@ -59,7 +59,6 @@ func Load(getenv func(string) string) (*Config, error) {
 		re          *regexp.Regexp
 		want        string
 	}{
-		{"GATEWAY_HOST", c.Host, hostRE, "a host name in lower case, with no port"},
 		{"GATEWAY_APNS_KEY_ID", c.KeyID, appleRE, "the 10 characters of the key ID"},
 		{"GATEWAY_APNS_TEAM_ID", c.TeamID, appleRE, "the 10 characters of the team ID"},
 		{"GATEWAY_APNS_TOPIC", c.Topic, topicRE, "the bundle ID of the app"},
@@ -67,6 +66,9 @@ func Load(getenv func(string) string) (*Config, error) {
 		if len(f.value) > 200 || !f.re.MatchString(f.value) {
 			bad(f.name, f.want)
 		}
+	}
+	if !pushwire.IsHost(c.Host) {
+		bad("GATEWAY_HOST", "a host name in lower case, with no port")
 	}
 	listen := getenv("GATEWAY_LISTEN")
 	if listen == "" {

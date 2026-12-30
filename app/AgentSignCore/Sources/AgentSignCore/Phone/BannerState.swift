@@ -27,17 +27,21 @@ public enum BannerState: Equatable, Sendable {
     case noAddress
     /// The relay says that the last one did not go out.
     case failing
+    /// The owner wants them, but the most relays that can send some to this iPhone have a key already.
+    case tooMany
 
     /// The owner wants them, and the relay can send them.
     public var isWanted: Bool { self == .on || self == .noAddress || self == .failing }
 
     /// `offer`, `status`: what the relay said last, and when. `choice`: the one for `path`. `sent`: what it took last.
-    static func of(_ offer: BannerOffer?, path: BannerPath, choice: Bool?, status: RelayStatus?, at: Date?, sent: PushSent?, token: String?, env: String) -> BannerState {
+    static func of(_ offer: BannerOffer?, path: BannerPath, choice: Bool?, status: RelayStatus?, at: Date?, sent: PushSent?, token: String?, env: String, now: Date) -> BannerState {
         if offer == .notPossible { return .notPossible }
         guard let choice else { return .notAsked }
         guard choice else { return .off }
         guard let token, let sent, sent.env == env else { return .noAddress }
         guard path == .gateway ? sent.ticket?.address == TicketSent.name(token) : sent.token == token else { return .noAddress }
+        // The relay drops a ticket at its end. It may not have said so yet.
+        if path == .gateway, let t = sent.ticket, TimeInterval(t.ends) <= now.timeIntervalSince1970 { return .noAddress }
         // What the relay said before the last send is old.
         guard let push = status?.push, let at, at > sent.at else { return .on }
         switch push.state {

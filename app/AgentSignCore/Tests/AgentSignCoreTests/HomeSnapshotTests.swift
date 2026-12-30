@@ -427,6 +427,7 @@ final class HomeSnapshotTests: XCTestCase {
         let banners: [(BannerState, String?, RelayPageModel.BannerAction?)] = [
             (.off, "Off", .turnOn), (.notAsked, "Off", .turnOn), (.notPossible, "Not possible", nil),
             (.noAddress, nil, .sendAddress), (.failing, "Requests still show in this app.", .askToTurnOff),
+            (.tooMany, "Not possible from more than 16 relays", .askToTurnOff),
         ]
         for (state, text, action) in banners {
             p = page { $0.banners = state }
@@ -553,7 +554,7 @@ final class HomeSnapshotTests: XCTestCase {
         let t = Self.now, sent = PushSent(token: "aa", env: "production", key: nil, app: nil, at: t)
         func state(_ choice: Bool?, _ push: RelayStatus.Push?, at: Date? = nil, sent: PushSent?, token: String? = "aa") -> BannerState {
             .of(push.map { .of($0, topic: "app", env: "production") }, path: .direct, choice: choice, status: push.map { RelayStatus(version: "1", commit: "", push: $0) },
-                at: at ?? t + 1, sent: sent, token: token, env: "production")
+                at: at ?? t + 1, sent: sent, token: token, env: "production", now: t)
         }
         let ok = RelayStatus.Push(mode: "direct", topic: "app", state: "ok")
         XCTAssertEqual(state(nil, ok, sent: nil), .notAsked)

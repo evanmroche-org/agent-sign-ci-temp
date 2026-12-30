@@ -238,6 +238,27 @@ final class PushGatewayTests: XCTestCase {
         Store.setBanners(true, r.fake.relay.rk, by: .gateway)
         do { try await sync(r); XCTFail("a ticket with no notification key") } catch {}
         XCTAssertTrue(r.sent.isEmpty)
+        // The page says why, and the owner can turn them off.
+        let e = engine(), rk = r.fake.relay.rk
+        await e.syncPush()
+        XCTAssertEqual(e.banners(rk), .tooMany)
+        // Another relay went away.
+        push.items["r0"] = nil
+        await e.syncPush()
+        XCTAssertNotNil(r.sent.last?["ticket"])
+        XCTAssertEqual(e.banners(rk), .on)
+    }
+
+    /// The relay still says `ok` from before the end, or gives no answer.
+    func testAnEndedTicketIsNotOn() async throws {
+        let r = try push.pushRelay(status()), rk = r.fake.relay.rk
+        Store.apnsToken = address
+        Store.setBanners(true, rk, by: .gateway)
+        try await sync(r)
+        clock += 90 * 86400 - 1
+        XCTAssertEqual(engine().banners(rk), .on)
+        clock += 1
+        XCTAssertEqual(engine().banners(rk), .noAddress)
     }
 
     func testTheSecretGoesWithTheRelay() async throws {
@@ -447,6 +468,10 @@ final class PushGatewayTests: XCTestCase {
         XCTAssertTrue(PushWire.ticketEndsSoon(relay.rk, now: clock + 76 * day + 1))
         XCTAssertEqual(body(after: 76 * day), plain)
         XCTAssertEqual(body(after: 77 * day), plain + " Open Agent Sign once to keep banners on.")
+        // The owner turned them off, and the relay did not hear of it.
+        Store.setBanners(false, relay.rk, by: .gateway)
+        XCTAssertEqual(body(after: 77 * day), plain)
+        Store.setBanners(true, relay.rk, by: .gateway)
         // The app is open once.
         try await sync(r, after: 77 * day)
         XCTAssertEqual(body(after: 77 * day), plain)

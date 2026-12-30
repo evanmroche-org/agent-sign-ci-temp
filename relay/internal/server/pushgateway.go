@@ -14,7 +14,6 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -35,15 +34,11 @@ const (
 // errTicketDead means that the push service will not take this ticket again.
 var errTicketDead = errors.New("the push service does not take the ticket any more")
 
-// gatewayHostRE takes a host name in small letters only, because the phone and the push service
-// sign this exact text.
-var gatewayHostRE = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$`)
-
 // gatewayHost returns the host in a push_gateway value. The error does not repeat the value, which
 // could hold a password.
 func gatewayHost(s string) (string, error) {
 	host, ok := strings.CutPrefix(s, "https://")
-	if !ok || len(host) > 253 || !gatewayHostRE.MatchString(host) {
+	if !ok || !pushwire.IsHost(host) {
 		return "", errors.New("push_gateway: must be https:// and a host name in small letters, with no user, port, path, or query")
 	}
 	return host, nil
@@ -155,8 +150,10 @@ func (g *gateway) try(ctx context.Context, key ed25519.PrivateKey, body []byte) 
 		e.text += ": " + why
 	}
 	switch resp.StatusCode {
-	case http.StatusForbidden, http.StatusGone:
-		e.dead = true
+	case http.StatusForbidden:
+		e.dead = !*a.OK && a.Error == pushwire.ErrorRevoked
+	case http.StatusGone:
+		e.dead = !*a.OK && (a.Error == pushwire.ErrorTokenDead || a.Error == pushwire.ErrorTicketEnded || a.Error == pushwire.ErrorUnknownKey)
 	case http.StatusBadGateway, http.StatusServiceUnavailable:
 		e.again = true
 	}

@@ -22,7 +22,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/evanmroche/agent-sign/relay/internal/apns"
 	pushservice "github.com/evanmroche/agent-sign/relay/internal/gateway"
 	"github.com/evanmroche/agent-sign/relay/internal/pushwire"
 )
@@ -110,7 +109,7 @@ func TestPushService(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		c := apns.New(cfg.APNsKey, cfg.KeyID, cfg.TeamID, cfg.Topic)
+		c := pushservice.NewPusher(cfg)
 		c.ProdURL, c.DevURL, c.HTTP = apple.hs.URL, "https://development.invalid", apple.hs.Client()
 		return pushservice.New(cfg, c, time.Now, log.New(logs, "", 0))
 	}
@@ -179,6 +178,10 @@ func TestPushService(t *testing.T) {
 	push("off", pushFailing, "it sends no pushes now", 0)
 	service.Store(first)
 	push("on again, with the same ticket", pushOK, "", 1)
+
+	// Only the relay tries again.
+	apple.says(503, "ServiceUnavailable")
+	push("Apple is down", pushFailing, "Apple did not take the push", gatewayTries)
 
 	apple.says(410, "Unregistered")
 	push("a dead address", pushNoAddress, "Apple does not take the push address", 1)

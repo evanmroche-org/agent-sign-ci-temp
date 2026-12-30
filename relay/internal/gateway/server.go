@@ -20,8 +20,6 @@ import (
 )
 
 const (
-	// atApple is the most pushes on their way to Apple at one time.
-	atApple = 100
 	// bodyTime is the longest time to read a body.
 	bodyTime = 2 * time.Second
 	// leftTime is the longest wait for a body that nobody reads. net/http waits for it before it answers.
@@ -39,6 +37,13 @@ type Pusher interface {
 	Send(ctx context.Context, env, deviceToken string, n apns.Notification) error
 }
 
+// NewPusher returns the client for Apple. It makes one try, because a relay tries again itself.
+func NewPusher(cfg *Config) *apns.Client {
+	c := apns.New(cfg.APNsKey, cfg.KeyID, cfg.TeamID, cfg.Topic)
+	c.Once = true
+	return c
+}
+
 // Server answers the relays. Nothing that it logs comes from a call: only fixed words and numbers.
 type Server struct {
 	cfg    *Config
@@ -46,7 +51,6 @@ type Server struct {
 	now    func() time.Time
 	log    *log.Logger
 	limits *limits
-	slots  chan struct{}
 
 	mu     sync.Mutex
 	totals map[string]int
@@ -57,7 +61,7 @@ type Server struct {
 // New returns a server with empty limits.
 func New(cfg *Config, push Pusher, now func() time.Time, logger *log.Logger) *Server {
 	return &Server{cfg: cfg, push: push, now: now, log: logger, limits: newLimits(cfg.DailyCap),
-		slots: make(chan struct{}, atApple), totals: map[string]int{}, since: now(), warned: map[string]time.Time{}}
+		totals: map[string]int{}, since: now(), warned: map[string]time.Time{}}
 }
 
 // HTTP returns the web server around s. Its own log is off, because its lines hold addresses.
@@ -223,7 +227,7 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) (res result) {
 		}
 		return refused(v)
 	}
-	defer func() { s.limits.end(from, res.fault) }()
+	defer func() { s.limits.end(from, res.fault, res.err == pushwire.ErrorClock, s.now()) }()
 	body, ok := readBody(w, r)
 	if !ok {
 		return badRequest
@@ -287,14 +291,7 @@ func (s *Server) checked(r *http.Request, body []byte, from *caller) (res result
 	if c.Expires < now.Add(-pushwire.MaxSkew).Unix() {
 		return badRequest
 	}
-	select {
-	case s.slots <- struct{}{}:
-		defer func() { <-s.slots }()
-	default:
-		s.warn("too many pushes at one time")
-		return off
-	}
-	p, v := s.limits.take(from, s.limits.key("nonce", string(t.Key)+nonce), s.limits.key("ticket", t.ID), s.limits.key("phone", t.Token), now)
+	p, v := s.limits.take(from, s.limits.key("nonce", string(t.Key)+nonce), s.limits.key("ticket", t.ID), s.limits.key("phone", t.Token), at, now)
 	if p == nil {
 		if v.capped {
 			s.warn("the daily cap is reached")
@@ -302,7 +299,16 @@ func (s *Server) checked(r *http.Request, body []byte, from *caller) (res result
 		return refused(v)
 	}
 	defer func() {
-		n := s.limits.pushed(from, p, res.dead, res.status == http.StatusOK, s.now())
+		how := unsentPush // also after a crash
+		switch {
+		case res.dead:
+			how = deadPush
+		case res.status == http.StatusOK:
+			how = goodPush
+		case res.status == http.StatusTooManyRequests:
+			how = refusedPush
+		}
+		n := s.limits.pushed(from, p, how, s.now())
 		switch {
 		case !res.dead:
 		case n >= deadMost:

@@ -20,7 +20,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/evanmroche/agent-sign/relay/internal/apns"
 	"github.com/evanmroche/agent-sign/relay/internal/gateway"
 )
 
@@ -60,7 +59,7 @@ func serve(ctx context.Context, getenv func(string) string, logger *log.Logger) 
 	if err != nil {
 		return err
 	}
-	s := gateway.New(cfg, apns.New(cfg.APNsKey, cfg.KeyID, cfg.TeamID, cfg.Topic), time.Now, logger)
+	s := gateway.New(cfg, gateway.NewPusher(cfg), time.Now, logger)
 	go s.Run(ctx)
 	srv := s.HTTP()
 	failed := make(chan error, 1)

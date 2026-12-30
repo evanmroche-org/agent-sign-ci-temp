@@ -56,6 +56,8 @@ public final class PhoneEngine: ObservableObject {
     /// Why each kind of call failed last, by rk. No entry: the last call worked, or there was none.
     @Published public private(set) var pollFaults: [String: RelayFault] = [:]
     @Published public private(set) var pushFaults: [String: RelayFault] = [:]
+    /// The relays that get no ticket, because too many others have a notification key.
+    private var tooMany: Set<String> = []
     @Published public private(set) var keyFaults: [String: RelayFault] = [:]
     @Published public private(set) var statuses: [String: (status: RelayStatus, at: Date)] = [:]
     /// The relays that are being removed. Nothing else asks them.
@@ -296,8 +298,9 @@ public final class PhoneEngine: ObservableObject {
 
     public func banners(_ rk: String) -> BannerState {
         let s = statuses[rk], path = path(rk)
-        return .of(offer(rk), path: path, choice: Store.banners(rk, by: path), status: s?.status, at: s?.at, sent: Store.pushSent(rk),
-                   token: Store.apnsToken, env: Store.apnsEnv)
+        let state = BannerState.of(offer(rk), path: path, choice: Store.banners(rk, by: path), status: s?.status, at: s?.at, sent: Store.pushSent(rk),
+                                   token: Store.apnsToken, env: Store.apnsEnv, now: services.now())
+        return state == .noAddress && path == .gateway && tooMany.contains(rk) ? .tooMany : state
     }
 
     private func path(_ rk: String) -> BannerPath {
@@ -323,9 +326,12 @@ public final class PhoneEngine: ObservableObject {
     private func tookPush(_ relay: Relay, _ answer: Result<Void, Error>) {
         let now = services.now(), rk = relay.rk
         switch answer {
-        case .success: pushFaults[rk] = nil
+        case .success:
+            tooMany.remove(rk)
+            pushFaults[rk] = nil
         case .failure(let error):
             if error is CancellationError { return }
+            if error is TooManyRelays { tooMany.insert(rk) } else { tooMany.remove(rk) }
             pushFaults[rk] = fault(error, after: pushFaults[rk], at: now)
         }
         Store.noteMissing(\.addressMissing, banners(rk) == .noAddress, rk: rk, at: now)
@@ -444,6 +450,7 @@ public final class PhoneEngine: ObservableObject {
         statuses[rk] = nil
         pollFaults[rk] = nil
         pushFaults[rk] = nil
+        tooMany.remove(rk)
         keyFaults[rk] = nil
     }
 }
