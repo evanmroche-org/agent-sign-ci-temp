@@ -140,6 +140,7 @@ func TestRefusals(t *testing.T) {
 		{"token long", tok(func(s string) string { return strings.Repeat("a", 201) }), 400, "bad_request"},
 		{"short key", ticket(func(x *pushwire.Ticket) { x.Key = x.Key[1:] }), 400, "bad_request"},
 		{"short rev", ticket(func(x *pushwire.Ticket) { x.Revoke = x.Revoke[1:] }), 400, "bad_request"},
+		{"id with a line break", ticket(func(x *pushwire.Ticket) { x.ID += "\n" }), 400, "bad_request"},
 		{"bad id", ticket(func(x *pushwire.Ticket) { x.ID = "x" }), 400, "bad_request"},
 		{"in 10 years", ticket(func(x *pushwire.Ticket) { x.Exp = now.AddDate(10, 0, 0).Unix() }), 400, "bad_request"},
 		{"in 92 days", ticket(func(x *pushwire.Ticket) { x.Exp = now.Add(92 * day).Unix() }), 400, "bad_request"},
@@ -189,16 +190,18 @@ func TestClockAnswer(t *testing.T) {
 }
 
 // The expiry comes from the clock of the relay too. So a slow relay must hear about its clock, and not that its
-// call is bad. It is no failure either.
+// call is bad. Some of these calls are no failure either.
 func TestSlowClockIsNoBadRequest(t *testing.T) {
-	e := newEnv(t)
-	r := newRelay(e, token(1))
 	for _, slow := range []time.Duration{5 * time.Minute, day} {
+		e := newEnv(t)
+		r := newRelay(e, token(1))
 		at := e.clock.now().Add(-slow)
 		body := r.body(t, e, func(c *pushwire.PushCall) { c.Expires = at.Add(time.Minute).Unix() })
-		for range addressFails + 1 {
+		for range addressClocks + addressFails {
 			want(t, slow.String(), do(e, r.request(body, testHost, at)), 401, "clock")
 		}
+		// A caller that does not listen waits in the end.
+		want(t, slow.String(), do(e, r.request(body, testHost, at)), 429, "slow_down")
 	}
 }
 
@@ -361,20 +364,80 @@ func TestManyCalls(t *testing.T) {
 	if ok.Load() > relays*ticketShort || int(ok.Load()) != len(e.sent()) || ok.Load()+slow.Load()+busy.Load() != relays*calls {
 		t.Errorf("%d ok, %d slow, %d busy, %d at Apple", ok.Load(), slow.Load(), busy.Load(), len(e.sent()))
 	}
-	if len(e.slots) != 0 {
-		t.Errorf("%d slots are not free", len(e.slots))
+	if e.limits.open != 0 {
+		t.Errorf("%d calls stay open", e.limits.open)
 	}
 }
 
-func TestNoRoomAtApple(t *testing.T) {
+// All open calls can be at Apple. The checks before Apple come first, so a copy is no "off".
+func TestOpenCallsAtApple(t *testing.T) {
 	e := newEnv(t)
-	for range atApple {
-		e.slots <- struct{}{}
+	stop := make(chan struct{})
+	var there atomic.Int32
+	e.push = pushFunc(func(context.Context, string, string) error { there.Add(1); <-stop; return nil })
+	var wg sync.WaitGroup
+	send := func(i int) *relay {
+		r := newRelay(e, token(i))
+		r.addr = fmt.Sprintf("192.0.2.%d:1", i/addressOpen)
+		return r
 	}
+	copied := send(0)
+	copied.addr = "192.0.2.250:1"
+	body := copied.body(t, e, nil)
+	first := copied.request(body, testHost, e.clock.now())
+	again := copied.request(body, testHost, e.clock.now())
+	again.Header = first.Header.Clone()
+	wg.Go(func() { want(t, "first", do(e, first), 200, "") })
+	for i := range allOpen - 2 {
+		wg.Go(func() { want(t, "open", send(i).call(t, e, nil), 200, "") })
+	}
+	for end := time.Now().Add(10 * time.Second); there.Load() < allOpen-1; time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			t.Errorf("%d pushes at Apple", there.Load())
+			break
+		}
+	}
+	want(t, "copy", do(e, again), 401, "bad_auth")
+	wg.Go(func() { want(t, "last", send(allOpen).call(t, e, nil), 200, "") })
+	for end := time.Now().Add(10 * time.Second); there.Load() < allOpen && time.Now().Before(end); time.Sleep(time.Millisecond) {
+	}
+	want(t, "one more", send(allOpen+addressOpen).call(t, e, nil), 503, "off")
+	close(stop)
+	wg.Wait()
+}
+
+// Apple is down. That uses up no limit of the day, but one address cannot send to Apple without end.
+func TestAppleDown(t *testing.T) {
+	e := newEnv(t, func(c *Config) { c.DailyCap = 3 })
+	for _, answer := range []http.HandlerFunc{says(503, "ServiceUnavailable"), says(500, "InternalServerError"), says(403, "InvalidProviderToken")} {
+		e.apple(answer)
+		for i := range 20 {
+			want(t, "down", newRelay(e, token(i)).call(t, e, nil), 502, "apple")
+		}
+	}
+	want(t, "the brake", newRelay(e, token(100)).call(t, e, nil), 429, "slow_down")
+	if n := len(e.limits.tickets) + len(e.limits.phones); n != 0 || e.limits.total.n != 0 || e.limits.dead.n != 0 {
+		t.Errorf("%d entries, %d of the day, %d dead", n, e.limits.total.n, e.limits.dead.n)
+	}
+	e.apple(nil)
 	r := newRelay(e, token(1))
-	want(t, "full", r.call(t, e, nil), 503, "off")
-	<-e.slots
-	want(t, "room", r.call(t, e, nil), 200, "")
+	r.addr = "192.0.2.77:1"
+	r.pushes(t, e, 3, 200)
+	r.pushes(t, e, 1, 429)
+	e.clock.add(day)
+	newRelay(e, token(100)).pushes(t, e, 1, 200)
+}
+
+// The relay tries again itself, so the service makes one try. Only a refused JWT gets a second one.
+func TestOneTryAtApple(t *testing.T) {
+	for reason, c := range map[string]struct{ status, tries int }{"ServiceUnavailable": {503, 1}, "TooManyRequests": {429, 1}, "ExpiredProviderToken": {403, 2}} {
+		e := newEnv(t)
+		e.apple(says(c.status, reason))
+		newRelay(e, token(1)).call(t, e, nil)
+		if n := len(e.sent()); n != c.tries {
+			t.Errorf("%s: %d tries, want %d", reason, n, c.tries)
+		}
+	}
 }
 
 // Marked values go through each path, over real connections. No output holds one of them.

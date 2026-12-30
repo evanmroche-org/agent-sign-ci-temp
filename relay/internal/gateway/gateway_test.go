@@ -20,7 +20,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/evanmroche/agent-sign/relay/internal/apns"
 	"github.com/evanmroche/agent-sign/relay/internal/pushwire"
 )
 
@@ -110,9 +109,10 @@ func newEnv(t testing.TB, change ...func(*Config)) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := apns.New(apnsKey, "KEYKEYKEY1", "TEAMTEAM01", "com.example.agentsign")
+	cfg := &Config{Host: testHost, DailyCap: defaultCap, TicketKeys: map[byte]*ecdh.PrivateKey{7: k},
+		APNsKey: apnsKey, KeyID: "KEYKEYKEY1", TeamID: "TEAMTEAM01", Topic: "com.example.agentsign"}
+	c := NewPusher(cfg)
 	c.ProdURL, c.DevURL, c.HTTP = srv.URL, "https://development.invalid", srv.Client()
-	cfg := &Config{Host: testHost, DailyCap: defaultCap, TicketKeys: map[byte]*ecdh.PrivateKey{7: k}}
 	for _, f := range change {
 		f(cfg)
 	}

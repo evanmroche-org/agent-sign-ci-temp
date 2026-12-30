@@ -7,6 +7,8 @@ import (
 	"net/netip"
 	"sync"
 	"time"
+
+	"github.com/evanmroche/agent-sign/relay/internal/pushwire"
 )
 
 // The limits (design: "The push service").
@@ -21,7 +23,12 @@ const (
 	addressCalls = 600 // an hour
 	addressFails = 60  // an hour
 	addressOpen  = 5   // at one time
-	networkShare = 10
+	// addressUnsent is the most pushes in shortTime that Apple did not take for a reason of its own. They use up no
+	// other limit, so this one keeps a stranger from sending them without end.
+	addressUnsent = 60
+	// addressClocks is how many calls with a wrong clock are no failure, in an hour.
+	addressClocks = 20
+	networkShare  = 10
 
 	// allOpen is the most open calls of all callers. hard_limit in fly.toml must be higher.
 	allOpen = 200
@@ -31,9 +38,8 @@ const (
 	deadTokens = 2000
 	deadMost   = 5000
 
-	// nonceLife is longer than a call can stay good: its time can be 2 minutes ahead, and then it
-	// is good for 4 minutes.
-	nonceLife = 5 * time.Minute
+	// nonceLife starts at the time that the call names. It is longer than a call can stay good.
+	nonceLife = pushwire.MaxSkew + time.Minute
 	// fullWait is what a caller waits when a table has no room.
 	fullWait = time.Minute
 )
@@ -43,7 +49,9 @@ const (
 const (
 	maxNetworks = 100000
 	maxHosts    = 50000
-	maxPushes   = 2 * maxCap
+	// maxNetworkHosts is the most /64s of one /48 with limits of their own. So one /48 cannot fill the table.
+	maxNetworkHosts = 250
+	maxPushes       = 2 * maxCap
 )
 
 // window counts in a fixed time that starts with the first use.
@@ -80,8 +88,12 @@ func (w *window) giveBack(start time.Time) {
 type key [16]byte
 
 type address struct {
-	calls, fails, dead window
-	open               int
+	calls, fails, dead, unsent, clocks window
+
+	open int
+	// For a /48: its entries in hosts. For a /64: the /48 that counts it.
+	hosts   int
+	network key
 	// good is when Apple last took a push from here.
 	good time.Time
 }
@@ -98,7 +110,7 @@ type limits struct {
 	open     int
 	tickets  map[key]pushes
 	phones   map[key]pushes
-	nonces   map[key]time.Time
+	nonces   map[key]time.Time // the time that each call names
 	total    window
 	dead     window
 }
@@ -162,8 +174,12 @@ func (l *limits) begin(addr netip.Addr, now time.Time) (*caller, verdict) {
 	var entries []address
 	for _, p := range all {
 		a, known := p.table[p.key]
-		if !known && p.share == 1 && len(all) > 1 && len(l.hosts) >= maxHosts {
-			continue // the limits of the /48 still count
+		if !known && p.share == 1 && len(all) > 1 {
+			if len(l.hosts) >= maxHosts || entries[0].hosts >= maxNetworkHosts {
+				continue // the limits of the /48 still count
+			}
+			entries[0].hosts++
+			a.network = all[0].key
 		}
 		if !known && len(p.table) >= maxNetworks {
 			return nil, verdict{wait: fullWait}
@@ -207,13 +223,20 @@ func (c *caller) change(f func(*place, *address)) {
 	}
 }
 
-// end closes a call. The reserved failure stays only when the call was at fault.
-func (l *limits) end(c *caller, fault bool) {
+// end closes a call. The reserved failure stays only when the call was at fault. A wrong clock is a fault
+// only after some calls: an honest relay must hear about its clock.
+func (l *limits) end(c *caller, fault, clock bool, now time.Time) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.open--
 	c.change(func(p *place, a *address) {
 		a.open--
+		if clock && a.clocks.wait(now, addressClocks*p.share, time.Hour) > 0 {
+			return
+		}
+		if clock {
+			a.clocks.n++
+		}
 		if !fault {
 			a.fails.giveBack(p.fails)
 		}
@@ -236,11 +259,11 @@ func (l *limits) deadWait(c *caller, now time.Time) (v verdict) {
 	}
 	known := false
 	c.change(func(p *place, a *address) {
-		if a.dead.wait(now, p.share, time.Hour) > 0 {
+		if own := a.dead.wait(now, p.share, time.Hour); own > 0 {
 			if a.dead.n-(a.open-1) < p.share {
 				v.busy = true // the other open calls can give it back
 			} else {
-				v.wait = wait
+				v.wait = max(v.wait, min(wait, own))
 			}
 		}
 		known = known || p.share == 1 && !a.good.IsZero() && now.Sub(a.good) < day
@@ -253,8 +276,8 @@ func (l *limits) deadWait(c *caller, now time.Time) (v verdict) {
 
 // take looks at the nonce and then at each limit. It keeps the nonce and counts the push only when
 // all of them pass. So a refused call takes no memory, and its copy can do no more than the call.
-// It also reserves a dead push address, as begin reserves a failure.
-func (l *limits) take(c *caller, nonce, ticket, phone key, now time.Time) (*push, verdict) {
+// It also reserves a dead push address, as begin reserves a failure. at is the time that the call names.
+func (l *limits) take(c *caller, nonce, ticket, phone key, at, now time.Time) (*push, verdict) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if _, seen := l.nonces[nonce]; seen {
@@ -262,6 +285,9 @@ func (l *limits) take(c *caller, nonce, ticket, phone key, now time.Time) (*push
 	}
 	t, p := l.tickets[ticket], l.phones[phone]
 	v := l.deadWait(c, now)
+	c.change(func(p *place, a *address) {
+		v.wait = max(v.wait, a.unsent.wait(now, addressUnsent*p.share, shortTime))
+	})
 	v.wait = max(v.wait, t.short.wait(now, ticketShort, shortTime), t.day.wait(now, ticketDay, day),
 		p.short.wait(now, phoneShort, shortTime), p.day.wait(now, phoneDay, day))
 	if len(l.nonces) >= maxPushes || len(l.tickets) >= maxPushes || len(l.phones) >= maxPushes {
@@ -276,32 +302,48 @@ func (l *limits) take(c *caller, nonce, ticket, phone key, now time.Time) (*push
 	for _, w := range []*window{&t.short, &t.day, &p.short, &p.day, &l.total, &l.dead} {
 		w.n++
 	}
-	c.change(func(at *place, a *address) {
-		a.dead.wait(now, at.share, time.Hour)
+	c.change(func(p *place, a *address) {
+		a.dead.wait(now, p.share, time.Hour)
 		a.dead.n++
-		at.dead = a.dead.start
+		p.dead = a.dead.start
 	})
-	l.tickets[ticket], l.phones[phone], l.nonces[nonce] = t, p, now
+	l.tickets[ticket], l.phones[phone], l.nonces[nonce] = t, p, at
 	return &push{ticket: ticket, phone: phone, t: t, p: p, total: l.total.start, dead: l.dead.start}, verdict{}
 }
 
-// pushed ends a push. A dead push address gives back its place in the daily cap and in the tables,
-// because no phone got a banner. Any other answer gives back the reserved dead push address.
+// outcome is how a push ended at Apple.
+type outcome int
+
+const (
+	refusedPush outcome = iota // Apple refused it, because of the phone
+	goodPush
+	deadPush   // Apple does not take the push address
+	unsentPush // Apple did not take it for a reason of its own, or gave no answer
+)
+
+// pushed ends a push. A dead push address and an unsent push give back their place in the daily cap and in the
+// tables, because no phone got a banner. Any other answer than a dead push address gives back the reserved one.
 // It returns the number of dead push addresses in this hour.
-func (l *limits) pushed(c *caller, p *push, dead, good bool, now time.Time) int {
+func (l *limits) pushed(c *caller, p *push, how outcome, now time.Time) int {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if dead {
+	if how == deadPush || how == unsentPush {
 		l.total.giveBack(p.total)
 		undo(l.tickets, p.ticket, p.t)
 		undo(l.phones, p.phone, p.p)
+	}
+	if how == deadPush {
 		return l.dead.n
 	}
 	l.dead.giveBack(p.dead)
 	c.change(func(at *place, a *address) {
 		a.dead.giveBack(at.dead)
-		if good && at.share == 1 {
+		if how == goodPush && at.share == 1 {
 			a.good = now
+		}
+		if how == unsentPush {
+			a.unsent.wait(now, addressUnsent*at.share, shortTime)
+			a.unsent.n++
 		}
 	})
 	return l.dead.n
@@ -326,11 +368,17 @@ func undo(m map[key]pushes, k key, old pushes) {
 func (l *limits) sweep(now time.Time) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	for _, m := range []map[key]address{l.networks, l.hosts} {
+	// The /64s first: a /48 stays as long as it counts one of them.
+	for _, m := range []map[key]address{l.hosts, l.networks} {
 		for k, a := range m {
-			if a.open == 0 && a.calls.over(now, time.Hour) && a.fails.over(now, time.Hour) && a.dead.over(now, time.Hour) &&
-				now.Sub(a.good) >= day {
-				delete(m, k)
+			if a.open > 0 || a.hosts > 0 || now.Sub(a.good) < day || !a.calls.over(now, time.Hour) || !a.fails.over(now, time.Hour) ||
+				!a.dead.over(now, time.Hour) || !a.unsent.over(now, shortTime) || !a.clocks.over(now, time.Hour) {
+				continue
+			}
+			delete(m, k)
+			if n, ok := l.networks[a.network]; ok {
+				n.hosts--
+				l.networks[a.network] = n
 			}
 		}
 	}
@@ -341,6 +389,7 @@ func (l *limits) sweep(now time.Time) {
 			}
 		}
 	}
+	// This compares the clock on the wall, as the check of the call does. A clock that goes back keeps a nonce longer.
 	for k, at := range l.nonces {
 		if now.Sub(at) >= nonceLife {
 			delete(l.nonces, k)
