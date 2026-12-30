@@ -17,6 +17,11 @@ release gets fixes.
 - **Banners without an Apple key.** A relay can send banners through the publisher's push service. Update the relay, then
   add `push_gateway` to its config. Remove it before a rollback.
 
+### Updates
+
+- **Broken signatures.** A commit with a signature that git cannot read no longer stops the updates of a relay or of the
+  Mac app. It counts as a commit with no signature.
+
 ### Downloads
 
 - **Files for each release.** GitHub Releases has the relay, the Mac app, and the helpers of `contrib/`. The guide says

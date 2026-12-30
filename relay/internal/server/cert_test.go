@@ -326,6 +326,7 @@ func mustDecode(t *testing.T, s string) []byte {
 }
 
 func TestCertTimeout(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, func(c *Config) { c.TimeoutSeconds = 1 })
 	key, code := h.newLink()
 	h.relayPub = key

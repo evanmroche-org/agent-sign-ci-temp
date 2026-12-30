@@ -73,9 +73,12 @@ func fakeKeygen(t *testing.T) (string, string) {
 	return script, out
 }
 
+// noExitSleep: with -race a process sleeps for a second before it exits. These short ones have no need of that.
+const noExitSleep = "GORACE=atexit_sleep_ms=0"
+
 func run(t *testing.T, sock, keygen string, args ...string) error {
 	cmd := exec.Command(os.Args[0], args...)
-	cmd.Env = append(os.Environ(), "AGENT_SIGN_GIT_AS_MAIN=1", "SSH_AUTH_SOCK="+sock, "AGENT_SIGN_SSH_KEYGEN="+keygen, "AGENT_SIGN_PREFER=")
+	cmd.Env = append(os.Environ(), "AGENT_SIGN_GIT_AS_MAIN=1", noExitSleep, "SSH_AUTH_SOCK="+sock, "AGENT_SIGN_SSH_KEYGEN="+keygen, "AGENT_SIGN_PREFER=")
 	// The developer's own git config may set agent-sign.prefer.
 	cmd.Env = append(cmd.Env, noGitConfig...)
 	// Not in this repo: its remote would reach the agent.
@@ -170,7 +173,7 @@ func payloadAgent(t *testing.T) (string, chan []byte) {
 
 func runEnv(t *testing.T, sock, keygen string, env []string, args ...string) error {
 	cmd := exec.Command(os.Args[0], args...)
-	cmd.Env = append(os.Environ(), "AGENT_SIGN_GIT_AS_MAIN=1", "SSH_AUTH_SOCK="+sock, "AGENT_SIGN_SSH_KEYGEN="+keygen)
+	cmd.Env = append(os.Environ(), "AGENT_SIGN_GIT_AS_MAIN=1", noExitSleep, "SSH_AUTH_SOCK="+sock, "AGENT_SIGN_SSH_KEYGEN="+keygen)
 	cmd.Env = append(cmd.Env, env...)
 	// Not in this repo, unless the test names a folder: its remote would reach the agent.
 	cmd.Dir = t.TempDir()

@@ -571,8 +571,7 @@ Agent Sign Desk does these steps for you
 ## Tests
 
 ```bash
-cd app/AgentSignCore
-swift test
+app/AgentSignCore/Tests/run.sh
 ```
 
 This runs `AgentSignCoreTests` and `AgentSignDeskTests` (the updates). `app/desk/check.sh` runs them,
@@ -589,6 +588,7 @@ Approve. To add a sample, make a subclass of `SampleSet` in a file of its own: n
 | `app/ui/check.sh quick desk.` | Checks the Mac states that start with `desk.`, and writes them as PNG files |
 | `agent-sign-desk gallery desk.ready` | Shows one sample on the screen (debug build) |
 | `app/build.sh ui` | Tests the iPhone samples in the simulator: pictures, buttons, and the accessibility audit |
+| `app/ui/simulator.sh <name>` | Makes a new simulator that does not start many services of iOS. CI uses it for the UI tests |
 
 The checks fail for a wrong Approve or Deny button, for an empty picture, and for a long text whose end is
 not on the picture. They do not say that a screen looks good: open the pictures.

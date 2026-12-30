@@ -48,8 +48,8 @@ final class DeskPhaseTests: XCTestCase {
         XCTAssertEqual(q.owner.shown.suffix(2), [.sending(.deny), .denied])
         // The next one like it says so.
         q.add("c", to: h)
-        _ = await d.pollOnce()
-        XCTAssertEqual(q.owner.asked.map(\.deniedMinutesAgo), [nil, nil, 1])
+        let lines = await d.pollOnce()
+        XCTAssertEqual(q.owner.asked.map(\.deniedMinutesAgo), [nil, nil, 1], "\(lines)")
         XCTAssertEqual(q.owner.asked.map(\.requestNumber), [1, 2, 3])
     }
 
@@ -316,8 +316,7 @@ final class DeskPhaseTests: XCTestCase {
         try await q.wait("the card") { self.q.owner.cardCount == 1 }
         q.add("b", to: h, subject: "second", seconds: 20)
         q.add("c", to: h, subject: "third", seconds: 30)
-        d.startPolls()
-        try await q.wait("all three") { self.q.owner.locked { lists.last?.count } == 3 }
+        try await q.wait("all three", polls: d) { self.q.owner.locked { lists.last?.count } == 3 }
         XCTAssertEqual(q.owner.locked { lists.last!.map(\.act) }, ["Sign commit “first”", "Sign commit “second”", "Sign commit “third”"], "the open one first")
         XCTAssertEqual(q.owner.locked { q.owner.othersWaiting.last }, 2)
         for _ in 0..<3 { hold.signal() }

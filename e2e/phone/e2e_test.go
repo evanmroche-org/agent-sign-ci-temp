@@ -481,7 +481,7 @@ func mustEnd(t *testing.T, busy <-chan result) {
 // time from sshd's own log line, keeps the session until then, and then ends it.
 func testUnlockAndHostCap(t *testing.T, p *Phone) {
 	// Shorter than the card offers, so the test does not wait 15 minutes.
-	out, until := unlock(t, p, 25*time.Second)
+	out, until := unlock(t, p, 15*time.Second)
 	contains(t, out, "Unlocked until")
 	contains(t, must(t, "", throughMaster("echo", "VIA-MASTER")...), "VIA-MASTER")
 	// A busy master does not close by its own idle timer. Only the server's cap can end it.

@@ -284,25 +284,30 @@ final class CardViewTests: XCTestCase {
         let build = Bundle(for: Self.self).bundleURL.deletingLastPathComponent()
         let modules = build.appendingPathComponent("Modules")
         guard FileManager.default.fileExists(atPath: modules.path) else { throw XCTSkip("no modules beside the tests") }
-        func compiles(_ code: String) throws -> Bool {
-            let file = FileManager.default.temporaryDirectory.appendingPathComponent("claim-\(UUID().uuidString).swift")
-            try "import AgentSignCore\nlet claim = Claim(\"web-01\")!\n\(code)\n".write(to: file, atomically: true, encoding: .utf8)
-            defer { try? FileManager.default.removeItem(at: file) }
-            let p = Process()
-            p.executableURL = URL(fileURLWithPath: "/usr/bin/xcrun")
-            p.arguments = ["swiftc", "-typecheck", "-swift-version", "5", "-I", modules.path, "-target", "x86_64-apple-macos14.0", file.path]
-            #if arch(arm64)
-            p.arguments?[7] = "arm64-apple-macos14.0"
-            #endif
-            p.standardError = FileHandle.nullDevice
-            try p.run()
-            p.waitUntilExit()
-            return p.terminationStatus == 0
+        // One run of the compiler for all lines: each run loads SwiftUI again.
+        let good = ["_ = CheckedRow(\"Host\", \"web-01\")", "_ = ClaimRow(\"Host\", claim)",
+                    "let f = { @MainActor in FactGroup([CheckedRow(\"Host\", \"web-01\")]) }"]
+        let bad = ["_ = CheckedRow(\"Host\", claim)", "let g = { @MainActor in FactGroup([ClaimRow(\"Host\", claim)]) }"]
+        let lines = ["import AgentSignCore", "let claim = Claim(\"web-01\")!"] + good + bad
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("claim-\(UUID().uuidString).swift")
+        try (lines.joined(separator: "\n") + "\n").write(to: file, atomically: true, encoding: .utf8)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let p = Process(), out = Pipe()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/xcrun")
+        p.arguments = ["swiftc", "-typecheck", "-swift-version", "5", "-I", modules.path, "-target", "x86_64-apple-macos14.0", file.path]
+        #if arch(arm64)
+        p.arguments?[7] = "arm64-apple-macos14.0"
+        #endif
+        p.standardError = out
+        try p.run()
+        let said = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        p.waitUntilExit()
+        // "<file>:<line>:<column>: error: ...". An error with no line, such as a missing module, has the line 0.
+        let refused = said.split(separator: "\n").filter { $0.contains("error:") && !$0.hasPrefix(" ") }.map { e -> Int in
+            let parts = e.components(separatedBy: file.lastPathComponent + ":")
+            return parts.count == 2 ? Int(parts[1].prefix { $0.isNumber }) ?? 0 : 0
         }
-        XCTAssertTrue(try compiles("_ = CheckedRow(\"Host\", \"web-01\")\n_ = ClaimRow(\"Host\", claim)"))
-        XCTAssertFalse(try compiles("_ = CheckedRow(\"Host\", claim)"))
-        XCTAssertTrue(try compiles("let f = { @MainActor in FactGroup([CheckedRow(\"Host\", \"web-01\")]) }"))
-        XCTAssertFalse(try compiles("let f = { @MainActor in FactGroup([ClaimRow(\"Host\", claim)]) }"))
+        XCTAssertEqual(Set(refused), Set(lines.indices.suffix(bad.count).map { $0 + 1 }), said)
     }
 
     // MARK: Keyboard

@@ -38,8 +38,14 @@ final class CardModelTests: XCTestCase {
 
     /// Every text in a value, but not what is under `claims`.
     static func strings(_ value: Any, skip: Set<String> = ["claims"]) -> [String] {
-        if let s = value as? String { return [s] }
-        return Mirror(reflecting: value).children.flatMap { c in skip.contains(c.label ?? "") ? [] : strings(c.value, skip: skip) }
+        var out: [String] = []
+        // One array for all levels: the tests with random input come here 52,000 times.
+        func add(_ value: Any) {
+            if let s = value as? String { return out.append(s) }
+            for c in Mirror(reflecting: value).children where c.label.map(skip.contains) != true { add(c.value) }
+        }
+        add(value)
+        return out
     }
 
     // MARK: Approve

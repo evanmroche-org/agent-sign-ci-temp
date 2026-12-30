@@ -9,6 +9,32 @@ import XCTest
 final class GalleryUITests: XCTestCase {
     private let env = ProcessInfo.processInfo.environment
 
+    /// Every element of one look, from the front of the tree to its end. Each query and each property of an XCUIElement
+    /// is a look of its own, and takes as long.
+    @MainActor private struct Screen {
+        let elements: [XCUIElementSnapshot]
+        /// The texts of the bars of iOS.
+        let bars: Set<String>
+        var frame: CGRect { elements[0].frame }
+
+        init(_ app: XCUIApplication) throws {
+            func all(_ e: XCUIElementSnapshot) -> [XCUIElementSnapshot] { [e] + e.children.flatMap(all) }
+            elements = all(try app.snapshot())
+            bars = Set(elements.filter { $0.elementType == .navigationBar }.flatMap { $0.children.flatMap(all) }.map(\.label))
+        }
+
+        subscript(id: String) -> XCUIElementSnapshot? { elements.first { $0.identifier == id } }
+
+        /// Nil: there is none. Two with one ID are a fault.
+        func one(_ id: String) throws -> XCUIElementSnapshot? {
+            let all = elements.filter { $0.identifier == id }
+            if all.count > 1 { throw Several(errorDescription: "\(all.count) elements have the ID \(id)") }
+            return all.first
+        }
+    }
+
+    private struct Several: LocalizedError { let errorDescription: String? }
+
     /// A finding of the audit that is no fault. It is still printed. Add a line only after a look at the
     /// picture, for as few states and elements as possible.
     private struct Exception {
@@ -21,21 +47,21 @@ final class GalleryUITests: XCTestCase {
         var approveIsOff = false
         let why: String
         /// Nil: the audit read a text from the picture and names no element.
-        let fits: (XCUIElement?, XCUIApplication) -> Bool
+        let fits: (XCUIElementAttributes?, Screen) -> Bool
     }
 
-    private static func label(_ pattern: String) -> (XCUIElement?, XCUIApplication) -> Bool {
+    private static func label(_ pattern: String) -> (XCUIElementAttributes?, Screen) -> Bool {
         { e, _ in e?.label.range(of: "^(\(pattern))$", options: .regularExpression) != nil }
     }
-    private static let noElement: (XCUIElement?, XCUIApplication) -> Bool = { e, _ in e == nil }
+    private static let noElement: (XCUIElementAttributes?, Screen) -> Bool = { e, _ in e == nil }
     /// The part of the card that scrolls goes on under its footer, which begins over the time or the result.
-    private static let underTheFooter: (XCUIElement?, XCUIApplication) -> Bool = { e, app in
+    private static let underTheFooter: (XCUIElementAttributes?, Screen) -> Bool = { e, screen in
         // Never for the footer itself.
         guard let e, e.label.range(of: "^(Deny|Approve|Try|Close|Open|Check|Read the|[0-9]+ s)", options: .regularExpression) == nil else { return false }
-        let first = ["card.timeleft", "card.result"].map { app.descendants(matching: .any)[$0] }.first { $0.exists }
+        let first = screen["card.timeleft"] ?? screen["card.result"]
         // The space over the footer, and the fade over that: Theme.Size.scrollFade.
         let gap: CGFloat = 12 + 32
-        return first.map { e.frame.maxY > $0.frame.minY - gap && e.frame.minY < app.frame.maxY && e.identifier != $0.identifier } ?? false
+        return first.map { e.frame.maxY > $0.frame.minY - gap && e.frame.minY < screen.frame.maxY && e.identifier != $0.identifier } ?? false
     }
     private static let cards = ["card.", "phase.", "refused.", "fit.", "stress.", "demo."]
     private static let alerts = ["detail.banners.change", "detail.relay.remove__", "detail.settings.removeall"]
@@ -45,17 +71,17 @@ final class GalleryUITests: XCTestCase {
         .init(kind: .all, why: "The mark of the gallery is not in the app.") { e, _ in e?.identifier == "gallery.state" },
 
         // Dynamic Type. The pictures with the size accessibility5 show each screen in the largest text.
-        .init(kind: .dynamicType, says: "partially", why: "iOS stops the text of its bars at a size.") { e, app in
+        .init(kind: .dynamicType, says: "partially", why: "iOS stops the text of its bars at a size.") { e, screen in
             guard let e, e.elementType == .button || e.elementType == .staticText else { return false }
-            return app.navigationBars.descendants(matching: .any).matching(NSPredicate(format: "label == %@", e.label)).firstMatch.exists
+            return screen.bars.contains(e.label)
         },
         .init(kind: .dynamicType, says: "partially", states: cards,
               why: "Theme.TextLimit: the header, the time, the pinned line and the band stop growing, so that Deny and Approve stay on the screen.",
               fits: label("SSH login|SSH access|Git commit|Git tag|Request|build.vm|mac.mini|Demo|DEMO|Nothing here is real|[0-9]+ s left|[0-9]+ warnings|Closing does not deny.*")),
         .init(kind: .dynamicType, says: "partially",
-              why: "The text over it grows and pushes it off the screen, so the audit cannot follow it to the last size.") { e, app in
+              why: "The text over it grows and pushes it off the screen, so the audit cannot follow it to the last size.") { e, screen in
             guard let e else { return false }
-            return e.frame.minY > app.frame.height / 4
+            return e.frame.minY > screen.frame.height / 4
         },
         .init(kind: .dynamicType, says: "partially", states: ["detail.about", "detail.settings", "detail.version", "detail.banners.change", "detail.relay.remove__"],
               why: "The same, for a text that the audit read from the picture.", fits: noElement),
@@ -101,10 +127,10 @@ final class GalleryUITests: XCTestCase {
               why: "The message and the name of a tag, and a command, as they are.", fits: label("Denied\\.|“v1\\.4\\.0”|relay/deploy/build\\.sh")),
     ]
 
-    private func exception(_ issue: XCUIAccessibilityAuditIssue, _ state: SampleState, _ name: String, _ app: XCUIApplication) -> Exception? {
+    private func exception(_ issue: XCUIAccessibilityAuditIssue, _ element: XCUIElementAttributes?, _ state: SampleState, _ name: String, _ screen: Screen) -> Exception? {
         Self.exceptions.first { x in
             x.kind.contains(issue.auditType) && (x.says.isEmpty || issue.compactDescription.contains(x.says))
-                && (!x.approveIsOff || state.approve == .off) && (x.states.isEmpty || x.states.contains(where: name.hasPrefix)) && x.fits(issue.element, app)
+                && (!x.approveIsOff || state.approve == .off) && (x.states.isEmpty || x.states.contains(where: name.hasPrefix)) && x.fits(element, screen)
         }
     }
 
@@ -147,16 +173,16 @@ final class GalleryUITests: XCTestCase {
 
     /// The findings of the audit. A finding counts when a second audit has it too: on a busy machine, one can
     /// look at a picture that is not complete.
-    private func audit(_ app: XCUIApplication, _ state: SampleState, _ name: String) -> [String] {
+    private func audit(_ app: XCUIApplication, _ screen: Screen, _ state: SampleState, _ name: String) -> [String] {
         // The audit of Xcode 26.6 takes a text of the screen as a format, and "%s" in a command crashes
         // its service, which ends the whole run. `install.git` has the same page without it.
-        if app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "%s")).firstMatch.exists {
+        if screen.elements.contains(where: { $0.elementType == .staticText && $0.label.contains("%s") }) {
             print("no audit of \(name): it shows a text with %s")
             return []
         }
-        guard let first = findings(app, state, name) else { return [] }
+        guard let first = findings(app, screen, state, name) else { return [] }
         if first.isEmpty { return [] }
-        guard let second = findings(app, state, name) else { return first.map(\.line) }
+        guard let second = findings(app, screen, state, name) else { return first.map(\.line) }
         let again = Set(second.map(\.key))
         for f in first where !again.contains(f.key) { print("audit, found only once: \(f.line)") }
         return first.filter { again.contains($0.key) }.map(\.line)
@@ -166,15 +192,16 @@ final class GalleryUITests: XCTestCase {
     private var slow: [String] = []
 
     /// Nil: the audit did not end in time, twice.
-    private func findings(_ app: XCUIApplication, _ state: SampleState, _ name: String) -> [(key: String, line: String)]? {
+    private func findings(_ app: XCUIApplication, _ screen: Screen, _ state: SampleState, _ name: String) -> [(key: String, line: String)]? {
         for _ in 0..<2 {
             var found: [(key: String, line: String)] = []
             do {
                 try app.performAccessibilityAudit(for: checks(state)) { issue in
-                    let e = issue.element
+                    // Each use of `issue.element` searches the screen again, and takes 2 s when the element is gone.
+                    let e = issue.element.map(Self.look)
                     let key = "\(name): \(issue.compactDescription) [\(e?.identifier ?? "") \(e?.label ?? "no element")"
                     let line = "\(key) \(e.map { "type \($0.elementType.rawValue) \($0.frame)" } ?? "")] \(issue.detailedDescription)"
-                    if let x = self.exception(issue, state, name, app) { print("audit, only reported: \(line) \(x.why)") } else { found.append((key, line)) }
+                    if let x = self.exception(issue, e, state, name, screen) { print("audit, only reported: \(line) \(x.why)") } else { found.append((key, line)) }
                     return true // Handled: the list has it, and the walk goes on.
                 }
                 return found
@@ -189,7 +216,7 @@ final class GalleryUITests: XCTestCase {
     func testEverySample() throws {
         var problems: [String] = [], seen: Set<String> = []
         let wanted = env["GALLERY_ONLY"].flatMap { $0.isEmpty ? nil : $0 } ?? "all"
-        let app = try walk(wanted, looks: env["GALLERY_LOOKS"] ?? "light") { app, state, name in
+        let app = try walk(wanted, looks: env["GALLERY_LOOKS"] ?? "light") { app, screen, state, name in
             seen.insert(state.id)
             if let taken = picture(app, name) {
                 let shot = XCTAttachment(screenshot: taken)
@@ -197,8 +224,8 @@ final class GalleryUITests: XCTestCase {
                 shot.lifetime = .keepAlways
                 add(shot)
             }
-            problems += Self.buttonProblems(app, state).map { "\(name): \($0)" }
-            problems += audit(app, state, name)
+            problems += Self.found(Self.buttonProblems(screen, state).map { "\(name): \($0)" })
+            problems += Self.found(audit(app, screen, state, name))
         }
         app.terminate()
         if slow.count > 2 { problems.append("no picture or no audit of \(slow.joined(separator: ", "))") }
@@ -210,13 +237,26 @@ final class GalleryUITests: XCTestCase {
         list.name = "problems"
         list.lifetime = .keepAlways
         add(list)
-        XCTAssert(problems.isEmpty, "\(problems.count) problems:\n\(problems.joined(separator: "\n"))")
+        Self.report(problems)
+    }
+
+    /// Prints each problem at once. A crash of the test program loses the failures of a test that did not end, and `build.sh`
+    /// gives no second try after such a line.
+    private static func found(_ problems: [String]) -> [String] {
+        for p in problems { print("gallery found: \(p.split(whereSeparator: \.isNewline).joined(separator: " "))") }
+        fflush(stdout)
+        return problems
+    }
+
+    /// One failure of one line for each problem, so that `build.sh` can name all of them at the end of its log.
+    private static func report(_ problems: [String]) {
+        for p in problems { XCTFail(p.split(whereSeparator: \.isNewline).joined(separator: " ")) }
     }
 
     /// The check must fail on a refused card that shows Approve. If it does not, no result here counts.
     func testTheCheckFindsABadRefusal() throws {
         var problems: [String] = []
-        let app = try walk(SampleState.badRefusal, looks: "light") { app, state, _ in problems += Self.buttonProblems(app, state) }
+        let app = try walk(SampleState.badRefusal, looks: "light") { _, screen, state, _ in problems += Self.buttonProblems(screen, state) }
         app.terminate()
         // Strict: the test fails when the assertion in it passes.
         XCTExpectFailure("the sample is wrong on purpose") { XCTAssertEqual(problems, []) }
@@ -253,33 +293,33 @@ final class GalleryUITests: XCTestCase {
     func testTheButtonsStayInTheRoomInTheLargestText() throws { try checkTheRoom("accessibility5") }
 
     private func checkTheRoom(_ size: String) throws {
-        let room = Self.room, actions = ["deny", "approve", "tryagain", "denyagain", "openapp", "close", "checkagain"]
+        let room = Self.room, actions = ["deny", "approve", "tryagain", "denyagain", "openapp", "close", "checkagain"].map { "card.\($0)" }
         var problems: [String] = [], count = 0
-        func look(_ card: XCUIElement, _ query: XCUIElementQuery, _ name: String) -> ([String], Int) {
+        func look(_ screen: Screen, _ name: String) throws -> ([String], Int) {
             var found: [String] = []
-            let frame = card.frame, buttons = query.allElementsBoundByIndex
+            let frame: CGRect
+            do { frame = try XCTUnwrap(screen.one("sample.card"), name).frame } catch let e as Several { return (["\(name): \(e.localizedDescription)"], 0) }
+            let buttons = screen.elements.filter { $0.elementType == .button && actions.contains($0.identifier) }
             if frame.height > room + 0.5 { found.append("\(name): the card is \(frame.height) high, and \(room) show") }
             for b in buttons where b.frame.minY < frame.minY || b.frame.maxY > frame.minY + room {
                 found.append("\(name): \(b.label) ends at \(b.frame.maxY - frame.minY), and \(room) show")
             }
             return (found, buttons.count)
         }
-        let app = try walk("phase.,refused.", looks: "light", size: size, room: room) { app, _, name in
-            let card = app.descendants(matching: .any)["sample.card"]
-            guard card.exists else { return } // Not a card of a request.
+        let app = try walk("phase.,refused.", looks: "light", size: size, room: room) { app, screen, _, name in
+            guard screen["sample.card"] != nil else { return } // Not a card of a request.
             // The card and its buttons move one after the other. A fault stays, so only one that stays for 5 seconds counts.
             let end = Date().addingTimeInterval(5)
             var found: [String] = [], buttons = 0
             repeat {
-                Self.waitUntilStill(card)
-                (found, buttons) = look(card, app.buttons.matching(NSPredicate(format: "identifier IN %@", actions.map { "card.\($0)" })), name)
+                (found, buttons) = try look(Self.waitUntilStill(app, screen), name)
             } while !found.isEmpty && Date() < end
-            problems += found
+            problems += Self.found(found)
             count += buttons
         }
         app.terminate()
         XCTAssertGreaterThan(count, 40, "the walk found no buttons")
-        XCTAssert(problems.isEmpty, "\(problems.count) problems:\n\(problems.joined(separator: "\n"))")
+        Self.report(problems)
     }
 
     /// With no buttons, the card ends under its last text. It keeps no empty room for them.
@@ -290,18 +330,19 @@ final class GalleryUITests: XCTestCase {
         // This one has a link under its text.
         let states = oneLine + twoLines + ["phase.denied"]
         var gaps: [String: CGFloat] = [:]
-        let app = try walk(states.joined(separator: ","), looks: "light", size: "large", room: Self.room) { app, state, _ in
+        let app = try walk(states.joined(separator: ","), looks: "light", size: "large", room: Self.room) { app, _, state, _ in
             guard states.contains(state.id) else { return }
-            func gap() -> CGFloat? {
-                let last = ["card.result", "card.unexpected"].map { app.descendants(matching: .any)[$0] }.filter(\.exists).map(\.frame.maxY).max()
-                return last.map { app.descendants(matching: .any)["sample.card"].frame.maxY - $0 }
+            @MainActor func gap() throws -> CGFloat? {
+                let screen = try Screen(app)
+                let last = try ["card.result", "card.unexpected"].compactMap { try screen.one($0)?.frame.maxY }.max()
+                return try last.map { try XCTUnwrap(screen.one("sample.card")).frame.maxY - $0 }
             }
             // The card and its text move one after the other, so the space must stay the same for a second.
-            var now = gap(), since = Date()
+            var now = try gap(), since = Date()
             let end = Date().addingTimeInterval(20)
             while Date().timeIntervalSince(since) < 1, Date() < end {
                 Thread.sleep(forTimeInterval: 0.1)
-                let next = gap()
+                let next = try gap()
                 if next != now { (now, since) = (next, Date()) }
             }
             gaps[state.id] = try XCTUnwrap(now, state.id)
@@ -315,20 +356,27 @@ final class GalleryUITests: XCTestCase {
     }
 
     /// The card finds its height in steps. A slow Mac can show one of them, so this waits until two looks are equal.
-    private static func waitUntilStill(_ card: XCUIElement) {
-        var last = CGRect.null
+    private static func waitUntilStill(_ app: XCUIApplication, _ screen: Screen) throws -> Screen {
+        var last = screen
         for _ in 0..<20 {
-            let now = card.frame
-            if now == last { return }
-            last = now
             Thread.sleep(forTimeInterval: 0.25)
+            let now = try Screen(app)
+            if now.elements.map(\.frame) == last.elements.map(\.frame) { return now }
+            last = now
         }
+        return last
+    }
+
+    /// All properties from one look.
+    private static func look(_ e: XCUIElement) -> XCUIElementAttributes {
+        if let once = try? e.snapshot() { return once }
+        return e
     }
 
     /// `NotificationSpace.height`, for this screen.
     private static var room: CGFloat { (XCUIScreen.main.screenshot().image.size.height * 0.6).rounded(.down) }
 
-    private func walk(_ wanted: String, looks: String, size: String? = nil, room: CGFloat? = nil, _ visit: (XCUIApplication, SampleState, String) throws -> Void) throws -> XCUIApplication {
+    private func walk(_ wanted: String, looks: String, size: String? = nil, room: CGFloat? = nil, _ visit: (XCUIApplication, Screen, SampleState, String) throws -> Void) throws -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-gallery", wanted, "-gallery-look", looks, "-gallery-sheets", "full", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         if let room { app.launchArguments += ["-gallery-room", "\(room)"] }
@@ -344,7 +392,7 @@ final class GalleryUITests: XCTestCase {
         }
         var last = ""
         while true {
-            guard let name = next(marker, after: last) else {
+            guard let (name, screen) = next(app, after: last) else {
                 XCTFail("the gallery stopped after '\(last)'")
                 return app
             }
@@ -352,30 +400,32 @@ final class GalleryUITests: XCTestCase {
             last = name
             let id = name.components(separatedBy: "__")[0]
             let state = try XCTUnwrap(SampleState.all.first { $0.id == id }, id)
-            try visit(app, state, name)
+            // The gallery gave up on this sample, and says why.
+            if let fault = screen["gallery.state"]?.label, fault != "Gallery" { XCTFail(fault) } else { try visit(app, screen, state, name) }
+            let ready = XCTDarwinNotificationExpectation(notificationName: "agent-sign.gallery.ready")
             CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFNotificationName("agent-sign.gallery.next" as CFString), nil, nil, true)
+            // A look keeps the app busy, so there is none before the next sample is ready. `next` looks again if this fails.
+            _ = XCTWaiter.wait(for: [ready], timeout: 10)
         }
     }
 
-    /// The next state that the gallery shows. An expectation of XCTest looks only once in a second, and there are
-    /// hundreds of states.
-    private func next(_ marker: XCUIElement, after last: String) -> String? {
+    /// The next state that the gallery shows, and the elements of the same look at the screen. An expectation of XCTest
+    /// looks only once in a second, and there are hundreds of states.
+    private func next(_ app: XCUIApplication, after last: String) -> (String, Screen)? {
         let end = Date().addingTimeInterval(90)
-        waitsForTheGallery = true
-        defer { waitsForTheGallery = false }
         while Date() < end {
-            if let now = marker.value as? String, !now.isEmpty, now != last { return now }
+            if let screen = try? Screen(app), let now = screen["gallery.state"]?.value as? String, !now.isEmpty, now != last { return (now, screen) }
             Thread.sleep(forTimeInterval: 0.05)
         }
         return nil
     }
 
-    private static func buttonProblems(_ app: XCUIApplication, _ state: SampleState) -> [String] {
+    private static func buttonProblems(_ screen: Screen, _ state: SampleState) -> [String] {
         var buttons: [String: [SampleState.Button]] = [:]
         for id in [SampleState.approveID, SampleState.denyID] {
-            buttons[id] = app.descendants(matching: .any).matching(identifier: id).allElementsBoundByIndex.map { .init(frame: $0.frame, enabled: $0.isEnabled) }
+            buttons[id] = screen.elements.filter { $0.identifier == id }.map { .init(frame: $0.frame, enabled: $0.isEnabled) }
         }
-        return state.problems(buttons, screen: app.windows.firstMatch.frame, minHeight: 44)
+        return state.problems(buttons, screen: screen.elements.first { $0.elementType == .window }?.frame ?? .zero, minHeight: 44)
     }
 }
 #endif

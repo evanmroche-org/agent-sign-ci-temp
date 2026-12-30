@@ -46,6 +46,25 @@ chmod +x ./*_test.sh
 want 0 "1 passed, 1 with skips" "shell-tests.sh counts skips" "$here/shell-tests.sh"
 printf '#!/bin/sh\necho "the reason"; exit 3\n' > a_test.sh
 want 1 "the reason" "shell-tests.sh prints a failure" "$here/shell-tests.sh"
+# Each test waits for the other one, so this works only when they run at the same time.
+for t in a b; do
+  # shellcheck disable=SC2016
+  printf '#!/bin/sh\ntouch %s.ran; i=0\nuntil [ -e a.ran ] && [ -e b.ran ]; do i=$((i + 1)); [ $i -lt 100 ] || exit 1; sleep 0.2; done\necho "%s: one"; sleep 0.2; echo "%s: two"; exit 3\n' $t $t $t > ${t}_test.sh
+done
+both() {
+  local out
+  out=$(SHELL_TEST_JOBS=2 "$here/shell-tests.sh" 2>&1) || true
+  echo "$out"
+  [[ "$out" == *$'a: one\na: two\n'* && "$out" == *$'b: one\nb: two\n'* && "$out" =~ FAIL:\ (a_test.sh\ b|b_test.sh\ a)_test.sh$ ]]
+}
+want 0 "0 passed" "shell-tests.sh runs two tests at once, and prints each failure in one piece" both
+printf '#!/bin/sh\n[ ! -e running ] || exit 1\ntouch running; sleep 1; rm running\n' > a_test.sh
+cp a_test.sh b_test.sh
+want 0 "2 passed" "SHELL_TEST_JOBS=1 runs one test after the other" env SHELL_TEST_JOBS=1 "$here/shell-tests.sh"
+rm b_test.sh
+# shellcheck disable=SC2016
+printf '#!/bin/sh\nkill -KILL $PPID\n' > a_test.sh
+want 1 "only 0 of 1 tests ended" "shell-tests.sh fails when a test gives no result" "$here/shell-tests.sh"
 # The bash of a Mac has no BASHPID, so a child sends each signal to its parent.
 # shellcheck disable=SC2016
 printf '#!/bin/bash\nfor s in HUP INT TERM; do (trap "exit 7" $s; sh -c "kill -$s \\$PPID"; exit 0); [ $? = 7 ] || { echo "no trap for $s"; exit 1; }; done\n' > a_test.sh
@@ -74,6 +93,29 @@ signed() { git -c gpg.format=ssh -c user.signingkey="$T/key" commit -q --allow-e
 echo "owner namespaces=\"git\" $(cat "$T/key.pub")" > allowed_signers
 git add . && signed one
 want 0 "signed by a key in allowed_signers" "allowed-signers.sh accepts a signed tip" "$here/allowed-signers.sh" --tip
+# damaged <a line for the header> <date of the committer>: a merged side branch has such a commit.
+damaged() {
+  local side who="T <t@example.com>" at
+  at=$(git rev-parse HEAD)
+  side=$({ printf 'tree %s\nparent %s\nauthor %s 1700000000 +0000\ncommitter %s %s +0000\n' \
+    "$(git rev-parse 'HEAD^{tree}')" "$at" "$who" "$who" "$2"; [ -z "$1" ] || echo "$1"; printf '\nSide\n'; } |
+    git hash-object -t commit -w --stdin --literally)
+  git reset -q --hard "$(git commit-tree -p "$at" -p "$side" -m "Merge" 'HEAD^{tree}')"
+  signed "A good commit on top"
+  want "$3" "$4" "allowed-signers.sh $5" "$here/allowed-signers.sh" --tip
+  git reset -q --hard "$at"
+}
+damaged "" 1700000000 0 "signed by a key" "takes a merge of an unsigned commit"
+damaged "gpgsig garbage" 1700000000 1 "git cannot check the signature of" "refuses a merged commit with a broken signature"
+damaged "gpgsig $(printf '\033[31m')red" 1700000000 1 "signature '?[31mred" "shows no escape codes of a commit"
+git config --global fetch.fsckObjects false
+git config --global fetch.fsck.badDateOverflow ignore
+damaged "" 99999999999999999999999 1 "cannot copy the history of HEAD" "refuses a merged commit that a relay does not fetch, with any git config"
+git config --global --unset fetch.fsckObjects
+git config --global --remove-section fetch.fsck 2>/dev/null || git config --global --unset fetch.fsck.badDateOverflow
+git clone -q --depth 1 "file://$PWD" ../shallow
+want 1 "git fetch --unshallow" "allowed-signers.sh wants the whole history" bash -c 'cd ../shallow && exec "$1"' sh "$here/allowed-signers.sh"
+rm -rf ../shallow
 signed "Agent Sign release: 1.4.0 clearer cards"
 want 0 "1.4.0 clearer cards" "allowed-signers.sh --tip accepts a release with a version" "$here/allowed-signers.sh" --tip
 for subject in "clearer cards" "v1.4.0" "1.4.0-rc1"; do
@@ -199,8 +241,34 @@ want 0 "" "no command in a guide has a comment: $comments" [ -z "$comments" ]
 
 # The last job of ci.yml must wait for every other job.
 jobs=$(sed -n '/^jobs:/,$s/^  \([a-z0-9-]*\):$/\1/p' "$here/../workflows/ci.yml" | grep -vx check | sort | tr '\n' ' ')
-needs=$(sed -n 's/^    needs: \[\(.*\)\]$/\1/p' "$here/../workflows/ci.yml" | tr -d ' ' | tr ',' '\n' | sort | tr '\n' ' ')
+needs=$(sed -n '/^  check:$/,$s/^    needs: \[\(.*\)\]$/\1/p' "$here/../workflows/ci.yml" | tr -d ' ' | tr ',' '\n' | sort | tr '\n' ' ')
 want 0 "" "the check job needs every job: $jobs" [ -n "$jobs" -a "$jobs" = "$needs" ]
+
+# The rule of the job "check": which jobs may be absent, and when.
+if command -v jq >/dev/null; then
+  rule=$(sed -n "/^          jq -e '/,/' \\\\\$/p" "$here/../workflows/ci.yml" | sed -e "1s/^ *jq -e '//" -e "\$s/' \\\\\$//")
+  # check <lands> [jq change of a run where every job passed]
+  # shellcheck disable=SC2086
+  check() {
+    jq -n '[$ARGS.positional[] | {key: ., value: {result: "success", outputs: {}}}] | from_entries | '"${2:-.}" --args $jobs |
+      jq -e --argjson lands "$1" "$rule"
+  }
+  skip='with_entries(if .key == "landed" or .key == "changes" then . else .value.result = "skipped" end)'
+  ui='."ui-build".result = "skipped" | .ui.result = "skipped"'
+  want 0 true "check: a pull request where every job passed" check false '.landed.result = "skipped" | .changes.outputs.ui = "changed"'
+  want 0 true "check: a pull request with no change for the UI tests" check false ".landed.result = \"skipped\" | .changes.outputs.ui = \"same\" | $ui"
+  want 0 true "check: a landing whose files a run tested" check true ".landed.outputs.tested = \"true\" | $skip"
+  want 0 true "check: main, whose commit a run tested" check true ".landed.outputs.tested = \"true\" | .changes.result = \"skipped\" | $skip"
+  want 0 true "check: the weekly run" check false '.landed.result = "skipped" | .changes.result = "skipped"'
+  want 1 false "check: no UI tests, and no reason" check false ".changes.outputs.ui = \"changed\" | $ui"
+  want 1 false "check: no UI tests, and changes failed" check false ".changes.result = \"failure\" | .changes.outputs.ui = \"same\" | $ui"
+  want 1 false "check: another job is absent" check false '.changes.outputs.ui = "same" | .macos.result = "skipped"'
+  want 1 false "check: a landing with no tested run, and no jobs" check true ".landed.outputs.tested = \"false\" | $skip"
+  want 1 false "check: a landing with a bad signature" check true ".landed.result = \"failure\" | .landed.outputs.tested = \"true\" | $skip"
+  want 1 false "check: a landing without the job landed" check true '.landed.result = "skipped"'
+  want 1 false "check: the UI tests failed" check false '.changes.outputs.ui = "same" | .ui.result = "failure"'
+  want 1 false "check: a cancelled job" check true '.landed.outputs.tested = "true" | .go.result = "cancelled"'
+fi
 
 # Every group of iPhone screens has a place in one part of the job "ui".
 missing=""
@@ -209,6 +277,8 @@ while IFS= read -r group; do
   [[ "$parts" == *"$group"* ]] || missing="$missing $group"
 done < <(sed -nE 's/^ +([a-z]+\.)[a-z0-9.]+ (iphone|both) .*/\1/p' "$here/../../app/AgentSignCore/Sources/AgentSignCore/Samples/SampleState.swift" | sort -u)
 want 0 "" "the job ui has every group of screens, without:$missing" [ -z "$missing" ]
+# The states of "motion." are recordings, and a part with no still screen fails.
+want 1 "" "no part of the job ui has only recordings" grep -E '^ +- "(rest,)?motion\."$' <<<"$parts"
 
 # CONTRIBUTING.md waits for the job "check" on these branches, and they have no pull request.
 want 0 "" "a push of a release branch starts the CI" \

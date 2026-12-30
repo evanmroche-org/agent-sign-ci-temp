@@ -200,9 +200,12 @@ final class DemoTests: XCTestCase {
     }
 
     private func hasGreen(_ b: NSBitmapImageRep) -> Bool {
+        // A picture has few colors, and an NSColor for each pixel takes long.
+        var seen: Set<[Int]> = [], pixel = [Int](repeating: 0, count: max(b.samplesPerPixel, 4))
         for y in stride(from: 0, to: b.pixelsHigh, by: 2) {
             for x in stride(from: 0, to: b.pixelsWide, by: 2) {
-                guard let c = b.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+                b.getPixel(&pixel, atX: x, y: y)
+                guard seen.insert(pixel).inserted, let c = b.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
                 if c.greenComponent > c.redComponent + 0.15, c.greenComponent > c.blueComponent + 0.15 { return true }
             }
         }

@@ -34,7 +34,8 @@ type relayProc struct {
 
 func (r *relayProc) command(args ...string) *exec.Cmd {
 	c := exec.Command(os.Args[0], args...)
-	c.Env = append(os.Environ(), "AGENT_SIGN_TEST_MAIN=1", "PATH=/nonexistent")
+	// With -race a process sleeps for a second before it exits. A short command has no need of that.
+	c.Env = append(os.Environ(), "AGENT_SIGN_TEST_MAIN=1", "PATH=/nonexistent", "GORACE=atexit_sleep_ms=0")
 	return c
 }
 
@@ -47,6 +48,7 @@ func (r *relayProc) serveArgs(state, run string) []string {
 func (r *relayProc) start() (*exec.Cmd, *bytes.Buffer) {
 	r.t.Helper()
 	c := r.command(r.serveArgs(r.state, r.run)...)
+	c.Env = append(c.Env, "GORACE="+os.Getenv("GORACE")) // the daemon keeps the sleep: it has goroutines
 	var log bytes.Buffer
 	c.Stderr = &log
 	if err := c.Start(); err != nil {

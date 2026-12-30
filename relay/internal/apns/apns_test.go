@@ -147,6 +147,7 @@ func TestSend(t *testing.T) {
 
 // A hung first attempt is retried on a new connection, inside the caller's deadline.
 func TestSendRetriesAHungConnection(t *testing.T) {
+	t.Parallel()
 	var calls atomic.Int32
 	release := make(chan struct{})
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

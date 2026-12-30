@@ -27,8 +27,7 @@ final class DeskTurnTests: XCTestCase {
         for i in 0..<4 { q.add("old\(i)", to: dead, seconds: 2) }
         q.add("live", to: dead, subject: "live", seconds: 30)
         q.add("g", to: good, subject: "g")
-        d.startPolls()
-        try await q.wait("the fetches") {
+        try await q.wait("the fetches", polls: d) {
             (0..<4).allSatisfy { self.q.calls(dead, "/v1/requests/\(rid("old\($0)"))").count == 1 }
                 && self.q.calls(dead, "/v1/requests/\(rid("live"))").count == 1 && self.q.calls(good, "/v1/requests/\(rid("g"))").count == 1
         }
@@ -63,8 +62,7 @@ final class DeskTurnTests: XCTestCase {
         d.startPolls()
         try await q.wait("the first card") { self.q.owner.cardCount == 1 }
         q.add("two", to: a, subject: "two", seconds: 50)
-        d.startPolls()
-        try await q.wait("the fetch") { self.q.calls(a, "/v1/requests/\(rid("two"))").count == 1 }
+        try await q.wait("the fetch", polls: d) { self.q.calls(a, "/v1/requests/\(rid("two"))").count == 1 }
         try await Task.sleep(nanoseconds: 200_000_000)
         hold.signal()
         try await q.wait("the second answer") { self.q.state("two", a) == "approved" }
@@ -91,8 +89,7 @@ final class DeskTurnTests: XCTestCase {
         // Each call to the relay takes longer than the card may.
         FakeRelays.locked { a.script = { _ in .lost(20) } }
         q.add("two", to: b, subject: "two", seconds: 30)
-        d.startPolls()
-        try await q.wait("the second answer", 12) { self.q.state("two", b) == "approved" }
+        try await q.wait("the second answer", 12, polls: d) { self.q.state("two", b) == "approved" }
         XCTAssertEqual(q.owner.titles, ["one", "two"])
         XCTAssertLessThan(held, 6)
         XCTAssertEqual(q.answers(a).count, 0)
@@ -223,8 +220,7 @@ final class DeskRunningLoadTests: XCTestCase {
         XCTAssertFalse(d.pinTries.mayTry, "a third PIN could go out")
         XCTAssertEqual(d.availableKeys(unlocked: true), ["yk-git"])
         q.add("two", to: a, key: "yk-git")
-        d.startPolls()
-        try await q.wait("the fetch") { q.calls(a, "/v1/requests/\(rid("two"))").count == 1 }
+        try await q.wait("the fetch", polls: d) { q.calls(a, "/v1/requests/\(rid("two"))").count == 1 }
         try await Task.sleep(nanoseconds: 300_000_000)
         XCTAssertEqual(q.state("two", a), "pending")
         hold.signal()

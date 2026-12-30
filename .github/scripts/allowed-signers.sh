@@ -1,7 +1,7 @@
 #!/bin/bash
 # Checks allowed_signers, the file that decides which keys may sign an update: each line has a key
 # that ssh-keygen can read, and a key in the file signed a commit in the history of HEAD.
-#   .github/scripts/allowed-signers.sh          the checks above
+#   .github/scripts/allowed-signers.sh          the checks above, and that the updaters can read each commit
 #   .github/scripts/allowed-signers.sh --tip    HEAD itself must have such a signature too, because
 #                                               the updaters refuse a newest commit without one. When
 #                                               HEAD is a release, its subject must have a version. And
@@ -112,6 +112,35 @@ while IFS= read -r line || [ -n "$line" ]; do
   keys=$((keys + 1))
 done <allowed_signers
 [ "$keys" -gt 0 ] || { echo "allowed_signers has no keys" >&2; exit 1; }
+
+# The updaters read each commit on main. Some damaged commits stop them, so none may get there.
+readable() {
+  local tmp c rc bad=0
+  # The updaters use no git config of the owner. One can turn off the strict checks.
+  local -x GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_NO_REPLACE_OBJECTS=1
+  [ "$(git rev-parse --is-shallow-repository)" = false ] ||
+    { echo "this clone does not have the whole history. Run: git fetch --unshallow" >&2; return 1; }
+  tmp=$(mktemp -d)
+  # shellcheck disable=SC2064 # the folder of now
+  trap "rm -rf '$tmp'" EXIT
+  # The same strict fetch as "clone" in agent-sign-update.
+  git init -q --bare "$tmp/git"
+  git -C "$tmp/git" -c transfer.fsckObjects=true fetch -q --no-tags "file://$PWD" "+HEAD:refs/heads/main" ||
+    { echo "git cannot copy the history of HEAD with strict checks, and a relay cannot either. The lines above say why." \
+      "When they name an object, do not merge this. Make its commit again, for example with a squash" >&2; return 1; }
+  git -C "$tmp/git" rev-list refs/heads/main >"$tmp/commits" && [ -s "$tmp/commits" ] ||
+    { echo "cannot list the commits of HEAD" >&2; return 1; }
+  while read -r c; do
+    rc=0
+    git -C "$tmp/git" -c gpg.format=ssh -c "gpg.ssh.allowedSignersFile=$PWD/allowed_signers" -c gpg.program=false \
+      -c gpg.openpgp.program=false -c gpg.x509.program=false verify-commit "$c" >/dev/null 2>"$tmp/why" || rc=$?
+    [ "$rc" -gt 1 ] || continue
+    echo "do not merge this: git cannot check the signature of $c. Make the commit again, for example with a squash: $(LC_ALL=C tr -c '[:print:]\n' '?' <"$tmp/why" | head -n 1)" >&2
+    bad=1
+  done <"$tmp/commits"
+  [ "$bad" = 0 ]
+}
+readable || exit 1
 
 log() { git -c gpg.format=ssh -c gpg.ssh.allowedSignersFile="$PWD/allowed_signers" log --format='%G? %h %s' "$@"; }
 good=$(log HEAD | sed -n 's/^G //p')

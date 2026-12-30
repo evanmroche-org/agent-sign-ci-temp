@@ -83,6 +83,7 @@ func (r repo) head() []byte {
 func (r repo) ids(objects []byte) []string {
 	r.Helper()
 	var ids []string
+	long := len(r.git("rev-parse", "HEAD")) == 64
 	for len(objects) > 0 {
 		head, rest, ok := bytes.Cut(objects, []byte{0})
 		_, size, _ := strings.Cut(string(head), " ")
@@ -91,7 +92,7 @@ func (r repo) ids(objects []byte) []string {
 			r.Fatalf("bad object %q", head)
 		}
 		o := objects[:len(head)+1+n]
-		if len(r.git("rev-parse", "HEAD")) == 64 {
+		if long {
 			h := sha256.Sum256(o)
 			ids = append(ids, hex.EncodeToString(h[:]))
 		} else {
@@ -301,6 +302,7 @@ func TestCommitObjectsNeverFetch(t *testing.T) {
 
 // Whatever git does, the wrapper goes on, and soon.
 func TestCommitObjectsWithABrokenGit(t *testing.T) {
+	t.Parallel()
 	id := strings.Repeat("a", 40)
 	payload := []byte("tree " + id + "\n")
 	for name, body := range map[string]string{
