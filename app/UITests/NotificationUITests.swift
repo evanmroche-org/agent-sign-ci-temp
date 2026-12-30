@@ -61,7 +61,7 @@ final class NotificationUITests: XCTestCase {
     }
 
     /// Opens the card, and gives the part of it that iOS shows.
-    private func open(_ sample: String) throws -> XCUIElement {
+    private func open(_ sample: String, isSecondTry: Bool = false) throws -> XCUIElement {
         let app = XCUIApplication()
         // The app stays in front: it shows the banner over itself.
         app.launchArguments = ["-gallery", "notify", "-gallery-banner", sample]
@@ -78,6 +78,13 @@ final class NotificationUITests: XCTestCase {
         let deny = board.buttons["card.deny"].firstMatch
         XCTAssertTrue(deny.waitForExistence(timeout: 30), "no card")
         waitUntilStill(deny)
+        // On a busy Mac, iOS can take the first touch for the rest of the long press. The card then flies down and closes,
+        // as after a swipe. This touch is on no button, so the app has nothing to answer, and cannot close the card itself.
+        board.staticTexts["card.timeleft"].firstMatch.tap()
+        if deny.waitForNonExistence(timeout: 1) {
+            XCTAssertFalse(isSecondTry, "a touch on the time closes the card")
+            return try open(sample, isSecondTry: true)
+        }
         return shown
     }
 
