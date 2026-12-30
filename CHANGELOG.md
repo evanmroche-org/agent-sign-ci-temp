@@ -13,6 +13,8 @@ release gets fixes.
   TestFlight with your own profiles, turn on **Declared Age Range** for the app ID, and make the profile again.
 - **Privacy and help.** The [privacy policy](docs/privacy.md) and the [support page](docs/support.md) of the iPhone app
   are new.
+- **What a relay gets.** The privacy policy now says that each paired relay gets the build of the app and how you
+  installed it. It said before that only a relay with banners gets them. The app did not change.
 - **App Store without a key.** `app/build.sh archive` and `upload-xcode` use the account in Xcode. You make no
   certificate and no profile. `archive` now needs a privacy page and a support page in `build.env`.
 
