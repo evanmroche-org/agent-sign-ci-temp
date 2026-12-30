@@ -105,11 +105,15 @@ func printKey(out io.Writer, id byte, k *ecdh.PrivateKey) {
 	fmt.Fprintf(out, "ticket key %d: public key %s\n", id, base64.StdEncoding.EncodeToString(k.PublicKey().Bytes()))
 }
 
-// keygen adds a key with the next free ID. The old keys stay, because their tickets still count.
+// keygen adds a key with the next free ID. The old keys stay, because their tickets still count. It adds
+// nothing to a file that other users can open.
 func keygen(file string, out io.Writer) error {
 	old, err := os.ReadFile(file)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
+	}
+	if info, err := os.Stat(file); err == nil && info.Mode().Perm()&0o077 != 0 {
+		return fmt.Errorf("%s: other users can open this file. Run chmod 600 on it first", file)
 	}
 	keys, err := gateway.ParseTicketKeys(old)
 	if err != nil {

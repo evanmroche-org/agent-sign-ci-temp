@@ -62,6 +62,21 @@ func TestCommands(t *testing.T) {
 		t.Errorf("%v %v", info, err)
 	}
 
+	// It adds no secret to a file that others can read.
+	open := filepath.Join(dir, "open")
+	if err := os.WriteFile(open, []byte("# keys\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(open, 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := call(nil, "keygen", open); err == nil || !strings.Contains(err.Error(), "chmod 600") {
+		t.Errorf("%v %s", err, out)
+	}
+	if b, err := os.ReadFile(open); err != nil || string(b) != "# keys\n" {
+		t.Errorf("%v %q", err, b)
+	}
+
 	k, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	der, _ := x509.MarshalPKCS8PrivateKey(k)
 	if err := os.WriteFile(p8, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}), 0o600); err != nil {
