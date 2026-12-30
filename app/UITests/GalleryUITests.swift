@@ -268,7 +268,7 @@ final class GalleryUITests: XCTestCase {
     /// A relay asks for the push address. `Turn on banners` works only after the owner turned the switch on.
     func testTheSwitchUnlocksTheBanners() throws {
         var seen: [String] = []
-        let app = try walk("sheet.banners.direct.switch,sheet.banners.older.switch", looks: "light") { app, state, _ in
+        let app = try walk("sheet.banners.direct.switch,sheet.banners.older.switch", looks: "light") { app, _, state, _ in
             seen.append(state.id)
             let yes = app.buttons["Turn on banners"], own = app.descendants(matching: .any)["banners.switch.own"], startsOn = state.id.hasSuffix(".on")
             XCTAssertTrue(app.buttons["Not now"].isEnabled, state.id)
