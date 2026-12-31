@@ -14,6 +14,8 @@ release gets fixes.
   - All users together now have at most 14 open requests. This total is new. It also counts with the default setting.
 - **Trust a host key on the Mac.** The window **Trust this host key** stays in front of its card. A click on the card no
   longer covers it.
+- **Names with a longer number.** The app no longer warns that `node12` looks like `node1`. The Mac can fill in such
+  a name.
 
 ## 1.1.0, 2026-12-31
 - **Banners without an Apple key.** A relay with no Apple key can send banners through the push service of the app's
