@@ -972,10 +972,10 @@ func TestPendingPerUID(t *testing.T) {
 	h := newHarness(t, nil)
 	h.pair()
 	var chs []chan signResult
-	for i := 0; i < maxPendingPerUID; i++ {
+	for i := 0; i < defaultPending; i++ {
 		chs = append(chs, asyncSign(h.client(), h.loginPub, []byte{byte(i)}))
 	}
-	rs := h.waitPending(maxPendingPerUID)
+	rs := h.waitPending(defaultPending)
 	start := time.Now()
 	if _, err := h.client().Sign(h.loginPub, []byte("4")); err == nil || time.Since(start) > time.Second {
 		t.Fatal("fourth pending request for one uid was accepted")

@@ -822,8 +822,8 @@ and `chain` still have values.
 |------|-------|
 | Requests in total | `rate.max` in `rate.window_seconds` (20 in 10 minutes by default, 120 in the macOS config) |
 | Requests per uid | Half of `rate.max`, at least 1. Refused requests do not count. |
-| Pending requests | 1 per agent connection, 3 per uid |
-| Agent connections | 8 per uid, 32 in total |
+| Pending requests | 1 per agent connection, `max_pending` per uid (3 by default, 11 at most), 14 in total |
+| Agent connections | `max_pending` + 5 per uid, at least 8. 32 in total. |
 | An idle agent connection | Closed after 10 minutes. The wait for a device does not count. |
 | A client that does not read its reply | Closed after 10 seconds |
 | Binds per connection | 16, and 64 KiB for all of them. One host key or one signature: 16 KiB. The session ID: 128 bytes. |
@@ -835,6 +835,10 @@ and `chain` still have values.
 | HTTP connections | 256 per source address, 4096 in total, 32 for sources that `allow_from` refuses |
 | Journal lines for refusals and connections | 10 per uid in 10 seconds, then one line with the number left out |
 | Journal lines for refused HTTP calls | One a minute for each reason |
+
+All users together have at most 14 pending requests, also with the default setting. A device takes at most 32 MiB for
+`GET /v1/requests`, and 14 of the largest requests fit in that. `max_pending` is at most 11, so 3 always stay for the
+other users. The desk works on at most 16 requests of one relay at once.
 
 The first refusal by the total limit in a window sends one ntfy message. So does the first refusal
 of each uid by its own limit.
@@ -1482,7 +1486,7 @@ wrapper" says what the client does.
 - The reply is `SUCCESS`, `string key name`, `string public key blob`, `string signature blob`.
   A request that was made and not approved answers `SSH_AGENT_EXTENSION_FAILURE` (28). A request
   that could not be made (bad contents, no candidate, a limit) answers `FAILURE`.
-- One sign-any counts once against the rate limit and the pending limit per uid.
+- One sign-any counts once against the rate limits and the pending limits.
 - `cert-any@agent-sign.evanmroche.com` does the same for a certificate. Contents: `string` candidate
   key names (`yk-ca,ssh-ca`), `string public key blob`. The reply is `SUCCESS`, `string key name`,
   `string certificate blob`. The failures are the same as for `sign-any`.

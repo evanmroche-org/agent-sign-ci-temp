@@ -199,17 +199,21 @@ func (s *Server) pendingLocked(d *Device) []Request {
 	return out
 }
 
-// pendingForUIDLocked counts the pending client requests of uid. The requests of one group
-// count once.
-func (s *Server) pendingForUIDLocked(uid uint32) int {
+// pendingGroupsLocked counts the pending client requests of uid, and those of all uids together.
+// The requests of one group count once.
+func (s *Server) pendingGroupsLocked(uid uint32) (own, total int) {
 	s.expireLocked(s.Now())
 	groups := map[*reqGroup]bool{}
 	for _, r := range s.reqs {
-		if r.State == StatePending && r.uid == uid {
-			groups[r.group] = true
+		if r.State != StatePending || groups[r.group] {
+			continue
+		}
+		groups[r.group] = true
+		if r.uid == uid {
+			own++
 		}
 	}
-	return len(groups)
+	return own, len(groups)
 }
 
 // rateEntry is one request the rate limit counted.

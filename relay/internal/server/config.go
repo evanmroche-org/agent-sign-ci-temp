@@ -30,6 +30,9 @@ type Config struct {
 	NtfyURL        string     `json:"ntfy_url"`
 	TimeoutSeconds int        `json:"timeout_seconds"`
 	Rate           RateConfig `json:"rate"`
+	// MaxPending is how many requests of one user can be open at once. A relay from before this
+	// field does not start with it: take it out before a rollback.
+	MaxPending int `json:"max_pending"`
 }
 
 // APNsConfig names the push key and the app it pushes to.
@@ -95,6 +98,10 @@ const (
 	maxRateWindow = 366 * 24 * 60 * 60 // seconds
 )
 
+// maxPending is the upper limit of max_pending. It leaves room for the default of one more uid in the
+// total, so one uid cannot lock out the others.
+const maxPending = maxPendingTotal - defaultPending
+
 // Check fills in defaults and refuses a config that cannot work.
 func (c *Config) Check() error {
 	if c.Name == "" {
@@ -138,6 +145,12 @@ func (c *Config) Check() error {
 	}
 	if c.Rate.Max > maxRate || c.Rate.WindowSeconds > maxRateWindow {
 		return fmt.Errorf("rate: max must be at most %d and window_seconds at most %d", maxRate, maxRateWindow)
+	}
+	if c.MaxPending == 0 {
+		c.MaxPending = defaultPending
+	}
+	if c.MaxPending < 1 || c.MaxPending > maxPending {
+		return fmt.Errorf("max_pending is %d. It must be from 1 to %d", c.MaxPending, maxPending)
 	}
 	if c.APNs != nil && (c.APNs.KeyID == "" || c.APNs.TeamID == "" || c.APNs.Topic == "") {
 		// The topic is the app's bundle ID. There is no safe default.
