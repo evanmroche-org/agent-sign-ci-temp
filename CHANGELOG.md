@@ -58,6 +58,8 @@ This release fixes the findings of a security review. Update every part. The upd
 - **For the operator of a push service:** run it in a Docker network of its own. The guide has the commands and a check.
 - **The git setup names a file that overrides it.** When an included git config file sets another key, format, or
   program, `agent-sign-git-setup` names the file and exits 1.
+- **The session cap finds each login and its age.** Some sessions got a wrong time limit, also in some containers.
+  Install the cap again. It now needs `getconf`.
 
 ## 1.1.0, 2026-12-31
 - **Banners without an Apple key.** A relay with no Apple key can send banners through the push service of the app's

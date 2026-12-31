@@ -1387,8 +1387,8 @@ fingerprint there, so a comparison on that machine proves nothing.
 - sshd checks the time only at login, so an open connection outlives `valid_before`. The server's
   session cap (`contrib/host/agent-sign-session-cap`) ends each connection at its certificate's
   `until=` time. It reads that time from sshd's `Accepted publickey` log line for the connection's
-  client port. It trusts the time only when the line's CA fingerprint is a pinned CA key (`ssh-ca`,
-  `yk-ca`). Connections without such a line keep the 4h05m cap (`MAX_AGE`). A certificate of a pinned
+  process and client port. It finds the line by fields that only journald writes. It trusts
+  the time only when the line's CA fingerprint is a pinned CA key (`ssh-ca`, `yk-ca`). Connections without such a line keep the 4h05m cap (`MAX_AGE`). A certificate of a pinned
   CA with a key ID that the cap cannot read gets 15 minutes. No connection outlives 8h05m.
 - The cap ends the SSH connection. A command that runs without a terminal can go on after that.
 

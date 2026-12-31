@@ -56,7 +56,8 @@ root. With the normal file, a session could add a key of its own and log in late
    Nothing on the relay machine can stop it. A session with root rights on the server can.
 
 The cap reads the end time from sshd's own `Accepted publickey` line for the connection's client
-port. It matches the whole line and takes the first match after the connection started. It trusts
+port. The line must come from a root process of sshd, and from the process that holds this connection.
+The cap matches the whole line and takes the first match after the connection started. It trusts
 the time only when the line ends with a pinned CA fingerprint. A client can put text into sshd's
 log, such as a certificate key ID on a failed login. These rules keep such text from a longer
 window.
@@ -112,8 +113,8 @@ The cap ends the SSH connection. A command that runs without a terminal can go o
    systemctl daemon-reload && systemctl enable --now agent-sign-session-cap.timer
    ```
 
-4. Check it: `agent-sign-session-cap --dry-run`. It needs bash, `ss` (package `iproute2`), `journalctl`, and
-   GNU `date`. If your sshd unit is `sshd.service`, set `SSHD_UNIT`.
+4. Check it: `agent-sign-session-cap --dry-run`. It needs bash, `ss` (package `iproute2`), `journalctl`,
+   `getconf`, and GNU `date`. If your sshd unit is `sshd.service`, set `SSHD_UNIT`.
 
 The cap exits 1, and its unit shows as failed, when `ss` or `journalctl` fails, when `RELAY_NAME`
 is set and `ca.fp` has no fingerprint, or when it finds no login line for a connection. It still applies `MAX_AGE` and `HARD_MAX`, and the timer runs

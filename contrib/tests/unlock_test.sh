@@ -40,7 +40,8 @@ unlock() { "$T/bin/agent-sign-unlock" 2>&1; }
 lock() { "$T/bin/agent-sign-lock" 2>&1; }
 asked() { [ ! -e "$T/asked" ] || grep -c asked "$T/asked"; rm -f "$T/asked"; }
 masters() { pgrep -f "ssh.*$T/ssh_config|ssh: $T/run" | wc -l; }
-logins() { grep -c ': Accepted ' "$T/sshd.log"; }
+# log_lines writes a line a moment after the login.
+logins() { sleep 1; grep -c ': Accepted ' "$T/sshd.log"; }
 on_server() { ssh -F "$T/ssh_config" server "$@" 2>&1 </dev/null; }
 
 echo "== the host stanza"
