@@ -177,7 +177,7 @@ func (s *Server) NewPairLink() (string, error) {
 	return link, nil
 }
 
-// Unpair removes every device. The agent then lists no keys.
+// Unpair removes every device and ends an open pairing code. The agent then lists no keys.
 func (s *Server) Unpair() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -189,7 +189,8 @@ func (s *Server) Unpair() error {
 }
 
 // UnpairDevice removes the device with this name and fails its pending
-// requests. The other devices stay.
+// requests. The other devices stay. An open pairing code stays valid: a new device whose name
+// was taken then pairs with the same link.
 func (s *Server) UnpairDevice(name string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -204,7 +205,6 @@ func (s *Server) UnpairDevice(name string) error {
 	if len(gone) == 0 && !s.blocked[name] {
 		return errors.New("no paired device has that name")
 	}
-	s.code = nil
 	var err error
 	if len(gone) > 0 || s.unsaved {
 		err = s.removeLocked(gone)

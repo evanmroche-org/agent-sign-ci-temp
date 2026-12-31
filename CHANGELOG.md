@@ -31,6 +31,8 @@ This release fixes the findings of a security review. Update every part. The upd
   each phone. Further requests wait in the app, with no banner. The push service keeps a few banners for each relay that
   you use, when other relays used up the limit of your phone.
 - **Long command lines.** On Linux, the relay reads only the part of a command line that it keeps.
+- **The same pairing link works after an unpair.** When a device name is taken, unpair the old device and use the
+  same link again.
 
 ### Updates
 

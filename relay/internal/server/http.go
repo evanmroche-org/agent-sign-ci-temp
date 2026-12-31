@@ -577,8 +577,8 @@ func (s *Server) refuseLateLocked(d *Device, path string) (int, any) {
 	return http.StatusConflict, lateCall
 }
 
-// handleRemove unpairs the device that signed the call. Unlike agent-sign unpair, it
-// keeps a new pairing code: the owner may pair the device again at once.
+// handleRemove unpairs the device that signed the call. Like agent-sign unpair <device>, it
+// keeps an open pairing code: the owner may pair the device again at once.
 func (s *Server) handleRemove(w http.ResponseWriter, path string, from phoneCall, body []byte) {
 	if len(body) != 0 {
 		s.fail(w, path, http.StatusBadRequest, "the body must be empty")

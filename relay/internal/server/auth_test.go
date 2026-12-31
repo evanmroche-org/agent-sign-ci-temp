@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -471,6 +472,58 @@ func TestPairNameTaken(t *testing.T) {
 	if ds := h.s.Devices(); len(ds) != 1 {
 		t.Fatalf("devices: %+v", ds)
 	}
+}
+
+// The advice for a taken name is to unpair the old device and to use the same link again.
+func TestSameLinkAfterUnpair(t *testing.T) {
+	h := newHarness(t, nil)
+	ctl := filepath.Join(shortDir(t), "control.sock")
+	l, err := net.Listen("unix", ctl)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	go h.s.ServeControl(l)
+
+	other := newSigner(t, "mac-desk", "yk-git")
+	h.mustPair(other)
+	h.mustPair(newSigner(t, "iPhone", "login"))
+	key, code := h.newLink()
+	h.relayPub = key
+	try := func(d *signer, want int) {
+		t.Helper()
+		if st, b := h.raw("POST", "/v1/pair", d.body(code), nil); st != want {
+			t.Fatalf("pair: %d %s, want %d", st, b, want)
+		}
+	}
+	unpair := func(cmd string) {
+		t.Helper()
+		if r := controlCall(t, ctl, cmd); !r.OK {
+			t.Fatalf("%s: %+v", cmd, r)
+		}
+	}
+	second := newSigner(t, "iPhone", "login")
+	try(second, 409)
+	unpair("unpair iPhone")
+	try(second, 200)
+	h.pendingAs(second)
+	h.pendingAs(other)
+	// The code works once, also after one more unpair.
+	unpair("unpair iPhone")
+	try(second, 401)
+
+	// An unpair of every device ends an open code.
+	_, code = h.newLink()
+	unpair("unpair")
+	try(second, 401)
+
+	// An unpair does not give the code more time.
+	h.mustPair(second)
+	_, code = h.newLink()
+	unpair("unpair iPhone")
+	base := time.Now()
+	h.s.Now = func() time.Time { return base.Add(pairCodeLifetime + time.Second) }
+	try(second, 401)
 }
 
 func TestPairCodeLimits(t *testing.T) {

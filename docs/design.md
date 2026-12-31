@@ -155,7 +155,8 @@ agentsign://pair?v=1&name=<relay name>&url=<base URL>&key=<b64url Ed25519 public
   `sudo agent-sign devices`.
 - A device keeps a pairing with a relay that has a higher `protocol`, and tells the owner to update
   the app.
-- `agent-sign unpair` removes every device. The agent then lists no keys.
+- `agent-sign unpair` removes every device and ends an open pairing code. The agent then lists no keys.
+  `agent-sign unpair <device>` removes one device, and an open code stays valid.
 
 ## Relay responses
 
@@ -1418,7 +1419,8 @@ device that holds the requested key.
 - The same device name alone does not replace. The answer is `409`, because two devices can have
   the same default name. iOS calls every iPhone `iPhone`. This also happens with a new phone, or with
   a phone that made its transport key and all its signing keys again. The owner then types another
-  name, or runs `agent-sign unpair <device>` first.
+  name, or runs `agent-sign unpair <device>` first. The same link works in both cases, because a `409` and that
+  command leave the code open. It still works once, and only for its 10 minutes.
 - Key names and key blobs must be unique across devices. A pairing that reuses one of another
   device gets `409`. So does a fifth device.
 
