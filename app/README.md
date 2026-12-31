@@ -180,7 +180,7 @@ which kind it is. So a YubiKey key can be asked to log in wherever you authorize
 - The card opens without taking the keyboard. Click it, or use **Show request**. Then Return approves a card with
   no switch, and Esc denies.
 - The desk asks every paired relay every 2 seconds, because the Mac has no push. A slow relay does not hold up the
-  others. One card shows at a time, the one that expires first.
+  others. One card shows at a time. The relays take turns, and the request of a relay that expires first goes first.
 - **Deny** and Esc send a denial. A card with no answer sends nothing, and the request expires.
 - A request that fails a check shows a card with the reason and **Deny**. Each relay gets at most one such card a
   minute. The desk denies further ones in that minute, and **History** counts them.
@@ -333,6 +333,7 @@ source. It never uses the files on GitHub Releases.
 - When **Check for updates automatically** is off, only a click contacts the source.
 - The desk builds its own next version in advance, at a low priority. It does this on power, or with more
   than 30% battery, and it does not start while a request waits. The click then only replaces the app.
+  So the build script of a signed release runs, and the new app starts once for a check, before you click.
   [../docs/design.md](../docs/design.md#the-prepared-version-of-the-desk) has the rules.
 - **Check now** works with the setting on or off. **Update everything** shows when a part is behind. It
   updates every part, the relays first.
@@ -350,6 +351,7 @@ These files are in `~/.config/agent-sign/desk/`:
 | File | What |
 |------|------|
 | `source.json`, `allowed_signers` | The source, and the pinned keys |
+| `allowed_signers.release`, `allowed_signers.commit`, `allowed_signers.installed` | The keys of the last release that was pinned, its commit, and the last commit that was installed. With them, the desk finds a key that you deleted by hand, and a way back brings no removed key back |
 | `rollout.json` | The state of each part. An update goes on after a restart. |
 | `update-requests` | What the command line asked. The desk takes it and removes it. |
 | `update-script` | It exists only while a script of an update runs |
@@ -369,7 +371,8 @@ These files are in `~/.config/agent-sign/desk/`:
 4. It swaps the app, writes the new commit to `source.json`, and restarts the LaunchAgent. When it
    cannot write `source.json`, it swaps the old app back.
 5. It pins the `allowed_signers` of the new commit, but only when that file also verifies the
-   commit. When a file error stops this, the next start tries again.
+   commit. A key that you deleted from the pinned file does not come back. When a file error stops this, the next
+   start tries again.
 
 When a step fails, the installed app stays as it was, and the page **Updates** shows it.
 
@@ -389,7 +392,7 @@ Automatic checks then skip that commit. The row **This Mac** says that the old v
 |---------|------------|
 | `The app and its update record do not agree` | Run `./install.sh --mac` in the clone. Updates still work. |
 | `This version has a new start file` | Run `./install.sh --mac` in the clone |
-| `The trusted signers differ` | Sign the next release with a key that is in both files. **Details** has the reason. |
+| `The trusted signers differ` | Sign the next release with a key that is in both files. When no key is in both, run `./install.sh --mac --repin`, but only if you trust the installed version. **Details** has the reason. |
 | the same, and the details say `they do not verify this version` | Run `./install.sh --mac --repin`, but only if you trust that version |
 
 `~/Library/Logs/agent-sign-desk.log` has one `update:` line for each step.

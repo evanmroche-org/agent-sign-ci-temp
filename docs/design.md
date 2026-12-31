@@ -205,6 +205,11 @@ The relay accepts a time within 120 seconds of its clock. It refuses a nonce tha
 last 10 minutes. It keeps the nonces in memory, and the nonces of applied `/v1/keys` and
 `/v1/token` calls also in `pairing.json`, so they count after a restart too.
 
+A call that was held back on the way must not undo a newer one. So the relay refuses a `/v1/keys` or
+`/v1/token` call that is older than the last one of the same path that it applied. It also refuses a `/v1/keys`
+or `DELETE /v1/device` call that is older than the pairing. The answer is a `409`: `the relay has a newer change of
+this device. If the clock of this device was wrong, try again in 4 minutes`. Calls of the same second pass.
+
 On a failure, also for a missing or bad header, the relay answers `401`
 `{"error":"unauthorized","protocol":1}`. A device that meets a higher `protocol` there shows
 `<relay> is newer than this app`. When a paired device signed the call but the clocks differ too
@@ -234,7 +239,9 @@ All paths are under the relay's base URL (`https://signer.example.com`).
 - `DELETE /v1/device` removes the device that signs the call, like `agent-sign unpair <device>`. Its
   pending requests fail with `unpaired`. An open pairing code stays valid. The iPhone calls it from
   **Remove**, and the desk from **Remove** and `forget`. When the relay does not answer, the device
-  removes the relay on its own side, and shows the `agent-sign unpair` command to run there.
+  removes the relay on its own side, and shows the `agent-sign unpair` command to run there. It shows the command also
+  after the answer `unauthorized`. A relay gives that answer to a device that it does not know, but also to a call that
+  lost its signature on the way.
 - `POST /v1/keys` must return the names that the device sent. The device treats any other list as
   an error.
 - Before the relay returns an approval to the client, it verifies the signature blob over `data`
@@ -317,6 +324,7 @@ Any paired device can ask. The answer is for display and planning only.
 | `404` | No such request for this device, or a path that does not exist |
 | `405` | A method that the path does not have |
 | `409` | See below |
+| `408` | A body that does not arrive in time |
 | `413` | A body over 64 KiB |
 | `500` | The relay could not save `pairing.json`. For `DELETE /v1/device`, the device is blocked all the same. For `POST /v1/update`, see "Updates". |
 
@@ -327,6 +335,7 @@ The `409` cases:
 | `POST /v1/pair` | `device name <x> is taken by another device. Unpair it first, or pair under another name.` | Unpair the old device, or use another name |
 | `POST /v1/pair`, `POST /v1/keys` | `key name <x> is held by another device`, `key <x> is held by another device` | Delete the key on one device, or use another label |
 | `POST /v1/pair` | `the relay holds 4 devices already` | Unpair one |
+| `POST /v1/keys`, `POST /v1/token`, `DELETE /v1/device` | `the relay has a newer change of this device. If the clock of this device was wrong, try again in 4 minutes` | See "Phone authentication" |
 | `POST /v1/token` | `this relay sends no banners: its config has no apns block` | Set up push, or use the relay without it |
 | `POST /v1/update` | `automatic updates are off on this server. Turn them on there: sudo agent-sign-update enable <commit>` | Run that on the server |
 | `POST /v1/update` | `Agent Sign Desk on this Mac updates this relay` | Update it from that desk |
@@ -478,7 +487,8 @@ Common checks, for every request:
 5. The last bind's signature verifies over its `session_id` with its `host_key`. The app
    supports `ssh-ed25519`, `ecdsa-sha2-nistp256`, `ecdsa-sha2-nistp384`,
    `ecdsa-sha2-nistp521`, `rsa-sha2-256`, and `rsa-sha2-512`. An RSA key must have 2048 to 16384
-   bits.
+   bits. Its numbers must be in the shortest form, as OpenSSH writes them. Else one key has more than one
+   fingerprint. The numbers in a signature can be longer.
 6. The host is named from the app's pinned host keys (SHA-256 fingerprint to a name).
 7. On the Mac, `known_hosts` does not mark the host key as revoked. See "Unknown hosts on the desk".
 
@@ -498,7 +508,7 @@ These warn:
 | **Unknown host key** (red, switch) | The host key is not pinned. The fingerprint shows. |
 | `Not the key you trust for <name>` (red, switch) | The name in the ssh command is pinned with another key. It replaces the warning before it. Both fingerprints show. |
 | **Through a forwarded agent** (red, switch) | A bind has `forwarding: true` |
-| **This login does not name the host key** | The login uses plain `publickey`, and the host key is pinned. The text is stronger when an earlier login to this key did name it. |
+| **This login does not name the host key** | The login uses plain `publickey`. For a trusted host, the text is stronger when an earlier login to this key did name it. For another host, the switch of the host key stands for both. |
 | **Unusual user name** | The name has other characters than `A-Z`, `a-z`, `0-9`, `.`, `_`, and `-`, or over 32 characters. A `$` at the end is fine. The name then never stands in the title. |
 | **Extra text after the user name** | The user name has a `:`. Most servers ignore the rest. |
 | **Unusual SSH service** | The service is not `ssh-connection` |
@@ -506,9 +516,11 @@ These warn:
 | **Agent Sign cannot read** the file | The host key is not pinned, and a `known_hosts` file of the Mac is there and cannot be read |
 
 A login with plain `publickey` does not name the host key in the signed data. This is normal for OpenSSH
-before 8.9, GitLab.com, and Bitbucket. Only the bind then ties the login to the host. A trusted host that somebody
-took over can so stand on the card for another server that takes the same login key. So each such login to a
-pinned host has the warning, with no switch. When no login with this pin ever named the key, the details also
+before 8.9, GitLab.com, and Bitbucket. Only the bind then ties the login to the host, and a program on
+the relay's machine can make a bind with a host key of its own. So the login can be for another server that takes the
+same login key. For a trusted host, somebody must have taken over that host. For an unknown host or a different key,
+nothing more is needed, and a right fingerprint does not help. So each such login has the warning, with no switch
+of its own. When no login with this pin ever named the key, the details also
 have a **Host check** row. For such a login the row **Host** never says that the key
 matches. It says `You trust this key, but this login does not name it`.
 
@@ -519,7 +531,7 @@ matches. It says `You trust this key, but this login does not name it`.
 1. `data` parses as an `sshsig` signed-data blob: the 6 bytes `SSHSIG`, `string namespace`,
    `string reserved`, `string hash_algorithm`, `string hash`. Anything else:
    **Refused: Not a signature request**.
-2. `namespace` is `git`, and `hash_algorithm` is `sha512`.
+2. `namespace` is `git`, `reserved` is empty, and `hash_algorithm` is `sha512`.
 3. `payload` is present, and its SHA-512 equals `hash`. A mismatch:
    **Refused: Payload does not match**, with no Approve.
 4. The payload parses as a git object: header lines, a blank line, then the message. The order of
@@ -528,8 +540,8 @@ matches. It says `You trust this key, but this login does not name it`.
    - Tag: `object`, `type`, `tag`, then an optional `tagger`, and nothing else.
      A name of only spaces is refused.
 5. The payload has no characters that do not show or that change the text around them: control and
-   format characters, Unicode line separators, Hangul fillers, and the variation selectors U+FE00
-   to U+FE0D. Emoji that are joined with a zero-width joiner are refused too. Tabs and newlines
+   format characters, Unicode line separators, Hangul fillers, the variation selectors U+FE00
+   to U+FE0D, and characters that fonts draw as nothing, such as U+FFFC. Emoji that are joined with a zero-width joiner are refused too. Tabs and newlines
    are fine. A U+FE0E or U+FE0F with no emoji before it is not refused, but it gets a warning row.
 
 The card says `Sign this commit` or `Sign this tag`. The subject or the tag name follows in quotes, so it
@@ -552,6 +564,8 @@ cannot pass as a text of Agent Sign. The rows stand under `What you sign`.
   shows as U+FFFD, and a warning counts them with the hidden characters.
 - **Red, with a switch:** a commit whose subject starts with `Agent Sign release: `. The updaters can
   install it, with every change since the last release. The text of the warning says so.
+- **Red, with a switch:** `Through a forwarded agent`, when a bind has `forwarding: true`, as for a login. The card of
+  SSH access has it too. An ssh client before OpenSSH 8.9 sends no bind, so then nothing shows.
 - **Warnings:** each extra header, a committer that differs from the author, and a tag on something that is
   not a commit. Also a blank first line, stray emoji marks, a remote that cannot be shown, and a file list that
   does not match the commit.
@@ -669,7 +683,10 @@ Only the signed answer of the relay says how a request ended. The clock of the d
 
 - **Time left.** The iPhone counts to `expires`. It corrects its clock with the `Date` header that came
   with the last signed answer, and never shows more than `expires` minus `created`. The relay does not
-  sign that header, so it changes only the number on the screen. "The desk signer" says how the Mac counts.
+  sign that header, and the time decides if **Approve** works. So the correction counts for at most 120 seconds,
+  the same limit that the relay has for a call. When the relay still says "pending" after the end, the buttons
+  can come back, but never later than 120 seconds after `expires` by the clock of the iPhone. "The desk signer"
+  says how the Mac counts.
 - **Face ID and the signature.** The iPhone first asks for the face, and then signs with the same `LAContext`. So it
   can close the window of Face ID. iOS does not close a window that the key itself opened. While Face ID is open, the
   iPhone still asks the relay each 3 seconds. When another device answers, Face ID closes.
@@ -832,7 +849,9 @@ and `chain` still have values.
 | Payloads | 16 per uid. The oldest goes first. |
 | Git objects | 512 KiB with one payload. Only the newest 4 payloads of a uid keep theirs. |
 | Candidate names in one list | 8 |
-| HTTP connections | 256 per source address, 4096 in total, 32 for sources that `allow_from` refuses |
+| HTTP connections | 256 per source address, 4096 in total. When they are full, the oldest one with no good call goes. 32 for sources that `allow_from` refuses, and then a new one is closed |
+| An HTTP connection with no good call yet | 5 seconds for the header, and 5 for the body (`408`). It closes after the answer |
+| Pushes through the push service | One uid causes at most 10 in 10 minutes and 150 a day, for each device. Its other requests get no push |
 | Journal lines for refusals and connections | 10 per uid in 10 seconds, then one line with the number left out |
 | Journal lines for refused HTTP calls | One a minute for each reason |
 
@@ -1030,6 +1049,7 @@ the app or the extension runs again.
 |-------|-------|
 | Pushes for each ticket `id` | 20 in 10 minutes, 200 a day |
 | Pushes for each phone | 40 in 10 minutes, 400 a day |
+| The reserve of a ticket | 5 in 10 minutes and 50 a day above the limits of the phone. Only for a ticket with a good push in the last 24 hours, and at most 8 for each phone |
 | Calls from each IPv4 address or IPv6 /64 | 600 an hour, 60 failures an hour, 5 open at one time |
 | Calls from each IPv6 /48 | 10 times as much. At most 250 of its /64s have limits of their own, and the others share those of the /48 |
 | Calls with a wrong clock | 20 an hour for each address are no failure. Each other one is |
@@ -1115,7 +1135,7 @@ In the status, `push` is then
 | `paired` | When the device paired, Unix time |
 | `relay` | The relay's name at that time |
 | `version`, `seen` | The last version that the device sent, and when it first sent that one. The time of the last call is only in memory. |
-| `calls` | The nonces of the last applied `/v1/keys` and `/v1/token` calls, 64 at most |
+| `calls` | The nonces, times, and paths of the last applied `/v1/keys` and `/v1/token` calls, 64 at most. A file from an older relay has no `path` |
 | `push_off` | Why and when the relay dropped the push token or the ticket |
 | `notify_key` | The notification key, a secret |
 | `ticket`, `ticket_ends` | The ticket for the push service, a secret, and when it ends, Unix time |
@@ -1174,6 +1194,22 @@ branch, or commit to a relay.
 | `/run/agent-sign/update-request` | The relay. The unit removes it as the user `agent-sign`. | Nobody. Its presence is the message. Root never opens it, because the relay's user controls the folder. |
 | `/run/agent-sign-update/status.json` | The updater, as root, in one rename | The relay. It is the `update` object. No file means that updates are off. |
 
+The rules for the keys, all in `/etc/agent-sign/update`:
+
+- `key-changes` holds the installed commit, and then each signed commit after it that dropped or changed a line of
+  the trusted keys. A check saves it, also when the check fails. A later branch must contain these commits, or the updater
+  refuses it. An install and `enable` remove the file. Commits that no trusted key signed never stop an update. Neither
+  does a commit of another repo that has no common history with the installed commit, or a commit on an older branch that
+  did not change the file. The updater compares it with each commit where that branch last met the installed history. It
+  must have the same file as one of them, and each key of all of them. So when a branch and `main` added the same key
+  apart, a removal of that key on the branch does not count. `main` still names the key then.
+- A key of the installed commit that is not in the pinned `allowed_signers` was deleted by hand. An install leaves it out.
+- The updater compares the pinned file with the one that the check used, before the swap and before it pins the
+  new keys. A change stops the install, or rolls it back.
+- git ends with 1 for a wrong signature, and also when `ssh-keygen` cannot work. So the updater reads the text too. A
+  failure of the tool ends the check.
+- `disable` also stops an update that runs, and rolls it back.
+
 The updater puts no URL and no path in `error`. The relay reports a state that it does not know as
 `checking`. `agent-sign.service` keeps `/run/agent-sign` over a restart, so a request is not lost in an
 update.
@@ -1205,7 +1241,9 @@ The desk can build its own next version before the owner clicks. The click then 
 restarts.
 
 - **Checks.** `Check for updates automatically` is on at first. When it is off, the desk contacts the
-  source only after a click, and `Install updates automatically` is off too.
+  source only after a click, builds nothing before a click, and `Install updates automatically` is off too.
+  `Install updates automatically` alone does not stop the build in advance. That build and its self-check run code of the
+  release. The switch says so.
 - **When.** After a good check that offers a release for the desk. This Mac must be on power, or have more
   than 30% battery. No start while the desk works on a request, and none while a key change runs. The
   build has background priority. A build that failed starts again after the waits of a failed check.
@@ -1226,6 +1264,24 @@ restarts.
 
 `Update ready` shows only when the last check was good, a part is behind, the desk's own version is
 prepared or current, and the update does not start by itself.
+
+### The keys that sign updates on the Mac
+
+A trusted commit is signed by a key in the pinned file, or in the `allowed_signers` of a trusted commit before it.
+
+- **A branch that was rewritten.** At each fetch, the desk looks at the old and the new tip of the branch. It saves each
+  trusted commit that drops or changes a line of the trusted keys, as a ref below `refs/agent-sign/key-changes/`, 50 at
+  most. It refuses a branch that does not contain them all, whoever signed its tip. `./install.sh --mac --repin` clears
+  them. A commit that no trusted key signed is never saved, and stops nothing.
+- **A key that the installed version removed.** When the installed commit does not name the key of a newer release, but an
+  earlier commit did, the desk refuses that release.
+- **A key that the owner deleted by hand.** `allowed_signers.release` is the whole file of the last release that was
+  pinned. A key there that is not in the pinned file was deleted by the owner. No new pin brings it back, until a
+  release drops it and a later one adds it again.
+- **An error of the tool.** git ends with 1 for a wrong signature, and also when `ssh-keygen` cannot work. So the desk
+  reads the text too. A text that is no known answer ends the check.
+- **`install.sh`** pins the keys of HEAD only when HEAD is not older than the installed commit, and not older than the
+  release that the pinned file comes from. `allowed_signers.commit` names that release.
 
 ## Adding a method
 
@@ -1416,12 +1472,14 @@ device that holds the requested key.
   `mac-git` and `mac-login` sign their own kind only.
 - It starts a poll of each paired relay every 2 seconds (the Mac has no push). A relay that is slow
   does not hold up the others.
-- For each new request it runs the same checks as the phone, then shows a card. One card shows at a time,
-  the one that expires first. An open card does not stop the polls, the presence reports, or the denials.
+- For each new request it runs the same checks as the phone, then shows a card. One card shows at a time.
+  The relays take turns: the relay whose last card is the oldest goes first, with its request that expires first. Refused
+  requests go last. An open card does not stop the polls, the presence reports, or the denials.
 - A panel goes on only for the same relay, the same request ID, and the same content. Any other request gets a new
   panel, with each switch off.
 - A card stays up for `expires` minus `created` from the first sight on the Mac, and 5 minutes at
-  most. The Mac's clock does not matter for this. After that, "The end of a request" applies.
+  most. The clocks of the Mac and the relay may differ by up to 120 seconds. The desk shows no card for a request that
+  ended longer ago than that. After that, "The end of a request" applies.
 - **Deny** and Esc post a denial. A card with no answer posts nothing, and the relay expires the request.
 - A refused request shows its reason and one button, **Deny**. The desk does not answer for the owner.
   A relay gets at most one such card a minute. The desk denies the other refused requests of that minute

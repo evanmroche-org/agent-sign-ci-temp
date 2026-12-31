@@ -5,9 +5,53 @@ The newest changes are at the top. A release is a signed commit on `main` with t
 release gets fixes.
 
 ## Next release
+
+This release fixes the findings of a security review. Update every part. The update from 1.1.0 still runs the updater of
+1.1.0, so the new rules for updates count from the update after this one.
+
+### Requests
+
+- **Unusual ssh lines.** The apps read unusual ssh command lines more reliably.
+- **A forwarded agent.** A git signature or SSH access through a forwarded agent has the same red warning and switch as a
+  login.
+- **A login that does not name the host key.** The card warns about more of these logins.
+- **Stricter checks.** The apps refuse more characters that do not show in a commit or a tag, and an RSA host key in an
+  unusual form.
+- **Old requests.** The iPhone and the Mac no longer show a request that ended long ago as open.
+- **Many requests.** One relay with many requests no longer keeps the cards of the others away on the Mac, or makes the
+  iPhone app slow.
+- **Remove a relay.** When a relay does not confirm that it removed this device, the app shows the command to run on
+  the server. After a pairing that another computer answered, it shows how to look for a strange device.
+
+### The relay
+
+- **A place for your devices.** The relay keeps one when other programs open many connections to it.
+- **Late calls.** The relay refuses a change of the keys or the banners, and a removal, that arrives after a newer one.
+- **Banners with a push service.** One user of a server causes at most 10 banners in 10 minutes and 150 a day on
+  each phone. Further requests wait in the app, with no banner. The push service keeps a few banners for each relay that
+  you use, when other relays used up the limit of your phone.
+
+### Updates
+
+- **Keys that you removed.** A signing key that a release removed stays removed, also when the branch is rewritten, or when
+  you go back to an earlier version on the Mac. A key that you delete from a pinned file stays deleted.
+- **Stop at once.** `sudo agent-sign-update disable` also stops an update that runs, and rolls it back. When you delete a key
+  from the pinned file of a relay, an update that runs does not install.
+- **Before the click.** With **Check for updates automatically** off, the Mac app builds nothing before your click. The switch
+  for the installs says what runs before the click.
+- **A check that cannot work.** When `ssh-keygen` fails, the check ends with an error.
+
+### Helpers and guides
+
 - **A guide for Claude Code and Codex.** [docs/agents.md](docs/agents.md) has the settings of each agent and of its sandbox.
 - **A first install with no build.** The README and the guides start with the iPhone app from the App Store and the
   download of the relay.
+- **`agent-sign-lock`** names the host, and says that the certificate stays valid until its end time. It exits 1 when it
+  cannot close the connection. Install the helper again: see "The session cap and the unlock helper" in
+  [docs/operations.md](docs/operations.md#the-session-cap-and-the-unlock-helper).
+- **Better steps for an emergency.** [docs/operations.md](docs/operations.md#lost-phone-mac-or-yubikey) says how to stop an
+  update that runs, how to revoke a key at once, and how to end a window for certain.
+- **For the operator of a push service:** run it in a Docker network of its own. The guide has the commands and a check.
 
 ## 1.1.0, 2026-12-31
 - **Banners without an Apple key.** A relay with no Apple key can send banners through the push service of the app's

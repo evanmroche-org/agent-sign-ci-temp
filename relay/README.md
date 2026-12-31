@@ -331,7 +331,7 @@ need Go in `/usr/local/go`, or in another folder of the default `PATH`, that all
 | Command | What it does |
 |---------|--------------|
 | `agent-sign-update enable <commit> [--repo <url>] [--branch <name>]` | Turns updates on, and pins the `allowed_signers` of that commit |
-| `agent-sign-update disable` | Turns updates off. The relay stays as it is. |
+| `agent-sign-update disable` | Turns updates off. The relay stays as it is. In version 1.1.0 and earlier, an update that runs goes on. See "Revoke at once" in [A key that signs Agent Sign releases](../docs/operations.md#a-key-that-signs-agent-sign-releases). |
 | `agent-sign-update now` | Checks now and shows the log. It also clears the limits on tries after a failed build or install. |
 | `agent-sign-update status` | Shows the source, the installed commit, the last check, skipped commits, and warnings |
 | `agent-sign-update rollback` | Goes back to the relay before the last good update, and skips that update |
@@ -459,9 +459,13 @@ must not set `SSH_AUTH_SOCK` to a fixed path.
 
 - The route shows you each request and lets you refuse it. A program that runs as you can still use
   the macOS ssh-agent directly.
-- Any process that runs as you can use the socket, read `relay.key`, and change the binaries. It
-  still cannot sign without an approval. For more protection, install the binaries root-owned in
-  `/usr/local/bin` (`AGENT_SIGN_BIN=/usr/local/bin`, with sudo for that step).
+- Any process that runs as you can use the socket, read `relay.key`, and change the binaries. You can install the
+  binaries root-owned in `/usr/local/bin` (`AGENT_SIGN_BIN=/usr/local/bin`, with sudo for that step). This protects only
+  the binaries, not the key files of the desk.
+- A program that runs as you can use the desk's key files with a Touch ID prompt of its own. You then see no card, and
+  the text of the prompt is its own. It can also change the names of your trusted hosts, and call your relays as
+  this Mac. Use Touch ID only when a card of Agent Sign is on the screen. For requests of agents that run as you on this
+  Mac, approve on the iPhone. Such a program cannot reach the keys of the phone.
 - An outbound firewall (Little Snitch, LuLu) must let `agent-sign` reach the two APNs hosts on port 443.
 - When the Mac sleeps or loses its tailnet link, the phone cannot fetch a request. The request fails
   after `timeout_seconds`. Run the command again.

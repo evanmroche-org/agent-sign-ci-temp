@@ -13,7 +13,7 @@ that folder.
 | Path | Where | What |
 |------|-------|------|
 | `vm/agent-sign-unlock` | relay machine, `/usr/local/bin/` | Gets a certificate from the phone or the YubiKey and opens an SSH master connection with it |
-| `vm/agent-sign-lock` | relay machine, `/usr/local/bin/` | Closes the master connection sooner |
+| `vm/agent-sign-lock` | relay machine, `/usr/local/bin/` | Closes the master connection of one host sooner. It does not cancel the certificate. |
 | `vm/unlock.conf.example` | relay machine, `/etc/agent-sign/unlock.conf` | Settings for both, all optional |
 | `vm/50-agent-sign.conf` | relay machine, `/etc/ssh/ssh_config.d/` | The `server` host stanza |
 | `host/agent-sign-session-cap` | server, `/usr/local/sbin/` | Ends connections at the certificate's end time |
@@ -151,9 +151,15 @@ The file holds one fingerprint. A login with another login key, for example from
    Keep every config file root-owned, so the agent cannot change where `ssh` connects.
 4. Let the agent user have its folder in `/run/user` with no open login:
    `loginctl enable-linger agent`.
-5. As the agent user: `agent-sign-unlock`, approve on the phone or the Mac, then `ssh server`. `agent-sign-lock` ends
-   the window sooner.
+5. As the agent user: `agent-sign-unlock`, approve on the phone or the Mac, then `ssh server`. `agent-sign-lock` closes
+   the connection sooner.
 
+- **`agent-sign-lock` does not cancel the certificate.** It closes the shared connection of one host. The certificate stays
+  valid until its end time. `agent-sign-unlock` deletes its key, but another program of the agent user can ask for a
+  certificate with a key that it keeps. To really end a window, delete the `cert-authority` line on the server, and
+  end the open sessions. See [Remove access](../docs/operations.md#remove-access).
+- For another host than the one in `unlock.conf`: `AGENT_SIGN_HOST=server2 agent-sign-lock`. It exits 1 when it cannot
+  close the connection.
 - `agent-sign-unlock` needs `flock` (package `util-linux`), and the folder of the control socket. When
   the folder does not exist, it stops before a device is asked.
 - Two unlocks at the same time: the second one waits, then prints `Already unlocked`.

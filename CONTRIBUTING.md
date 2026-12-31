@@ -130,21 +130,29 @@ and the updaters then refuse the newest commit of `main`. Merge on your own mach
 that the newest commit has your signature:
 
 First read each change below `.github/`. The push of `land-pr-<number>` runs the workflow files of the pull
-request with the rights of this repo:
+request with the rights of this repo. Compare `main` with the result of the merge:
 
 ```sh
 git fetch origin pull/<number>/head:pr-<number>
 git fetch origin main
-git diff origin/main...pr-<number> -- .github
+git merge-base --all origin/main pr-<number>
+result=$(git merge-tree --write-tree origin/main pr-<number>)
+git diff --text --no-ext-diff --no-textconv origin/main "$result" -- .github
+git diff --text --no-ext-diff --no-textconv origin/main "$result"
 ```
 
-Then merge:
+The last command shows the whole change. Do not use `git diff` with three dots in place of it. When
+`git merge-base` prints more than one commit, three dots and the page of the pull request on GitHub can leave out a
+change, also a new workflow file.
+
+Then merge in the same shell. The line with `--exit-code` must print nothing. If it prints a change, the merge is not
+what you read. Then do not push, and start again:
 
 ```sh
 git switch main && git pull --ff-only
 git merge --no-ff -S pr-<number>
-.github/scripts/allowed-signers.sh --tip
-git push origin HEAD:refs/heads/land-pr-<number>
+git diff --exit-code "$result" HEAD && .github/scripts/allowed-signers.sh --tip &&
+  git push origin HEAD:refs/heads/land-pr-<number>
 ```
 
 Wait until the job `check` is green. Then push `main`:
