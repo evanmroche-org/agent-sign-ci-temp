@@ -39,8 +39,12 @@ CI does not test the same files again, and it leaves out tests that a change can
 - A landing on `land-pr-<number>` does the same when the run of its pull request tested exactly the same files. The
   owner must have started it, from a branch of this repo. GitHub keeps the proof of the tested files for 7 days. When `main` moved since
   that run, the files differ, and every job runs.
-- The UI tests of the iPhone do not run for a pull request or a landing when only files differ from `main` that they
-  do not read. `.github/scripts/ui-changed.sh` has the list of these files.
+- A job of a pull request or a landing does not run when it passed before with the same files. That can be on `main`, or
+  in a run of a pull request of this repo that the owner started in the last 7 days. It counts also when another job of
+  that run failed, or when a new push stopped the run. `.github/scripts/jobs-to-run.sh` has the list of the files that
+  each job does not read. Any other file, and each file in `.github/`, counts for every job. A landing takes the whole
+  run of its pull request, so the result of one job can be almost 14 days old.
+- The job `changes` always checks the guides (`.github/scripts/guides_test.sh`) and the keys that sign updates.
 
 `release-next` and the weekly run always run every job. To run all of them on `main`, use
 `gh workflow run ci.yml --ref main`.
@@ -89,7 +93,9 @@ AGENT_SIGN_TEST_DOCKER=docker relay/deploy/tests/update_systemd_test.sh
   under **Reported details** on the card, never between the checked rows.
 - A new screen or a new state needs a sample.
   [app/README.md](app/README.md#pictures-of-the-screens) says how to add one.
-- The guides have every command that the app shows. A test compares the two, so change both.
+- The guides have every command that the app shows, and `app/AgentSignCore/Tests/GuideLines.txt` lists them. Two tests
+  compare the three, so change all of them.
+- A test that reads a file outside of its own folder needs a look at `reads()` in `.github/scripts/jobs-to-run.sh`.
 - Do not write request data, payloads, PINs, or tokens to a log.
 - A new API from Apple's list of APIs that need a reason also needs that reason in the
   `PrivacyInfo.xcprivacy` of `app/App/`, `app/Gateway/`, `app/Service/`, and `app/Content/`. `app/Gateway/` has the

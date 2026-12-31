@@ -1,0 +1,26 @@
+sudo apt install git golang-go openssh-client curl qrencode libnss-systemd
+git clone https://github.com/evanmroche/agent-sign.git
+cd agent-sign
+relay/deploy/build.sh
+sudo tailscale serve --bg --https=443 http://127.0.0.1:7443
+cd relay/dist/agent-sign-*
+sudo ./install.sh build-vm https://signer.example.com 127.0.0.1 agent
+sudo agent-sign health
+sudo agent-sign pair
+sudo -iu agent
+echo 'export SSH_AUTH_SOCK=/run/agent-sign/agent.sock' >> ~/.profile
+. ~/.profile
+agent-sign-git-setup
+cd "$(mktemp -d)" && git init -q && git -c user.name=Test -c user.email=test@example.com commit --allow-empty -S -m "Test"
+hostname -I
+cert-authority,principals="agent-sign-build-vm",from="10.0.0.30",no-agent-forwarding,no-port-forwarding,no-X11-forwarding ecdsa-sha2-nistp256 AAAA... iphone-agent-sign-ca
+install -m 0755 vm/agent-sign-unlock vm/agent-sign-lock /usr/local/bin/
+install -m 0644 vm/50-agent-sign.conf /etc/ssh/ssh_config.d/
+ssh-keyscan -t ed25519 10.0.0.1 > /etc/ssh/agent-sign_known_hosts
+ssh-keygen -lf /etc/ssh/agent-sign_known_hosts
+loginctl enable-linger agent
+agent-sign-unlock
+ssh server
+sudo journalctl -u agent-sign -n 50
+sudo kill <pid>
+sudo ss -tnp state established '( sport = :22 )'

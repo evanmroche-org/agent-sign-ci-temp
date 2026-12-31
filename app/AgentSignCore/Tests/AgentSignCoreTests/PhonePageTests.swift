@@ -113,28 +113,25 @@ final class PhonePageTests: XCTestCase {
 
     // MARK: Commands
 
-    /// Every command stands in a guide, so a change there breaks this test and not the owner's server.
+    /// Every command stands in a guide, so a change there breaks a test and not the owner's server. This test compares the
+    /// commands with GuideLines.txt. `.github/scripts/guides_test.sh` finds each line of that file in the guides.
     func testTheGuidesHaveEveryCommand() throws {
-        let root = (0..<5).reduce(URL(fileURLWithPath: #filePath)) { u, _ in u.deletingLastPathComponent() }
-        let guides = try ["README.md", "relay/README.md", "contrib/README.md", "docs/operations.md"].map { try String(contentsOf: root.appendingPathComponent($0), encoding: .utf8) }.joined()
+        let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("GuideLines.txt")
+        let listed = try String(contentsOf: file, encoding: .utf8).split(separator: "\n").map(String.init)
         let setup = ServerSetup()
         XCTAssertEqual(setup.pages.count, 3)
         let commands = setup.pages.flatMap(\.steps).flatMap(\.commands).map(\.line)
         XCTAssertEqual(ServerSetup.Topic.allCases.map { setup.page($0).topic }, [.relay, .agent, .access])
         for p in setup.pages { XCTAssertLessThanOrEqual(p.steps.count, 5, "a page is short") }
-        for c in commands { XCTAssertTrue(guides.contains(c), c) }
         for s in setup.pages.flatMap(\.steps) {
             for v in s.values { XCTAssertTrue(s.commands.contains { $0.line.contains(v.example) }, "\(v.example) is in no command of its step") }
         }
-        for s in RelayPageModel.failingHelp("vm").flatMap(\.commands) { XCTAssertTrue(guides.contains(s.line), s.line) }
+        let shown = commands + RelayPageModel.failingHelp("vm").flatMap(\.commands).map(\.line)
+            + [UnexpectedHelp.whoAsked, UnexpectedHelp.endSession, UnexpectedHelp.sessions]
+        XCTAssertEqual(Set(listed).symmetricDifference(shown), [], "GuideLines.txt must have each command that the app shows, and no other")
         let packages = setup.page(.relay).steps[0].commands[0].line.split(separator: " ")
         XCTAssertTrue(packages.contains("qrencode"), "without it, there is no code to scan")
         XCTAssertTrue(packages.contains("libnss-systemd"), "without it, no automatic update can start")
-
-        XCTAssertTrue(guides.contains(UnexpectedHelp.whoAsked))
-        XCTAssertTrue(guides.contains(UnexpectedHelp.endSession))
-        // The guide looks at one relay. Here its address is not known.
-        XCTAssertTrue(guides.replacingOccurrences(of: " and dst 10.0.0.30", with: "").contains(UnexpectedHelp.sessions))
     }
 
     func testTheServerSetupUsesTheOwnersKey() {

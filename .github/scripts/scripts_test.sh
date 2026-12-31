@@ -224,21 +224,6 @@ want 0 "  restore" "--since-release lists the other commits of that branch" sinc
 chmod +x allowed_signers && git add . && as key "Agent Sign release: 1.1"
 want 0 $'The last release:\n  '"$real" "--since-release takes no release with another file mode" since
 
-# zsh, the shell of a Mac, gives a comment behind a command to the command.
-# shellcheck disable=SC2016  # The backticks are the fence of a block, for awk.
-comments() {
-  awk 'FNR == 1 { block = code = 0 }
-    /^ *```/ { if (block) block = code = 0; else { block = 1; code = /```(sh|bash|zsh|console)?$/ } next }
-    code && /(^|[[:space:]])#([[:space:]]|$)/ { print FILENAME ":" FNR }' "$@"
-}
-printf '%s\n' '```json' '{}' '```' '# Heading' '```sh' 'ls  # files' '```' 'a # b' > "$T/guide.md"
-want 0 "guide.md:6" "a comment behind a command is found, also after a json block" comments "$T/guide.md"
-want 0 "" "only that comment is found" [ "$(comments "$T/guide.md" | wc -l)" -eq 1 ]
-guides=()
-while IFS= read -r f; do guides+=("$here/../../$f"); done < <(git -C "$here/../.." ls-files '*.md')
-comments=$(comments "${guides[@]}")
-want 0 "" "no command in a guide has a comment: $comments" [ -z "$comments" ]
-
 # The last job of ci.yml must wait for every other job.
 jobs=$(sed -n '/^jobs:/,$s/^  \([a-z0-9-]*\):$/\1/p' "$here/../workflows/ci.yml" | grep -vx check | sort | tr '\n' ' ')
 needs=$(sed -n '/^  check:$/,$s/^    needs: \[\(.*\)\]$/\1/p' "$here/../workflows/ci.yml" | tr -d ' ' | tr ',' '\n' | sort | tr '\n' ' ')
@@ -262,6 +247,9 @@ if command -v jq >/dev/null; then
   want 0 true "check: the weekly run" check false '.landed.result = "skipped" | .changes.result = "skipped"'
   want 1 false "check: no UI tests, and no reason" check false ".changes.outputs.ui = \"changed\" | $ui"
   want 1 false "check: no UI tests, and changes failed" check false ".changes.result = \"failure\" | .changes.outputs.ui = \"same\" | $ui"
+  want 0 true "check: a pull request with no change for any job" check false ".landed.result = \"skipped\" | .changes.outputs = ([\"go\", \"fuzz\", \"shell\", \"e2e\", \"containers\", \"macos\", \"apps\", \"ui\"] | map({key: ., value: \"same\"}) | from_entries) | $skip"
+  want 1 false "check: one job is absent with no reason" check false ".changes.outputs = ([\"go\", \"fuzz\", \"shell\", \"e2e\", \"containers\", \"apps\", \"ui\"] | map({key: ., value: \"same\"}) | from_entries) | $skip"
+  want 1 false "check: a job with the same files failed" check false '.changes.outputs.go = "same" | .go.result = "failure"'
   want 1 false "check: another job is absent" check false '.changes.outputs.ui = "same" | .macos.result = "skipped"'
   want 1 false "check: a landing with no tested run, and no jobs" check true ".landed.outputs.tested = \"false\" | $skip"
   want 1 false "check: a landing with a bad signature" check true ".landed.result = \"failure\" | .landed.outputs.tested = \"true\" | $skip"
