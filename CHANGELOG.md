@@ -8,6 +8,8 @@ release gets fixes.
 - **A guide for Claude Code and Codex.** [docs/agents.md](docs/agents.md) has the settings of each agent and of its sandbox.
 - **A first install with no build.** The README and the guides start with the iPhone app from the App Store and the
   download of the relay.
+- **Names with a longer number.** The app no longer warns that `node12` looks like `node1`. The Mac can fill in such
+  a name.
 
 ## 1.1.0, 2026-12-31
 - **Banners without an Apple key.** A relay with no Apple key can send banners through the push service of the app's
