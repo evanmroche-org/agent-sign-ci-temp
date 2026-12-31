@@ -47,15 +47,27 @@ that. No answer means no signature.
     <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/images/flow-narrow-dark.png">
     <source media="(max-width: 600px)" srcset="docs/images/flow-narrow-light.png">
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/flow-dark.png">
-    <img alt="The agent asks the relay, and the relay asks you on your iPhone. After you approve, the signature goes back to the agent." src="docs/images/flow-light.png" width="832">
+    <img alt="The agent asks the relay with the ssh-agent protocol. The relay asks your iPhone over HTTPS. After you approve, an ECDSA P-256 signature goes back to the agent." src="docs/images/flow-light.png" width="832">
   </picture>
 </p>
 
-The relay is a small program on the computer where your agent runs. It answers as the `ssh-agent`, so `ssh` and
-`git` work as usual. It holds no key that can sign a login or a commit. Those keys are in the Secure Enclave of your
-device, or on your YubiKey.
+1. **The agent asks.** The relay is a Go program that speaks the `ssh-agent` protocol on a Unix socket. `ssh` and
+   `git commit -S` find it through `SSH_AUTH_SOCK`, and send a `SIGN_REQUEST`. The relay reads the user of the caller
+   from the kernel.
+2. **The relay passes it on.** Your device gets the request over HTTPS. The relay signs each answer with its Ed25519
+   key, which your device pinned when you paired. Your device signs each call with a key of its own, and a nonce stops
+   a replay.
+3. **Your device checks the bytes.**
+   - **SSH:** it verifies the `session-bind@openssh.com` signature of the host key, and reads the user from the login
+     data.
+   - **Git:** it hashes the commit with SHA-512, and compares the result with the hash that it is asked to sign. It walks
+     the Git tree objects to list the changed files.
+4. **You approve, and the key signs.** On the iPhone, it is a P-256 key in the Secure Enclave. Each signature needs Face
+   ID, and a new Face ID enrolment ends the key. A Mac uses its own Secure Enclave, or a YubiKey.
+5. **The agent gets only the signature.** After a denial, or 60 seconds with no answer, it gets `SSH_AGENT_FAILURE`.
 
-You host the relay. There is no Agent Sign account.
+The relay has no key that can sign a login or a commit. You host it, and there is no Agent Sign account.
+[The design](docs/design.md) has the full protocol.
 
 ## One approval, or one for each login
 
