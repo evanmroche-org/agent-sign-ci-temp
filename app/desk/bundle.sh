@@ -33,7 +33,9 @@ install -m 0755 "$binary" "$app/Contents/MacOS/agent-sign-desk"
 "$here/sdk-mark.sh" "$app/Contents/MacOS/agent-sign-desk"
 install -m 0644 "$here/Info.plist" "$app/Contents/Info.plist"
 # MenuBarIcon*: one image for each state of the menu bar icon, at 1x and 2x.
-install -m 0644 "$here/AgentSign.icns" "$here"/MenuBarIcon*.png "$app/Contents/Resources/"
+# Assets.car: the app icon with its layers, compiled from app/App/AppIcon.icon. It is in the repo, because only the full
+# Xcode has the compiler. AgentSign.icns: the same icon as pictures, for code that reads the file.
+install -m 0644 "$here/Assets.car" "$here/AgentSign.icns" "$here"/MenuBarIcon*.png "$app/Contents/Resources/"
 
 # Stamps one string key in the copy of Info.plist. The key must be in Info.plist. PlistBuddy is on every Mac. Elsewhere
 # (a Linux test run), python3 plistlib does the same.
