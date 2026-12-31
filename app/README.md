@@ -15,18 +15,19 @@ Install the iPhone app from the [App Store](https://apps.apple.com/app/id6853362
 
 ## The card
 
-The card is the same on both devices. Its title says what you approve, for example `Log in to web-01`.
+The card is the same on both devices. Its title says what you approve, for example `Log in to web-01`. The line over
+the title says who asks: the account and the relay.
 
 | Part | What it shows |
 |------|---------------|
 | **Checked on this iPhone** (or **this Mac**), **What you sign**, **Set by this iPhone** | Facts that your device checked, or chose itself |
-| **From** | The account and the relay that ask |
 | **Reported details** | What the server says. A program there can change it, so do not decide by it alone. |
 
 - **Git commit:** the message, the changed files, and the author. Your device finds the files itself, from the
   hash that you sign. It shows the first 5, and **Show all** opens the rest. It does not show what changed in a
   file. After you approve, the card shows the ID of the signed commit.
-- **SSH login:** the host by the name that you gave to its key, and the user. Under the reported details,
+- **SSH login:** the host by the name that you gave to its key, and the user. The title has that name only when you
+  trust the key. Under the reported details,
   **Command** is the command that will run on the server, and **Agent** is the coding agent that asks.
 - **SSH access:** you pick **15 min**, **1 h**, **4 h**, or **8 h**. 15 minutes is picked first. New logins stop
   after that time. An open session can stay longer.
@@ -56,7 +57,8 @@ relay has: remove the old one first.
 **The first screen** starts with one status and its next step. Below it are the requests that wait, open SSH
 access, your relays, your keys, the trusted hosts, and the history.
 
-**A relay.** Its page shows the connection, the key list, the version, and the banners.
+**A relay.** Its page shows the address, the version, the last answer, and the banners. A mark shows only when something
+needs you.
 
 - **Turn on…** and **Turn off…** set the banners of this relay. With banners off, you see its requests only while
   the app is open.
@@ -100,7 +102,7 @@ shows in the Dock. On the first start, the window opens with four steps:
 
 1. **Make or add keys.** **Make Mac keys** makes them in the Secure Enclave. **Add the keys on this YubiKey** uses
    keys that are there, and **Make keys on the YubiKey…** makes new ones. Nothing is made before you click.
-2. **Connect your server.** **Install it first…** shows the commands that install the relay. Then run
+2. **Connect your server.** **Install the relay…** shows the commands that install the relay. Then run
    `sudo agent-sign pair` on the server, and paste the link.
 3. **Try it.** A sample request shows what a card looks like. It signs nothing.
 4. **Connect your agent.** **Show the commands…** has them. The step ends by itself with the first request.
@@ -158,9 +160,9 @@ does not answer, the window shows the command to run there.
     off at first, and it answers nothing.
   - **Always show details** on every card.
   - **Check for updates automatically** (on at first) and **Install updates automatically** (off at first).
-  - **Name for relays**, the version, and **Quit**.
+  - **Name for relays**, and the version.
 - **YubiKey:** its state, and **Allow deleting keys from the YubiKey**.
-- **iPhone app:** **TestFlight**, or **This Mac installs it with Xcode**. See
+- **iPhone app:** **TestFlight**, or **Xcode**. See
   [../docs/operations.md](../docs/operations.md#the-iphone-app-through-testflight).
 
 ### Requests on the Mac

@@ -388,7 +388,7 @@ see [Know this](#know-this). No command submits the app to the App Store.
    `~/.config/agent-sign/build.env`. The keys are in
    [app/README.md](../app/README.md#build-and-install-on-the-mac).
 3. Make an API key in App Store Connect and download the `.p8` file. In the settings of the desk, open
-   **iPhone app**, choose **TestFlight**, and click **Add upload key…**. Or run at a terminal.
+   **iPhone app**, choose **TestFlight**, and click **Add…** beside **Upload key**. Or run at a terminal.
    The first command asks for the issuer ID:
 
    ```sh
@@ -903,9 +903,9 @@ Start with `sudo agent-sign health` and `sudo journalctl -u agent-sign -n 50`.
 | The banner says only `A request is waiting. Open Agent Sign.` | The iPhone was not unlocked since its restart. Unlock it once. |
 | Push times out | A firewall blocks the APNs hosts on port 443. With `push_gateway`, it is the host of the push service. |
 | **Banners: Not possible** on the page of the relay | The relay has no way to reach this copy of the app. For an app from the App Store, banners need version 1.1 of the app or later, and a relay of version 1.1.0 or later. Then set [`push_gateway`](../relay/README.md#push-through-the-push-service) to the host that the app was built with. With version 1.0, keep the app open. |
-| `health` is `ok`, but the phone is quiet | Check that banners are on for this relay, then **Notifications** and **Time Sensitive** in the settings of the app, and Focus on the iPhone. When you are at the Mac, the phone waits 15 seconds on purpose. |
+| `health` is `ok`, but the phone is quiet | Check that banners are on for this relay. Then check **Notifications** in the settings of the app, which show **Time Sensitive** when it is off, and Focus on the iPhone. When you are at the Mac, the phone waits 15 seconds on purpose. |
 | The request is in the app, but no banner came | Push is off or late. Approve it in the app. |
-| No card on the Mac | Look at the page **Relays** in the desk window. The relay must be **Connected**. A card shows only for a key that the desk holds. |
+| No card on the Mac | Look at the page **Relays** in the desk window. The relay must have no warning. A card shows only for a key that the desk holds. |
 
 ### Requests
 

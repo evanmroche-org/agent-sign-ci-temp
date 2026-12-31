@@ -21,8 +21,8 @@ the steps.
   the server's `session-bind` signature and the login request. For a git signature it hashes the
   payload and compares the hash with the one it is asked to sign. Text the server could make up (the
   agent, the command, the folder, the repo's remote) stands apart, under **Reported details**.
-- **Who asks.** The row **From** has the account and the relay. The relay reads the account from the kernel, and
-  the device checks the relay's signature. So the program that asks cannot change it.
+- **Who asks.** The first line of the card has the account and the relay. The relay reads the account from the
+  kernel, and the device checks the relay's signature. So the program that asks cannot change it.
 - **The link between phone and relay.** The phone pins the relay's Ed25519 key at pairing and drops
   any response the relay did not sign. A Secure Enclave transport key signs every phone call: the
   relay's ID, the method, the path, a time, a nonce, the app's version, and a hash of the body. So a
