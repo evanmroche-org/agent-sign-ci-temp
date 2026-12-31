@@ -396,7 +396,10 @@ final class GalleryUITests: XCTestCase {
                 XCTFail("the gallery stopped after '\(last)'")
                 return app
             }
-            if name == "done" { return app }
+            if name == "done" {
+                if let fault = screen["gallery.state"]?.label, fault != "Gallery" { XCTFail(fault) }
+                return app
+            }
             last = name
             let id = name.components(separatedBy: "__")[0]
             let state = try XCTUnwrap(SampleState.all.first { $0.id == id }, id)
