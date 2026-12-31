@@ -427,15 +427,15 @@ jobs:
       fail-fast: false
       matrix:
         screens:
-          # Each part needs some minutes besides its tests. The first three have more tests and get a Mac at once. The last
-          # two have fewer, because they wait for the Macs of "macos" and "apps".
-          # "rest": also the tests that choose their screens themselves: the room of the cards, and the notifications.
+          # Each part needs some minutes besides its tests. All have about the same length, because GitHub chooses which two
+          # wait for the Macs of "macos" and "apps". app/ui/part.sh describes the words.
+          # "rest": also each test that no part names, for example the notifications.
           # "motion." has recordings and no still screens, so it cannot be a part of its own.
-          - "rest,motion.,icons."
-          - "card.,demo.,install.,selftest."
-          - "phase.,banner.,refused.,setup.,pair."
-          - "home.,sheet.,fit."
-          - "detail.,stress."
+          - "rest,motion.,icons.,demo.,fit."
+          - "card.,install.,selftest.,pair."
+          - "phase.,banner.,refused.,setup.,GalleryUITests/testTheButtonsStayInTheRoom"
+          - "home.,sheet.,GalleryUITests/testTheButtonsStayInTheRoomInLargeText"
+          - "detail.,stress.,GalleryUITests/testTheButtonsStayInTheRoomInTheLargestText"
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     steps:
@@ -458,11 +458,8 @@ jobs:
           AGENT_SIGN_UI_RESULT: ${{ runner.temp }}/ui.xcresult
           SCREENS: ${{ matrix.screens }}
         run: |
-          export GALLERY_ONLY=${SCREENS#rest,}
-          tests=() # every test, so a new test class runs in "rest"
-          [ "$GALLERY_ONLY" != "$SCREENS" ] || tests=(-only-testing:AgentSignUITests/GalleryUITests/testEverySample)
           # build.sh names each failed check on stderr, which "tail" does not cut.
-          app/build.sh ui-test "$RUNNER_TEMP/products" ${tests[@]+"${tests[@]}"} | tail -n 200
+          app/ui/part.sh "$RUNNER_TEMP/products" "$SCREENS" | tail -n 200
       - name: Keep the pictures of a failed run
         if: ${{ failure() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
