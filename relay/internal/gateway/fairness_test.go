@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
@@ -282,4 +283,17 @@ func TestReusedKeyID(t *testing.T) {
 	want(t, "old ticket", newRelay(e, token(1)).call(t, e, func(c *pushwire.PushCall) { c.Ticket = old }), 410, "unknown_key")
 	e.key = k
 	want(t, "new ticket", newRelay(e, token(1)).call(t, e, nil), 200, "")
+}
+
+// Any web page can make a browser call the service. That must not stop a relay behind the same address.
+func TestBrowserUsesNoLimit(t *testing.T) {
+	e := newEnv(t)
+	r := newRelay(e, token(1))
+	for range 2 * addressFails {
+		req := httptest.NewRequest(http.MethodPost, pushwire.PushPath, strings.NewReader("x"))
+		req.RemoteAddr = r.addr
+		req.Header.Set("Origin", "null")
+		want(t, "a web page", do(e, req), 400, pushwire.ErrorBadRequest)
+	}
+	want(t, "the relay", r.call(t, e, nil), 200, "")
 }

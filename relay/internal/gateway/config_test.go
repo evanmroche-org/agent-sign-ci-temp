@@ -76,6 +76,18 @@ func TestLoadRefuses(t *testing.T) {
 	}
 }
 
+// A secret in the variable for its file must not get into the log.
+func TestLoadHidesASecretInTheWrongVariable(t *testing.T) {
+	for _, name := range []string{"GATEWAY_APNS_KEY", "GATEWAY_TICKET_KEYS"} {
+		m := goodEnv(t)
+		delete(m, name)
+		m[name+"_FILE"] = "1 MARKED"
+		if _, err := load(m); err == nil || !strings.Contains(err.Error(), name+"_FILE") || strings.Contains(err.Error(), "MARKED") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
 // 0.0.0.0 takes no IPv6, so a private IPv6 network does not go around the proxy.
 func TestOpenTakesOnlyIPv4(t *testing.T) {
 	m := goodEnv(t)

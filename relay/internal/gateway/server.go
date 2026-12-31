@@ -215,6 +215,11 @@ func (s *Server) client(r *http.Request) (netip.Addr, bool) {
 
 // handle counts the address, reads the body, and counts a failure against the address.
 func (s *Server) handle(w http.ResponseWriter, r *http.Request) (res result) {
+	// Only a browser sends this header. Any web page can make one call here, so its calls must not use up the
+	// limits of the relays behind the same address.
+	if len(r.Header.Values("Origin")) != 0 {
+		return badRequest
+	}
 	addr, ok := s.client(r)
 	if !ok {
 		s.warn("a call has no client address: look at GATEWAY_CLIENT_HEADER and the proxy")

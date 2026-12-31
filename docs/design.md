@@ -1014,6 +1014,7 @@ from the environment. Its log has alarms and totals for each day. It never has a
 ticket, a blob, or a line for one push. `relay/deploy/gateway/README.md` says how to run it.
 
 - The service gives Apple 4 seconds. The relay should wait at least 5 seconds for an answer.
+- A call with an `Origin` header comes from a web page. It gets `bad_request`, and counts for no limit.
 - A copy of a call gets `bad_auth`. A caller over a limit, or over the daily cap, gets `slow_down`. With too many
   open calls it gets `off`, so the relay tries again.
 - Each open call reserves one failure and one dead push address. The service gives them back when the call is

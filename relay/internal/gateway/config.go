@@ -10,6 +10,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net"
 	"net/http"
 	"net/netip"
@@ -117,7 +118,15 @@ func secret(getenv func(string) string, name string) ([]byte, error) {
 		return nil, fmt.Errorf("set %s or %s_FILE, and only one of them", name, name)
 	}
 	if file != "" {
-		return os.ReadFile(file)
+		b, err := os.ReadFile(file)
+		var pe *fs.PathError
+		if errors.As(err, &pe) {
+			err = pe.Err // the path can be the secret itself, in the wrong variable
+		}
+		if err != nil {
+			return nil, fmt.Errorf("cannot read the file that %s_FILE names: %w", name, err)
+		}
+		return b, nil
 	}
 	return []byte(value), nil
 }
