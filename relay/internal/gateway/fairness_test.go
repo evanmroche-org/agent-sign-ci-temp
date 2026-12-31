@@ -52,6 +52,7 @@ func slowCall(t *testing.T, server, line, addr string) (status int, took time.Du
 }
 
 func TestSlowBodiesOfOneAddress(t *testing.T) {
+	t.Parallel()
 	e, server := listen(t)
 	var mu sync.Mutex
 	got := map[int]int{}
@@ -86,6 +87,7 @@ func TestSlowBodiesOfOneAddress(t *testing.T) {
 }
 
 func TestSlowBodiesOfManyAddresses(t *testing.T) {
+	t.Parallel()
 	e, server := listen(t)
 	var mu sync.Mutex
 	got := map[int]int{}
@@ -136,6 +138,7 @@ func (r *relay) post(t *testing.T, e *env, server, addr string) int {
 
 // The limit of failures holds when the answers of Apple come late and all at one time.
 func TestDeadTokensAtOneTime(t *testing.T) {
+	t.Parallel()
 	e, server := listen(t)
 	e.apple(says(410, "Unregistered"))
 	for i := range 58 {
@@ -166,6 +169,7 @@ func TestDeadTokensAtOneTime(t *testing.T) {
 
 // Good pushes at one time give the reserved failures back.
 func TestGoodPushesAtOneTime(t *testing.T) {
+	t.Parallel()
 	e, server := listen(t)
 	for round := range 30 {
 		var wg sync.WaitGroup
@@ -181,6 +185,7 @@ func TestGoodPushesAtOneTime(t *testing.T) {
 }
 
 func TestDeadTokensGiveTheCapBack(t *testing.T) {
+	t.Parallel()
 	for _, answer := range []http.HandlerFunc{says(410, "Unregistered"), says(400, "DeviceTokenNotForTopic")} {
 		e := newEnv(t, func(c *Config) { c.DailyCap = 3 })
 		e.apple(answer)
@@ -202,6 +207,7 @@ func TestDeadTokensGiveTheCapBack(t *testing.T) {
 
 // Each network in a /48 has its own limits, and the /48 has higher ones.
 func TestNeighbours(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	bad := func(network int) int {
 		r := newRelay(e, token(1))
@@ -229,6 +235,7 @@ func TestNeighbours(t *testing.T) {
 
 // Many dead push addresses stop the callers that sent them, and not a relay that is new after a restart.
 func TestManyDeadTokens(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	send := func(n int, addr string, status int) {
 		t.Helper()
@@ -260,6 +267,7 @@ func TestManyDeadTokens(t *testing.T) {
 
 // A push address of another app counts against the caller, but no relay drops its ticket.
 func TestWrongTopicCounts(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.apple(says(400, "DeviceTokenNotForTopic"))
 	for i := range 60 {
@@ -273,6 +281,7 @@ func TestWrongTopicCounts(t *testing.T) {
 
 // A new key with an old ID gives the relays unknown_key, so their phones make new tickets.
 func TestReusedKeyID(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	old := newRelay(e, token(1)).seal(t, e)
 	k, err := ecdh.X25519().NewPrivateKey(bytes.Repeat([]byte("n"), 32))
@@ -287,6 +296,7 @@ func TestReusedKeyID(t *testing.T) {
 
 // Any web page can make a browser call the service. That must not stop a relay behind the same address.
 func TestBrowserUsesNoLimit(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	r := newRelay(e, token(1))
 	for range 2 * addressFails {
