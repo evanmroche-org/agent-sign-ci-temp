@@ -9,14 +9,12 @@ cd "$(dirname "$0")/.."
 
 # Each test of these classes gets a process of its own.
 split='FleetStateTests|UpdateWorkerTests|CheckHardeningTests|RelayIntegrationTests'
-# These classes only compute, and have no limit of wall time. They run one process for each core, as tasks of the class
-# "background": macOS gives them mostly the time that no other task needs. `nice` does not do that.
-# The others wait for clocks and other processes, and many have a time limit. They run at the same time as the first ones,
-# $waiting processes.
-busy='FleetStateTests|CheckHardeningTests|SignificantChangeTests'
+# These classes only compute. They run first, one process for each core. The others wait for clocks and other processes, and
+# many have a time limit, so they need free cores. They run after that, $waiting processes at the same time.
+busy='FleetStateTests|CheckHardeningTests'
 waiting=4
 # The longest ones start first in their part, so that none of them runs alone at the end. This changes only the time.
-first='testNobodyCanAskApple|SignificantChangeTests|testRandomWireData|testRandomCallerText|testTestFlightWith|testAppleDoesNotFinish|testLargeInputs'
+first='testNobodyCanAskApple|testRandomWireData|testRandomCallerText|testTestFlightWith|testAppleDoesNotFinish|testLargeInputs'
 first="$first|CardViewTests|RequestControllerTests|DeskMotionTests|testChangedFilesAndIDs|DemoTests|testInstallsTheMacRelay"
 
 # These classes write the same setting of this user, so one process runs them, one after the other.
@@ -42,15 +40,14 @@ export bundle xctest out
 # shellcheck disable=SC2016  # the inner shell expands it
 unit='log=$out/${1//\//.}.log
 start=$SECONDS
-if $as perl -e "alarm 600; exec @ARGV" "$xctest" -XCTest "$1" "$bundle" >"$log" 2>&1 </dev/null; then result=ok; else result="FAILED ($?)"; fi
+if perl -e "alarm 600; exec @ARGV" "$xctest" -XCTest "$1" "$bundle" >"$log" 2>&1 </dev/null; then result=ok; else result="FAILED ($?)"; fi
 echo "$result: $1, $((SECONDS - start)) s"
 [ "$result" = ok ]'
 status=0
-# run_all <processes> [command that starts each one]: runs each unit of stdin.
-run_all() { tr '\n' '\0' | as=${2:-} xargs -0 -n 1 -P "$1" bash -c "$unit" run; }
-run_all "$(sysctl -n hw.ncpu)" "/usr/sbin/taskpolicy -c background" < <(grep -E "\.($busy)(/|$)" "$out/units") & computing=$!
-run_all "$waiting" < <(grep -vE "\.($busy)(/|$)" "$out/units") || status=1
-wait "$computing" || status=1
+# run_all <processes>: runs each unit of stdin.
+run_all() { tr '\n' '\0' | xargs -0 -n 1 -P "$1" bash -c "$unit" run || status=1; }
+run_all "$(sysctl -n hw.ncpu)" < <(grep -E "\.($busy)(/|$)" "$out/units")
+run_all "$waiting" < <(grep -vE "\.($busy)(/|$)" "$out/units")
 cat "$out"/*.log
 
 # Each test has one result: "Test Case '-[Module.Class test]' passed (0.1 seconds)."
