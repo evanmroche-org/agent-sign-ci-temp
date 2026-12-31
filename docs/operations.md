@@ -388,7 +388,7 @@ see [Know this](#know-this). No command submits the app to the App Store.
    `~/.config/agent-sign/build.env`. The keys are in
    [app/README.md](../app/README.md#build-and-install-on-the-mac).
 3. Make an API key in App Store Connect and download the `.p8` file. In the settings of the desk, open
-   **iPhone app**, choose **TestFlight**, and click **Add upload key…**. Or run at a terminal.
+   **iPhone app**, choose **TestFlight**, and click **Add…** beside **Upload key**. Or run at a terminal.
    The first command asks for the issuer ID:
 
    ```sh
@@ -991,9 +991,9 @@ Start with `sudo agent-sign health` and `sudo journalctl -u agent-sign -n 50`.
 | The banner says only `A request is waiting. Open Agent Sign.` | The iPhone was not unlocked since its restart. Unlock it once. |
 | Push times out | A firewall blocks the APNs hosts on port 443. With `push_gateway`, it is the host of the push service. |
 | **Banners: Not possible** on the page of the relay | The relay has no way to reach this copy of the app. For an app from the App Store, banners need version 1.1 of the app or later, and a relay of version 1.1.0 or later. Then set [`push_gateway`](../relay/README.md#push-through-the-push-service) to the host that the app was built with. With version 1.0, keep the app open. |
-| `health` is `ok`, but the phone is quiet | Check that banners are on for this relay, then **Notifications** and **Time Sensitive** in the settings of the app, and Focus on the iPhone. When you are at the Mac, the phone waits 15 seconds on purpose. With a push service, one user of the server causes at most 10 banners in 10 minutes and 150 a day. The log of the relay then has `no push id=`. |
+| `health` is `ok`, but the phone is quiet | Check that banners are on for this relay. Then check **Notifications** in the settings of the app, which show **Time Sensitive** when it is off, and Focus on the iPhone. When you are at the Mac, the phone waits 15 seconds on purpose. With a push service, one user of the server causes at most 10 banners in 10 minutes and 150 a day. The log of the relay then has `no push id=`. |
 | The request is in the app, but no banner came | Push is off or late. Approve it in the app. |
-| No card on the Mac | Look at the page **Relays** in the desk window. The relay must be **Connected**. A card shows only for a key that the desk holds. |
+| No card on the Mac | Look at the page **Relays** in the desk window. The relay must have no warning. A card shows only for a key that the desk holds. |
 
 ### Requests
 
@@ -1002,6 +1002,8 @@ Start with `sudo agent-sign health` and `sudo journalctl -u agent-sign -n 50`.
 | `The clock of this device or of ... is wrong` | They differ by more than 2 minutes. Set the clock of the device and of the relay to automatic |
 | `no longer knows this device` | It was unpaired, or the relay has another pairing now. Pair again. |
 | `result=refused(rate limit for uid)` | One user made more than half of `rate.max` requests in the window. Look for an agent in a loop. Wait, or raise `rate.max`. |
+| `result=refused(too many pending for uid)` | One user has `max_pending` open requests (3 by default). Answer them, let the tool open fewer logins at once, or [raise `max_pending`](../relay/README.md#the-config). |
+| `result=refused(too many pending)` | All users together have 14 open requests. No setting changes this total. Answer some of them, or wait until they end. |
 | `result=refused(no candidate key can sign now)` | No paired device can sign now: the YubiKey is out, or the Mac is locked |
 | `This key no longer works` | Your Face ID enrolment changed. See "Replace a key". |
 | `Agent Sign may not use Face ID` | iOS does not let the app use Face ID. In the Settings app of the iPhone, open **Agent Sign** and turn on **Face ID**. |

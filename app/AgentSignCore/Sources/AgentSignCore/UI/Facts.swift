@@ -326,8 +326,8 @@ public struct FactRow: View {
     }
 }
 
-/// Checked rows on one surface. `link`: a last row that opens something.
-public struct FactGroup: View {
+/// Checked rows with a hairline between them, for a `CheckedSurface`. `link`: a last row that opens something.
+struct FactRows: View {
     private let rows: [CheckedRow]
     private let isOpen: (CheckedRow) -> Bool
     private let focused: CardControl?
@@ -337,8 +337,8 @@ public struct FactGroup: View {
     /// The rows share the height that there is.
     var fillsHeight = false
 
-    public init(_ rows: [CheckedRow], link: String? = nil, focused: CardControl? = nil, isOpen: @escaping (CheckedRow) -> Bool = { _ in false },
-                showAll: @escaping (CheckedRow) -> Void = { _ in }, openLink: @escaping () -> Void = {}) {
+    init(_ rows: [CheckedRow], link: String? = nil, focused: CardControl? = nil, isOpen: @escaping (CheckedRow) -> Bool = { _ in false },
+         showAll: @escaping (CheckedRow) -> Void = { _ in }, openLink: @escaping () -> Void = {}) {
         self.rows = rows
         self.link = link
         self.focused = focused
@@ -347,28 +347,37 @@ public struct FactGroup: View {
         self.openLink = openLink
     }
 
+    var body: some View {
+        ForEach(rows.indices, id: \.self) { i in
+            if i > 0 { Hairline(inset: Theme.rowPadding.leading) }
+            let row = rows[i]
+            FactRow(row, isOpen: isOpen(row), isFocused: focused == .fold(.checked(row.label))) { showAll(row) }
+                .frame(maxHeight: fillsHeight ? .infinity : nil)
+        }
+        if let link {
+            if !rows.isEmpty { Hairline(inset: Theme.rowPadding.leading) }
+            CardLink(text: link, identifier: "card.trust", isFocused: focused == .trust, action: openLink)
+                .padding(Theme.rowPadding)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
+/// Checked rows on a surface of their own.
+public struct FactGroup: View {
+    private var rows: FactRows
+
+    public init(_ rows: [CheckedRow], isOpen: @escaping (CheckedRow) -> Bool = { _ in false }, showAll: @escaping (CheckedRow) -> Void = { _ in }) {
+        self.rows = FactRows(rows, isOpen: isOpen, showAll: showAll)
+    }
+
     func filling() -> Self {
         var g = self
-        g.fillsHeight = true
+        g.rows.fillsHeight = true
         return g
     }
 
-    public var body: some View {
-        CheckedSurface {
-            ForEach(rows.indices, id: \.self) { i in
-                if i > 0 { Hairline(inset: Theme.rowPadding.leading) }
-                let row = rows[i]
-                FactRow(row, isOpen: isOpen(row), isFocused: focused == .fold(.checked(row.label))) { showAll(row) }
-                    .frame(maxHeight: fillsHeight ? .infinity : nil)
-            }
-            if let link {
-                if !rows.isEmpty { Hairline(inset: Theme.rowPadding.leading) }
-                CardLink(text: link, identifier: "card.trust", isFocused: focused == .trust, action: openLink)
-                    .padding(Theme.rowPadding)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-        }
-    }
+    public var body: some View { CheckedSurface { rows } }
 }
 
 /// What a program on the relay can change: beside a rule, gray, and never on a surface. Every place
@@ -440,30 +449,28 @@ public struct ReportedDetails: View {
     }
 }
 
-/// The message of a commit or a tag, on its own surface and always with its label, so it cannot
+/// The message of a commit or a tag, for a `CheckedSurface`. It always has its label, so it cannot
 /// pass as a row of ours. It is folded after 6 drawn lines.
-public struct MessageBlock: View {
+struct MessageBlock: View {
     private let lines: [String]
     private let isOpen: Bool
     private let isFocused: Bool
     private let showAll: () -> Void
 
-    public init(_ lines: [String], isOpen: Bool = false, isFocused: Bool = false, showAll: @escaping () -> Void = {}) {
+    init(_ lines: [String], isOpen: Bool = false, isFocused: Bool = false, showAll: @escaping () -> Void = {}) {
         self.lines = lines
         self.isOpen = isOpen
         self.isFocused = isFocused
         self.showAll = showAll
     }
 
-    public var body: some View {
-        CheckedSurface {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Message").textRole(.note)
-                FoldedText(lines, limit: CardModel.foldedLines, role: .value, isOpen: isOpen, isFocused: isFocused, showAll: showAll)
-            }
-            .modifier(CopyMenu(text: lines.joined(separator: "\n")))
-            .padding(Theme.rowPadding)
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("Message").textRole(.note)
+            FoldedText(lines, limit: CardModel.foldedLines, role: .value, isOpen: isOpen, isFocused: isFocused, showAll: showAll)
         }
+        .modifier(CopyMenu(text: lines.joined(separator: "\n")))
+        .padding(Theme.rowPadding)
     }
 }
 

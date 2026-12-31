@@ -132,7 +132,7 @@ private struct HistoryResultRow: View {
     let page: EntryPageModel
 
     var body: some View {
-        RowLabel(page.result, page.second) { RowSymbol(page.symbol, color: page.tone.dot) }
+        RowLabel(page.result, page.second) { RowSymbol(page.symbol, color: page.tone.historyInk) }
             .accessibilityElement(children: .combine)
     }
 }

@@ -22,8 +22,12 @@ struct InstallRow: View {
     var opens = false
 
     var body: some View {
-        ListRow(lead: install.isDone ? .mark(.ok) : .symbol(HomeSnapshot.symbol(install.key.kind)), title: install.key.label,
-                second: install.isDone ? (install.isOptional ? "Done" : "Installed") : install.place, opens: opens)
+        HStack(spacing: Theme.Space.m) {
+            StepCircle(mark: install.isDone ? .done : .open)
+            ListRow(lead: .none, title: install.key.label, second: install.isDone ? nil : install.place, opens: opens)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(install.isDone ? "Done" : "")
     }
 }
 
@@ -51,14 +55,9 @@ struct InstallKeyPage: View {
     let mark: (Bool) -> Void
 
     var body: some View {
-        PageList(title: "Install a key", isInline: true) {
-            BareSection {
-                VStack(alignment: .leading, spacing: Theme.Space.s) {
-                    NameText(install.key.label).textRole(.act).accessibilityAddTraits(.isHeader)
-                    NameText(install.why).textRole(.value, color: Theme.Ink.secondary)
-                }
-            }
-            Section { SendRow(title: install.shareTitle, text: install.share) }
+        PageList(title: install.key.label) {
+            BareSection(insets: EdgeInsets(top: 0, leading: Theme.Space.xs, bottom: Theme.Space.s, trailing: Theme.Space.xs)) { NameText(install.why).textRole(.value, color: Theme.Ink.secondary) }
+            Section { SendRow(text: install.share) }
             Section { ForEach(Array(install.steps.enumerated()), id: \.offset) { step($0.element, $0.offset + 1) } }
             if install.isOptional, let guide = ServerSetup().page(.access).guide { Section { GuideRow(url: guide) } }
             BareSection { buttons }
@@ -67,16 +66,16 @@ struct InstallKeyPage: View {
 
     private func step(_ s: HelpStep, _ number: Int) -> some View {
         let url = number == 1 ? install.gitHub : nil
-        return StepRow(number: number, step: s, button: url == nil ? nil : "Open GitHub here") { if let url { openURL(url) } }
+        return StepRow(number: number, step: s, button: url == nil ? nil : "Open GitHub here", look: .neutral) { if let url { openURL(url) } }
     }
 
     private var buttons: some View {
         VStack(spacing: Theme.Space.s) {
             if install.isDone {
-                SheetButton("This is not done", .neutral) { mark(false) }
+                SheetButton("Not done", .neutral) { mark(false) }
             } else {
-                SheetButton("I did this") { mark(true) }
-                if install.isOptional { SheetButton("I do not need this key", .neutral) { mark(true) } }
+                SheetButton("Done") { mark(true) }
+                if install.isOptional { SheetButton("Not needed", .neutral) { mark(true) } }
             }
         }
     }

@@ -33,11 +33,15 @@ const (
 	nonceKeep        = 10 * time.Minute
 	payloadKeep      = 120 * time.Second
 	clockSkew        = 120 // seconds
-	maxPendingPerUID = 3
+	defaultPending   = 3   // the default of max_pending
+	// maxPendingTotal is the most open requests of all uids together. The devices take a list of at most
+	// 32 MiB, and 14 of the largest requests fit.
+	maxPendingTotal  = 14
 	maxPayloadsUID   = 16
 	maxObjectsUID    = 4                // payloads of one uid that keep their git objects
 	maxAgentConns    = 32               // agent connections open at once, in total
-	maxAgentConnsUID = 8                // agent connections open at once, per uid
+	maxAgentConnsUID = 8                // agent connections open at once, per uid, unless max_pending needs more
+	spareAgentConns  = 5                // agent connections that a uid has on top of max_pending
 	agentIdle        = 10 * time.Minute // an agent connection may wait this long for a message
 )
 
@@ -153,7 +157,7 @@ func New(cfg Config, stateDir string, logger *log.Logger) (*Server, error) {
 		rateMax:       cfg.Rate.Max,
 		rateWindow:    time.Duration(cfg.Rate.WindowSeconds) * time.Second,
 		agentMax:      maxAgentConns,
-		agentMaxUID:   maxAgentConnsUID,
+		agentMaxUID:   agentConnsUID(cfg.MaxPending),
 		agentIdle:     agentIdle,
 		escalateAfter: 15 * time.Second,
 		sweepEvery:    time.Minute,
@@ -213,6 +217,12 @@ func New(cfg Config, stateDir string, logger *log.Logger) (*Server, error) {
 		s.Notify = func(msg string) { postNtfy(cfg.NtfyURL, msg, logger) }
 	}
 	return s, nil
+}
+
+// agentConnsUID is the connection cap per uid. Each open request holds one connection, so the cap
+// follows max_pending. The spare ones serve clients that list keys or send a payload.
+func agentConnsUID(pending int) int {
+	return max(maxAgentConnsUID, pending+spareAgentConns)
 }
 
 func (s *Server) pairingPath() string { return filepath.Join(s.stateDir, "pairing.json") }

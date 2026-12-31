@@ -30,7 +30,7 @@ final class PhonePageTests: XCTestCase {
     func testTheGroups() {
         let old = HistoryEntry(date: Self.now, .oldLine("12 Dec 09:00:00 Approved login"))
         let page = HistoryPageModel([Self.entry(.approved), old, Self.entry(.denied, rk: "rk2", ago: 86400), HistoryEntry(date: Self.now - 3 * 86400, .event(.paired, "vm"))], time: Self.time)
-        XCTAssertEqual(page.groups.map(\.name), ["Today", "Yesterday", "12 Jan 2027", "Before this version"])
+        XCTAssertEqual(page.groups.map(\.name), ["Today", "Yesterday", "12 Jan 2027", "Earlier"])
         XCTAssertEqual(page.groups.map(\.isOld), [false, false, false, true])
         XCTAssertEqual(page.groups[0].entries.count, 1, "the time of an old line is in its text, so it is not of today")
         XCTAssertEqual(HistoryPageModel(page.entries, rk: "rk2", time: Self.time).entries.map(\.request?.result), [.denied])
@@ -41,7 +41,7 @@ final class PhonePageTests: XCTestCase {
     func testOneEntry() throws {
         let e = Self.entry(.denied, ago: 60)
         var p = try XCTUnwrap(EntryPageModel(e, time: Self.time))
-        XCTAssertEqual(p.second, "Today, 07:59:00. Nothing was signed.")
+        XCTAssertEqual(p.second, "Today, 07:59:00")
         XCTAssertEqual(p.groups.map(\.title), ["Checked on this iPhone"])
         XCTAssertEqual(p.groups[0].rows.map(\.label), ["From", "User"])
         XCTAssertEqual(p.unknownHostKey, "SHA256:x")
@@ -54,7 +54,7 @@ final class PhonePageTests: XCTestCase {
     /// Only an answer of the relay, or a refusal, says that nothing was signed.
     func testWhatWasSignedIsSaidOnlyWhenItIsKnown() {
         for r in Self.all {
-            let says = EntryPageModel(Self.entry(r), time: Self.time)!.second.contains("Nothing was signed") || Self.help(r).first.contains("nothing was signed")
+            let says = Self.help(r).first.contains("nothing was signed")
             XCTAssertEqual(says, [.denied, .deniedOn("mac-desk"), .expired, .refused].contains(r), "\(r)")
         }
     }

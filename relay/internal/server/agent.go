@@ -831,9 +831,13 @@ func (s *Server) admitGroupLocked(st *agentConn, ts []target, now time.Time) ([]
 	if st.pending {
 		return nil, "connection busy"
 	}
-	// At most 3 pending requests per uid.
-	if s.pendingForUIDLocked(st.caller.UID) >= maxPendingPerUID {
+	// At most max_pending requests per uid, and maxPendingTotal of all uids together.
+	own, total := s.pendingGroupsLocked(st.caller.UID)
+	if own >= s.cfg.MaxPending {
 		return nil, "too many pending for uid"
+	}
+	if total >= maxPendingTotal {
+		return nil, "too many pending"
 	}
 	// At most rate.max requests per window in total, and half of that per uid. A group counts once.
 	return ts, s.rateAllowLocked(now, st.caller.UID)

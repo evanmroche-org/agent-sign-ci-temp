@@ -111,7 +111,7 @@ enum PageData {
         h.trust("SHA256:b3", as: "gitlab.com", at: Sample.now - 3 * day)
         return h
     }()
-    static var webHost: HostPageModel { HostPageModel(HostsModel(hosts, time: time).rows.first { $0.name == "web-01" }!, hosts, time: time) }
+    static var webHost: HostPageModel { HostPageModel(HostsModel(hosts).rows.first { $0.name == "web-01" }!, hosts, time: time) }
 }
 
 /// A page under another one, so that its way back shows.
@@ -195,7 +195,7 @@ final class RelaySamples: SampleSet {
         }
         return [
             state("detail.relay") { _ in },
-            state("detail.relay.off", ends: ["is awake."]) { r in
+            state("detail.relay.off", ends: ["the VPN on?"]) { r in
                 r.fault = fault("HTTP 502, no relay signature")
                 r.lastAnswer = Sample.now - 29 * 60
                 r.relay.keysStale = true
@@ -208,7 +208,7 @@ final class RelaySamples: SampleSet {
             state("detail.banners.on") { _ in },
             state("detail.banners.on.service") { $0.bannersByService = true },
             state("detail.banners.noaddress.service") { ($0.banners, $0.bannersByService) = (.noAddress, true) },
-            state("detail.banners.off", ends: ["app is open."]) { $0.banners = .off },
+            state("detail.banners.off") { $0.banners = .off },
             state("detail.banners.none", ends: ["agent works."]) { $0.banners = .notPossible },
             state("detail.banners.noaddress") { $0.banners = .noAddress },
             state("detail.banners.toomany", ends: ["agent works."]) { ($0.banners, $0.bannersByService) = (.tooMany, true) },
@@ -230,7 +230,7 @@ final class KeyPageSamples: SampleSet {
     override var samples: [Sample] {
         let work = PhoneKey(name: "login-work")!
         return [
-            key("detail.key", ends: ["check commits."]) { _ in },
+            key("detail.key") { _ in },
             page("detail.key.end") {
                 KeyPage(page: KeyPageModel(PageData.key(.git), publicKey: PageData.line(.git), fingerprint: PageData.fingerprint, home: PageData.home())) { _ in }.modifier(ShowsEnd())
             },
@@ -285,7 +285,7 @@ final class KeyPageSamples: SampleSet {
 final class HostSamples: SampleSet {
     override var samples: [Sample] {
         [
-            page("detail.hosts", ends: ["web-01"]) { HostsPage(page: HostsModel(PageData.hosts, time: PageData.time)) },
+            page("detail.hosts", ends: ["web-01"]) { HostsPage(page: HostsModel(PageData.hosts)) },
             page("detail.hosts.empty", ends: ["from the request."]) { HostsPage(page: HostsModel(TrustedHosts())) },
             page("detail.host", back: "Trusted hosts") { HostPage(page: PageData.webHost, rename: {}, remove: {}) },
             Sample("detail.host.remove", ends: ["Remove both keys"]) { SampleSheet { RemoveHostForm(page: PageData.webHost) { _ in } cancel: {} } },

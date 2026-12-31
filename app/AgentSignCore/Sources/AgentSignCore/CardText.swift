@@ -235,17 +235,6 @@ public enum CardText {
         }
     }
 
-    /// The word in "Face ID signs this ...".
-    private static func noun(_ k: RequestKind) -> String {
-        switch k {
-        case .login: return "login"
-        case .commit: return "commit"
-        case .tag: return "tag"
-        case .access: return "SSH access"
-        case .unknown: return "request"
-        }
-    }
-
     /// "15 min", "1 h".
     public static func time(_ seconds: Int) -> String {
         seconds < 3600 ? "\(seconds / 60) min" : "\(seconds / 3600) h"
@@ -322,6 +311,9 @@ public enum CardText {
         return isName || HostName.inSentence(name) != nil ? name : "another device"
     }
 
+    /// The line over the act: who asks.
+    static func from(_ origin: String) -> String { "From \(origin)" }
+
     // MARK: The act
 
     /// The lines of the act. The subject or the tag name of a git request is not in it. Nil when
@@ -378,9 +370,10 @@ public enum CardText {
 
     public static func approve(_ k: RequestKind, time s: Int?, spoken: Bool = false) -> String {
         switch k {
-        case .login: return "Approve login"
-        case .commit: return "Approve commit"
-        case .tag: return "Approve tag"
+        // The title of the card names the kind. A reader can be past it.
+        case .login: return spoken ? "Approve login" : "Approve"
+        case .commit: return spoken ? "Approve commit" : "Approve"
+        case .tag: return spoken ? "Approve tag" : "Approve"
         case .access: return s.map { "Approve for \(spoken ? spokenTime($0) : time($0))" } ?? "Approve"
         case .unknown: return "Approve"
         }
@@ -414,7 +407,7 @@ public enum CardText {
     }
 
     /// Under each time of an SSH access.
-    static let sessionsLine = "Open sessions can stay longer. The server decides."
+    static let sessionsLine = "Open sessions can stay longer."
 
     // MARK: Notices
 
@@ -425,7 +418,7 @@ public enum CardText {
         switch n {
         case .refused(let why): return refusal(why, relay: relay, w)
         case .unknownHost:
-            return say("Unknown host key", "You have not trusted this key before. If you did not expect a new host, deny.")
+            return say("Unknown host key", "If you did not expect a new host, deny.")
         case .differentKey(let name):
             return say("Not the key you trust for \(name)",
                        "The server can have a new key, or it is another machine. Check the server first.")
@@ -502,7 +495,7 @@ public enum CardText {
         }
     }
 
-    private static let readAll = "Open “Show all” and read all of it before you approve."
+    private static let readAll = "Read all of it before you approve."
     static func short(_ who: String) -> String { CutText(who, max: CutText.subjectMax).shown }
 
     /// The text with a full stop.
@@ -534,12 +527,12 @@ public enum CardText {
         case .hash: return ("an old kind of signature", "Update agent-sign on \(relay).")
         case .revoked(let file):
             return ("this \(w.name) marks the host key as revoked",
-                    "A line in \(file) says that this key must not be used.")
+                    "The mark is in \(file).")
         case .hiddenCharacters: return ("the message has hidden control characters", "They can hide what the text says.")
         case .unknownKey:
             return ("this key is not on this \(w.name)", "It was deleted or replaced. Open \(w.app) to send the key list again.")
         case .notLogin, .badBase64, .notPublicKey, .badID, .other("Unknown request"):
-            return ("the request is damaged", "Agent Sign cannot read it.")
+            return ("the request is damaged", nil)
         case .loginNamesAnotherKey, .loginNamesAnotherHost, .hostSignature, .anotherSession:
             return ("the server’s identity does not check out", "The proof that the server sent does not fit this login.")
         case .noHostBinding:
@@ -615,25 +608,25 @@ public enum CardText {
         switch t {
         case .notRecognized: return Words(.notice, "\(w.bio) did not recognize you")
         case .lockout:
-            return Words(.notice, "\(w.bio) is locked", "Lock the \(w.name) and unlock it with the \(w.isMac ? "password" : "passcode"). Then try again.")
+            return Words(.notice, "\(w.bio) is locked", "Lock the \(w.name) and unlock it with the \(w.isMac ? "password" : "passcode").")
         case .notSetUp: return Words(.danger, "\(w.bio) is not set up",
-                                        w.isMac ? "Add a fingerprint in System Settings." : "Set it up in the Settings app. Then try again.")
+                                        w.isMac ? "Add a fingerprint in System Settings." : "Set it up in the Settings app.")
         case .keyDead:
             return Words(.danger, "This key no longer works", "\(w.bio) was set up again on this \(w.name). Make a new key in Agent Sign.")
         case .keyMissing(let name): return Words(.danger, "The key \(name) is missing", "Make it again in Agent Sign.")
         case .notAllowed where !w.isMac: return faceIDIsOff(w)
-        case .macUnavailable, .notAllowed: return Words(.notice, "Touch ID is not available now", "Unlock the Mac, or open its lid. Then try again.")
+        case .macUnavailable, .notAllowed: return Words(.notice, "Touch ID is not available now", "Unlock the Mac, or open its lid.")
         // The agent gives one code for "no touch", "refused" and "PIN forgotten".
         case .noTouch: return Words(.notice, "The YubiKey did not sign", "No touch came, or the YubiKey refused.")
         case .agentUnreachable:
-            return Words(.danger, "Cannot reach the ssh-agent", "Log out and in again, or run yk-load. Then try again.")
-        case .agentFailed: return Words(.danger, "The ssh-agent did not answer", "Log out and in again, or run yk-load. Then try again.")
+            return Words(.danger, "Cannot reach the ssh-agent", "Log out and in again, or run yk-load.")
+        case .agentFailed: return Words(.danger, "The ssh-agent did not answer", "Log out and in again, or run yk-load.")
         case .noLibrary(let path): return Words(.danger, "The YubiKey library is missing", "Install yubico-piv-tool, so that this file is there: \(path)")
         case .notAccepted:
             return Words(.danger, "\(relay) says it did not accept the signature",
-                         w.isMac ? "Compare the versions on the page Updates. Then try again." : "Compare the versions in Settings, Versions. Then try again.")
+                         w.isMac ? "Compare the versions on the page Updates." : "Compare the versions in Settings, Versions.")
         case .relayRenamed(let x): return Words(.danger, "\(relay) has a new name", "It now calls itself \(x). Remove it and pair it again.")
-        case .clockAhead: return Words(.notice, "The clocks differ", "This device is ahead of \(relay). Set both clocks to automatic. Then try again.")
+        case .clockAhead: return Words(.notice, "The clocks differ", "This device is ahead of \(relay). Set both clocks to automatic.")
         case .other(let text): return Words(.danger, "Signing failed", CutText(ShownText.oneLine(text)).shown)
         }
     }
@@ -666,7 +659,7 @@ public enum CardText {
     }
 
     /// After the first PIN of a request with a warning or a choice.
-    static let asksAfterPIN = "Agent Sign loads it, then asks you again."
+    static let asksAfterPIN = "Then Agent Sign asks you again."
 
     public static let pinField = "YubiKey PIN"
 
@@ -689,8 +682,8 @@ public enum CardText {
     static func approved(_ v: Review?, relay: String, until: String?, signedID: String? = nil) -> Words {
         switch v?.facts {
         case .git(let f)?:
-            let id = signedID.map { "\n\(f.tag == nil ? "Commit" : "Tag") \($0.prefix(10))" } ?? ""
-            return Words(.ok, "Approved", (f.tag == nil ? "The commit is signed." : "The tag is signed.") + id)
+            let id = signedID.map { "\(f.tag == nil ? "Commit" : "Tag") \($0.prefix(10))" }
+            return Words(.ok, "Approved", id)
         case .access?:
             return Words(.ok, "Approved", until.map { "New logins until \($0)." })
         case .login?, nil: return Words(.ok, "Approved")
@@ -703,19 +696,19 @@ public enum CardText {
         let left = Self.timeLeft(timeLeft)
         switch p {
         case .notReady, .ready, .refused, .changed: return nil
-        case .loading: return Words(.busy, "Getting the request from \(relay)")
+        case .loading: return Words(.busy, "Getting the request")
         case .loadFailed(let t):
             let why = trouble(t, relay: relay, w)
             return Words(why.tone == .danger ? .danger : .notice, "Cannot reach \(relay)", "\(why.fact) The request can still be open.")
         case .waitingForOwner(.biometry):
             guard w.biometry == .faceID else { return Words(.plain, "Use Touch ID", left) }
-            return Words(.plain, "Look at the \(w.name)", "Face ID signs this \(noun(v?.kind ?? .unknown)). \(left)")
-        case .waitingForOwner(.password): return Words(.plain, "Enter the login password", "macOS asks for it in its own window. \(left)")
+            return Words(.plain, "Look at the \(w.name)", left)
+        case .waitingForOwner(.password): return Words(.plain, "Enter the login password", left)
         case .waitingForOwner(.yubiKey): return Words(.plain, "Touch the YubiKey", left)
         case .sending(.approve): return Words(.busy, "Sending the signature")
         case .sending(.deny): return Words(.busy, "Sending your Deny")
         case .approved: return approved(v, relay: relay, until: until, signedID: signedID)
-        case .denied: return Words(.gray, "Denied. Nothing was signed.")
+        case .denied: return Words(.gray, "Denied")
         case .denyNotSent:
             let on = v?.claims.plainOthers.map { " on \($0)" } ?? ""
             return Words(.notice, "Your Deny did not reach \(relay)", "The request can still be open\(on). \(left)")
@@ -725,7 +718,7 @@ public enum CardText {
             return Words(.gray, "\(answer == .approve ? "Approved" : "Denied") on \(on.map(device) ?? "this \(w.name), says \(relay)")")
         case .timeUp(gaveUp: false): return Words(.gray, "The time is over", "Asking \(relay) how it ended.")
         case .timeUp(gaveUp: true): return Words(.gray, "The time is over", "\(relay) did not say how it ended.")
-        case .expired: return Words(.gray, "Expired. Nothing was signed.", "Ask the agent to try again.")
+        case .expired: return Words(.gray, "Expired", "Ask the agent to try again.")
         case .ended(let r): return ended(r, relay: relay)
         case .signFailed(let t):
             var r = signing(t, relay: relay, w)
@@ -738,7 +731,7 @@ public enum CardText {
             return Words(.notice, "Signed, but not confirmed", "The request is over. The signature may have been used.")
         case .pin(let s): return pin(s)
         case .noYubiKey(let key): return Words(.plain, "Plug in the YubiKey", "This request needs the key \(key).")
-        case .notPaired: return Words(.gray, "Agent Sign cannot check this request", "Nothing can be signed here.")
+        case .notPaired: return Words(.gray, "Agent Sign cannot check this request")
         case .deviceLocked: return Words(.gray, "Unlock this \(w.name)", "Then open \(w.app) to see the request.")
         }
     }
@@ -836,7 +829,7 @@ public enum CardText {
             let plain = HostName.isPlainUser(f.account)
             let user = plain ? "as \(f.account)" : "with an unusual user name"
             switch f.host {
-            case .unknown: return Banner("Unknown host: log in \(user)", "Agent Sign does not know the host key. \(hold)")
+            case .unknown: return Banner("Unknown host: log in \(user)", hold)
             case .differentKey(let name, _):
                 return Banner("Different key: log in \(user)", "This is not the key you trust for \(name). \(hold)")
             case .trusted(let name):
@@ -849,7 +842,6 @@ public enum CardText {
         case let f? where f.forwarded:
             let act = oneLine(v)
             return Banner("Forwarded agent: \(act.prefix(1).lowercased() + act.dropFirst())", "Another machine may have asked. \(hold)")
-        case .access?: return Banner(oneLine(v), "You pick the time. \(hold)")
         default: return Banner(oneLine(v), hold)
         }
     }
@@ -861,7 +853,7 @@ public enum CardText {
             return Banner("\(k): \(answer == .approve ? "approved" : "denied") on \(on.map(device) ?? "this iPhone, says \(v.relayName)")", nothing, quiet: true)
         case .approved: return Banner("\(k): approved on this iPhone", nothing, quiet: true)
         case .denied: return Banner("\(k): denied on this iPhone", nothing, quiet: true)
-        case .expired: return Banner("\(k): expired", "Nobody answered. Nothing was signed.", quiet: true)
+        case .expired: return Banner("\(k): expired", "Nobody answered.", quiet: true)
         case .notConfirmed: return Banner("\(k): signed, but not confirmed", "The signature may have been used.", quiet: true)
         default: return Banner("\(k): ended", nothing, quiet: true)
         }
@@ -879,7 +871,7 @@ public enum CardText {
         public static let field = "Host name"
         public static let effect = "Later logins to this key show this name, with no warning."
         public static let compareLink = "Compare with a fingerprint…"
-        public static let compareField = "Fingerprint from the server, if you want Agent Sign to compare it"
+        public static let compareField = "Fingerprint from the server"
         public static let same = Words(.ok, "It is the same key.")
         public static let notSame = Words(.danger, "It is another key. Do not trust it.")
         public static let requestEnded = "The request ended. You can still trust this key."

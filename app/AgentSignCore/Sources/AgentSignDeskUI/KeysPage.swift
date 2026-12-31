@@ -21,7 +21,11 @@ struct KeyList: Equatable {
 
     struct Row: Equatable, Identifiable {
         var id: String
-        var level: StatusMark.Level
+        /// nil: nothing is wrong, and the row has its symbol.
+        var level: StatusMark.Level?
+        var symbol = Symbols.key
+        /// No key is there to use, so the symbol is lighter.
+        var isAway = false
         var title: String
         var second: String?
         var act: Act?
@@ -50,64 +54,62 @@ struct KeyList: Equatable {
         // login password comes last.
         let kinds = Set(mac.map(\.protection)).sorted { ($0 == password ? 1 : 0, $0) < ($1 == password ? 1 : 0, $1) }
         for protection in kinds {
-            groups.append(Group(title: "This Mac, \(protection)", rows: mac.filter { $0.protection == protection }.map { k in
+            // Touch ID is the normal case.
+            groups.append(Group(title: "This Mac" + (protection == MacKeyProtection.touchID.text ? "" : ", \(protection)"), rows: mac.filter { $0.protection == protection }.map { k in
                 if k.dead {
-                    return Row(id: Self.row(k.name), level: .danger, title: Self.title(k.name), second: "\(k.name). Does not work: Touch ID was set up again.",
+                    return Row(id: Self.row(k.name), level: .danger, symbol: Self.symbol(k.name), title: Self.title(k.name), second: "\(k.name). Does not work: Touch ID was set up again.",
                                act: .sheet(.replaceMac(k.name)), key: k)
                 }
-                return Row(id: Self.row(k.name), level: .ok, title: Self.title(k.name),
-                           second: k.name, key: k)
+                return Row(id: Self.row(k.name), symbol: Self.symbol(k.name), title: Self.title(k.name), second: k.name, key: k)
             }))
         }
         let held = desk.keys.filter { !$0.isEnclave }
         guard !held.isEmpty || desk.yubiKey.plugged else { return }
-        let state = !desk.yubiKey.plugged ? "not plugged in" : desk.yubiKey.loaded.isEmpty ? "not loaded" : "plugged in"
         let rows = held.map { Self.yubiKeyRow($0, desk.yubiKey) }, more = Self.slots(desk)
         // A warning about the whole YubiKey stands over its keys.
-        groups.append(Group(title: "YubiKey, \(state)", rows: desk.yubiKey.count > 1 ? more + rows : rows + more))
+        groups.append(Group(title: desk.yubiKey.plugged ? "YubiKey" : "YubiKey, not plugged in", rows: desk.yubiKey.count > 1 ? more + rows : rows + more))
     }
 
     private static func yubiKeyRow(_ k: DeskSnapshot.KeyInfo, _ yk: DeskSnapshot.YubiKeyInfo) -> Row {
-        let isReady = yk.plugged && yk.loaded.contains(k.name)
-        // The title of the group says when it is not plugged in or not loaded.
-        let state = isReady || !yk.plugged || yk.loaded.isEmpty ? "" : ". This YubiKey does not show it."
-        return Row(id: row(k.name), level: isReady ? .ok : .off, title: title(k.name), second: k.name + state, key: k)
+        // The title of the group says when it is not plugged in, and a row of its own when it is not loaded.
+        let isReady = yk.plugged && yk.loaded.contains(k.name), isMissing = yk.plugged && !isReady && (!yk.loaded.isEmpty || yk.isEmpty)
+        return Row(id: row(k.name), symbol: symbol(k.name), isAway: !isReady, title: title(k.name),
+                   second: k.name + (isMissing ? ". This YubiKey does not show it." : ""), key: k)
     }
 
     /// What the YubiKey could do more.
     private static func slots(_ desk: DeskSnapshot) -> [Row] {
         let yk = desk.yubiKey, free = desk.freeSlots
         if yk.count > 1 { return [Row(id: "slots.two", level: .notice, title: yk.long.title, second: yk.long.second)] }
-        guard yk.plugged, !free.isEmpty else { return [] }
+        guard yk.plugged else { return [] }
+        // Also with no free slot: its keys cannot sign before that.
         if yk.loaded.isEmpty, !yk.isEmpty {
-            return [Row(id: "slots.unknown", level: .off, title: desk.keys.contains { !$0.isEnclave } ? "Load the YubiKey to see its other keys" : "Load the YubiKey to see its keys", act: .sheet(.loadYubiKey))]
+            return [Row(id: "slots.unknown", symbol: .yubiKey, title: desk.keys.contains { !$0.isEnclave } ? "Load the YubiKey to use its keys" : "Load the YubiKey to see its keys", act: .sheet(.loadYubiKey))]
         }
         var out: [Row] = [], needsYkman = false
         for s in free {
-            let title = Self.title(s.name, inSlot: true)
+            let title = Self.title(s.name), symbol = Self.symbol(s.name)
             if s.inAgent {
-                out.append(Row(id: "slot.\(s.name)", level: .off, title: title, second: "On the YubiKey. Agent Sign does not use it.", act: .add(s.name)))
+                out.append(Row(id: "slot.\(s.name)", symbol: symbol, isAway: true, title: title, second: "On the YubiKey. Agent Sign does not use it.", act: .add(s.name)))
             } else if yk.used?.contains(s.name) == true {
-                out.append(Row(id: "slot.\(s.name)", level: .off, title: title, second: "Load the YubiKey to see the key that it has.", act: .sheet(.loadYubiKey)))
+                out.append(Row(id: "slot.\(s.name)", symbol: symbol, isAway: true, title: title, second: "Load the YubiKey to see the key that it has.", act: .sheet(.loadYubiKey)))
             } else {
                 needsYkman = yk.hasYkman == false
-                out.append(Row(id: "slot.\(s.name)", level: .off, title: title, second: "Not on this YubiKey yet", act: needsYkman ? nil : .sheet(.createOnYubiKey(s.name))))
+                out.append(Row(id: "slot.\(s.name)", symbol: symbol, isAway: true, title: title, second: "Not on this YubiKey yet", act: needsYkman ? nil : .sheet(.createOnYubiKey(s.name))))
             }
         }
-        if needsYkman { out.append(Row(id: "slots.ykman", level: .off, title: "Making keys needs ykman", command: "brew install ykman")) }
+        if needsYkman { out.append(Row(id: "slots.ykman", symbol: .yubiKey, title: "Making keys needs ykman", command: "brew install ykman")) }
         return out
     }
 
-    /// "Git signing key", "SSH login key, work", "YubiKey git key".
-    static func title(_ name: String, inSlot: Bool = false) -> String {
-        if let slot = KeyNames.yubiKeySlot(named: name) {
-            if inSlot { return "\(slot.kind.shortLabel) key" }
-            switch slot.kind {
-            case .login: return "YubiKey login key"
-            case .git: return "YubiKey git key"
-            case .sshCA: return "YubiKey SSH access key"
-            }
-        }
+    /// The one of the iPhone for this kind of key.
+    static func symbol(_ name: String) -> Symbols {
+        HomeSnapshot.symbol(KeyNames.yubiKeySlot(named: name)?.kind ?? KeyNames.macKind(name))
+    }
+
+    /// "Git signing key", "SSH login key, work". The title of the group says where it is.
+    static func title(_ name: String) -> String {
+        if let slot = KeyNames.yubiKeySlot(named: name) { return "\(slot.kind.shortLabel) key" }
         guard let kind = KeyNames.macKind(name) else { return name }
         let label = name.dropFirst("\(KeyNames.macPrefix)\(kind.rawValue)-".count)
         return "\(kind.shortLabel) key" + (label.isEmpty ? "" : ", \(label)")
@@ -125,7 +127,7 @@ struct KeysPage: View {
         let list = KeyList(desk)
         DeskPage("Keys", rows: list.openRows) {
             if list.groups.isEmpty {
-                EmptyPage(symbol: .key, title: "No keys yet", text: "Make a Mac key, or plug in a YubiKey.", button: "New Mac key…") { sheet = .newMac }
+                EmptyPage(title: "No keys yet", text: "Make a Mac key, or plug in a YubiKey.", button: "New Mac key…") { sheet = .newMac }
             }
             ForEach(list.groups) { g in
                 DeskGroup(g.title) { DeskRows(g.rows) { $0.id } row: { row($0) } }
@@ -141,7 +143,7 @@ struct KeysPage: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
             } else if desk.keyWork == nil, let words = desk.keyMessage {
-                DeskGroup("Last change") { LastChange(words: words) }
+                DeskGroup { LastChange(words: words) }
             }
         } action: {
             if !list.groups.isEmpty { Button { sheet = .newMac } label: { Label("New Mac key…", symbol: .add) }.disabled(desk.keyBusy) }
@@ -161,7 +163,7 @@ struct KeysPage: View {
     @ViewBuilder private func row(_ r: KeyList.Row) -> some View {
         if let key = r.key {
             OpenRow(r.id, copies: key.publicKey) { _ in
-                RowLabel(r.title, r.second) { StatusMark(r.level) } trailing: {
+                RowLabel(r.title, r.second) { mark(r) } trailing: {
                     if let act = r.act { RowButton.Room(title: act.title) }
                 }
             } facts: {
@@ -188,7 +190,7 @@ struct KeysPage: View {
         } else {
             VStack(alignment: .leading, spacing: Theme.Space.s) {
                 HStack(spacing: Theme.Size.leadGap) {
-                    RowLabel(r.title, r.second) { StatusMark(r.level) }.accessibilityElement(children: .combine)
+                    RowLabel(r.title, r.second) { mark(r) }.accessibilityElement(children: .combine)
                     if let act = r.act { RowButton(title: act.title) { run(act) }.disabled(desk.keyBusy) }
                 }
                 if let c = r.command { CommandRow(c).padding(.leading, Theme.Size.leadColumn + Theme.Size.leadGap) }
@@ -196,6 +198,10 @@ struct KeysPage: View {
             .padding(Theme.rowPadding)
             .frame(minHeight: Theme.Size.hitArea)
         }
+    }
+
+    @ViewBuilder private func mark(_ r: KeyList.Row) -> some View {
+        if let level = r.level { StatusMark(level) } else { RowSymbol(r.symbol, color: r.isAway ? Theme.Dot.idle : Theme.Ink.secondary) }
     }
 
     private func deleteFromYubiKey(_ k: DeskSnapshot.KeyInfo) -> some View {
@@ -215,7 +221,7 @@ private struct LastChange: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Space.s) {
             RowLabel(words.fact, words.sentence) {
-                if words.tone == .ok { RowSymbol(.approved, color: Theme.Dot.ok) } else { StatusMark(.notice) }
+                if words.tone == .ok { RowSymbol(.approved) } else { StatusMark(.notice) }
             }
             .accessibilityElement(children: .combine)
             if let c = words.command { CommandRow(c).padding(.leading, Theme.Size.leadColumn + Theme.Size.leadGap) }

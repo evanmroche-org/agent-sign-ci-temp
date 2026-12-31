@@ -1,7 +1,7 @@
 #if canImport(SwiftUI)
 import SwiftUI
 
-/// The files that a commit changes: the first ones, then all of them. Each row says what happened to
+/// The files that a commit changes, for a `CheckedSurface`: the first ones, then all of them. Each row says what happened to
 /// the file, and always shows the end of its path.
 struct ChangedFilesView: View {
     static let folded = 5
@@ -22,27 +22,25 @@ struct ChangedFilesView: View {
     }
 
     var body: some View {
-        CheckedSurface {
-            VStack(alignment: .leading, spacing: Theme.Space.s) {
-                let header = size.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
-                    : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: Theme.Size.labelGap))
-                header {
-                    Text("Changes").textRole(.note).frame(width: size.isAccessibilitySize ? nil : Theme.Size.labelColumn * scale, alignment: .leading)
-                    Text(verbatim: CardText.filesChanged(files.count)).textRole(.value)
-                }
-                .accessibilityElement(children: .combine)
-                if isOpen, files.count > Self.folded {
-                    // A commit can change 2000 files.
-                    LazyVStack(alignment: .leading, spacing: Theme.Space.xs) { rows(files.count) }
-                } else if !files.isEmpty {
-                    VStack(alignment: .leading, spacing: Theme.Space.xs) { rows(min(files.count, Self.folded)) }
-                }
-                if !isOpen, Self.folds(files) {
-                    CardLink(text: CardText.moreFiles(files.count - Self.folded), identifier: "card.files", isFocused: isFocused, action: showAll)
-                }
+        VStack(alignment: .leading, spacing: Theme.Space.s) {
+            let header = size.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+                : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: Theme.Size.labelGap))
+            header {
+                Text("Changes").textRole(.note).frame(width: size.isAccessibilitySize ? nil : Theme.Size.labelColumn * scale, alignment: .leading)
+                Text(verbatim: CardText.filesChanged(files.count)).textRole(.value)
             }
-            .padding(Theme.rowPadding)
+            .accessibilityElement(children: .combine)
+            if isOpen, files.count > Self.folded {
+                // A commit can change 2000 files.
+                LazyVStack(alignment: .leading, spacing: Theme.Space.xs) { rows(files.count) }
+            } else if !files.isEmpty {
+                VStack(alignment: .leading, spacing: Theme.Space.xs) { rows(min(files.count, Self.folded)) }
+            }
+            if !isOpen, Self.folds(files) {
+                CardLink(text: CardText.moreFiles(files.count - Self.folded), identifier: "card.files", isFocused: isFocused, action: showAll)
+            }
         }
+        .padding(Theme.rowPadding)
     }
 
     private func rows(_ n: Int) -> some View {

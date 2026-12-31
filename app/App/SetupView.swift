@@ -16,7 +16,7 @@ struct SetupView: View {
             if setup.current == nil {
                 SetupDonePage(relay: home.relays.last?.relay.name ?? "", isConnected: setup.steps.contains { $0.step == .agent && $0.state == .done }, keys: model.keyInstalls, open: { model.path = [$0] }, done: { model.finishSetup() })
             } else {
-                SetupPage(setup: setup, relays: home.relays, words: home.words, keyStep: keyStep, isAsking: isAsking,
+                SetupPage(setup: setup, relays: home.relays, keyStep: keyStep, isAsking: isAsking,
                           hasDemo: model.openDemo != nil, act: act)
             }
         }
@@ -51,7 +51,7 @@ struct SetupView: View {
     }
 }
 
-/// Four steps on one screen: keys, relay, banners, agent. Only the step that comes now has a button.
+/// Four steps on one screen: keys, relay, banners, agent. Only the step that comes now is open.
 struct SetupPage: View {
     enum KeyStep: Equatable {
         case ready, making
@@ -66,14 +66,11 @@ struct SetupPage: View {
     @Environment(\.lessMotion) private var lessMotion
     let setup: SetupModel
     let relays: [RelayState]
-    var words = DeviceWords.iPhone
     var keyStep = KeyStep.ready
     /// The relay is asked now if it can send banners.
     var isAsking = false
     var hasDemo = false
     var act: (Action) -> Void = { _ in }
-
-    static let tile: CGFloat = 64
 
     var body: some View {
         ScrollViewReader { scroll in
@@ -95,12 +92,10 @@ struct SetupPage: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Space.l) {
                 VStack(alignment: .leading, spacing: Theme.Space.xs) {
-                    AgentSignTile(size: Self.tile).padding(.bottom, Theme.Space.s)
                     NameText("Set up Agent Sign").textRole(.pageTitle).accessibilityAddTraits(.isHeader)
                     // In large text, the step that comes now needs the room.
                     if setup.current == .keys || !size.isAccessibilitySize {
-                        NameText("Your coding agent asks before it logs in to a server or signs a commit. You approve here, with \(words.biometry.rawValue).")
-                            .textRole(.row, color: Theme.Ink.secondary)
+                        NameText("Your coding agent asks to log in or to sign a commit. You approve here.").textRole(.row, color: Theme.Ink.secondary)
                     }
                 }
                 .padding(.horizontal, Theme.Space.xs)
@@ -123,66 +118,43 @@ struct SetupPage: View {
     // MARK: Steps
 
     @ViewBuilder private func step(_ s: SetupModel.Step, number: Int) -> some View {
+        let isNow = s.state == .now
         switch s.step {
-        case .keys: keys(s.state, number)
-        case .pair: pair(s.state, number)
+        case .keys: SetupStepRow(number, s.state, "Make your keys") { if isNow { keysNow } }
+        case .pair: SetupStepRow(number, s.state, "Connect your server") { if isNow { pairNow } }
         case .banners: banners(s.state, number)
-        case .agent: agent(s.state, number)
-        }
-    }
-
-    /// The relay is there, but no program uses it yet. The step ends by itself with the first request.
-    @ViewBuilder private func agent(_ state: SetupModel.StepState, _ number: Int) -> some View {
-        SetupStepRow(number, state, state == .done ? "Your agent is connected" : "Connect your agent",
-                     state == .now ? "A few commands on your server. Without them, no request comes." : nil) {
-            if state == .now {
-                HStack(spacing: Theme.Space.s) {
-                    ProgressView()
-                    NameText("Waiting for the first request").textRole(.value, color: Theme.Ink.secondary)
+        // The step ends by itself with the first request.
+        case .agent:
+            SetupStepRow(number, s.state, "Connect your agent") {
+                if isNow {
+                    HStack(spacing: Theme.Space.s) {
+                        ProgressView()
+                        NameText("Waiting for the first request").textRole(.value, color: Theme.Ink.secondary)
+                    }
+                    .accessibilityElement(children: .combine)
+                    SheetButton("Show the commands") { act(.connect) }
                 }
-                .accessibilityElement(children: .combine)
-                SheetButton("Show the commands") { act(.connect) }
-            }
-        }
-    }
-
-    @ViewBuilder private func keys(_ state: SetupModel.StepState, _ number: Int) -> some View {
-        if state == .done {
-            SetupStepRow(number, state, "Keys made", nil)
-        } else {
-            SetupStepRow(number, state, "Make your keys", state == .now ? SetupModel.keysText : "Skipped") {
-                if state == .now { keysNow }
-            }
-        }
-    }
-
-    @ViewBuilder private func pair(_ state: SetupModel.StepState, _ number: Int) -> some View {
-        if state == .done {
-            let one = relays.count == 1
-            SetupStepRow(number, state, "\(names) \(one ? "is" : "are") paired", nil)
-        } else {
-            SetupStepRow(number, state, "Connect your server", state == .now ? "The relay is a small program on your server. It sends the requests here." : nil) {
-                if state == .now { pairNow }
             }
         }
     }
 
     @ViewBuilder private func banners(_ state: SetupModel.StepState, _ number: Int) -> some View {
-        if state == .done {
-            let none = relays.allSatisfy { $0.banners == .notPossible }
-            SetupStepRow(number, state, none ? "\(names) cannot send banners" : "Banners chosen", nil, isOff: none) { EmptyView() }
+        if state == .done, relays.allSatisfy({ $0.banners == .notPossible }) {
+            SetupStepRow(number, state, "\(relays.count == 1 ? relays[0].relay.name : "\(relays.count) relays") cannot send banners", mark: .off) {}
         } else if state == .now, setup.noticesDenied {
-            SetupStepRow(number, state, "Notifications are off", "If you skip this, you see requests only while this app is open.", isNotice: true) {
+            SetupStepRow(number, state, "Notifications are off", mark: .notice) {
+                line("Requests show only while this app is open.")
                 SheetButton(CardText.turnOnInSettings) { act(.openNotices) }
             }
         } else {
-            SetupStepRow(number, state, "Choose banners", state == .now ? PhoneText.whyBanners : nil) {
-                if state == .now { SheetButton("Choose banners…", isRunning: isAsking) { act(.banners) } }
+            SetupStepRow(number, state, "Choose banners") {
+                if state == .now {
+                    line("A request waits for 60 seconds only. A banner tells you at once.")
+                    SheetButton("Choose…", isRunning: isAsking) { act(.banners) }
+                }
             }
         }
     }
-
-    private var names: String { relays.count == 1 ? relays[0].relay.name : "\(relays.count) relays" }
 
     @ViewBuilder private var keysNow: some View {
         VStack(alignment: .leading, spacing: Theme.Space.s) {
@@ -203,27 +175,22 @@ struct SetupPage: View {
     }
 
     @ViewBuilder private var pairNow: some View {
-        part("First, install the relay", "Skip this if your server has it.") {
-            SheetButton("Install it first", .neutral) { act(.install) }
-        }
-        part("Then pair it", "On your server, run this. Then scan the code that it shows.") {
+        VStack(alignment: .leading, spacing: Theme.Space.s) {
+            line("The relay is a small program on your server.")
+            TextButton("Install the relay") { act(.install) }
+            line("Then run this, and scan the code that it shows:")
             CommandRow("sudo agent-sign pair")
-            VStack(spacing: Theme.Space.s) {
-                SheetButton(PairProblem.scanTitle, symbol: .camera) { act(.scan) }
-                SheetButton("Paste a link instead", .neutral) { act(.paste) }
-            }
         }
+        VStack(spacing: 0) {
+            SheetButton(PairProblem.scanTitle) { act(.scan) }.padding(.bottom, Theme.Space.xs)
+            TextButton("Paste a link") { act(.paste) }
+        }
+        .frame(maxWidth: .infinity)
+        // The last link has room of its own under its text.
+        .padding(.bottom, -Theme.Space.m)
     }
 
-    private func part<V: View>(_ title: String, _ text: String, @ViewBuilder content: () -> V) -> some View {
-        VStack(alignment: .leading, spacing: Theme.Space.s) {
-            VStack(alignment: .leading, spacing: 2) {
-                NameText(title).textRole(.noticeTitle, color: Theme.Ink.primary)
-                NameText(text).textRole(.value, color: Theme.Ink.secondary)
-            }
-            content()
-        }
-    }
+    private func line(_ text: String) -> some View { NameText(text).textRole(.value, color: Theme.Ink.secondary) }
 
     static func text(_ w: Words) -> String {
         guard let s = w.sentence else { return w.fact }
@@ -231,21 +198,39 @@ struct SetupPage: View {
     }
 }
 
-/// A numbered step: its number or its mark, a title, a gray text, and what to do now.
+/// The mark of a step: an empty circle, and a check when it is done.
+struct StepCircle: View {
+    enum Mark { case open, done, off, notice }
+
+    @ScaledMetric(relativeTo: .headline) private var side: CGFloat = 22
+    let mark: Mark
+
+    var body: some View {
+        Group {
+            switch mark {
+            case .open: Circle().strokeBorder(Theme.controlBorder, lineWidth: 1.5)
+            case .done: Icon(.approved, .fit(side), color: Theme.Dot.ok)
+            case .off: Icon(.denied, .fit(side), color: Theme.Dot.idle)
+            case .notice: Icon(.notice, .fit(side), color: Theme.Dot.warning)
+            }
+        }
+        .frame(width: side, height: side)
+        .accessibilityHidden(true)
+    }
+}
+
+/// A step: its mark, its title, and what to do now.
 private struct SetupStepRow<Content: View>: View {
     @Environment(\.dynamicTypeSize) private var size
-    @ScaledMetric(relativeTo: .headline) private var badge: CGFloat = 28
     let number: Int
     let state: SetupModel.StepState
     let title: String
-    let text: String?
-    let isNotice: Bool
-    /// Done, and there is nothing to be glad about.
-    let isOff: Bool
+    let mark: StepCircle.Mark
     let content: Content
 
-    init(_ number: Int, _ state: SetupModel.StepState, _ title: String, _ text: String?, isNotice: Bool = false, isOff: Bool = false, @ViewBuilder content: () -> Content) {
-        (self.number, self.state, self.title, self.text, self.isNotice, self.isOff) = (number, state, title, text, isNotice, isOff)
+    /// `mark`: nil for the one of the state.
+    init(_ number: Int, _ state: SetupModel.StepState, _ title: String, mark: StepCircle.Mark? = nil, @ViewBuilder content: () -> Content) {
+        (self.number, self.state, self.title, self.mark) = (number, state, title, mark ?? (state == .done ? .done : .open))
         self.content = content()
     }
 
@@ -254,15 +239,13 @@ private struct SetupStepRow<Content: View>: View {
         let layout = size.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Space.s))
             : AnyLayout(HStackLayout(alignment: .top, spacing: Theme.Space.m))
         layout {
-            mark.frame(width: badge, height: badge).accessibilityHidden(true)
+            StepCircle(mark: mark)
             VStack(alignment: .leading, spacing: Theme.Space.m) {
-                VStack(alignment: .leading, spacing: 2) {
-                    NameText(title).textRole(.button, color: state == .now || state == .done ? nil : Theme.Ink.secondary)
-                        .accessibilityLabel(Text(verbatim: spoken))
-                        .accessibilityAddTraits(.isHeader)
-                    if let text { NameText(text).textRole(.value, color: Theme.Ink.secondary) }
-                }
-                .frame(maxWidth: .infinity, minHeight: badge, alignment: .leading)
+                NameText(title).textRole(state == .now ? .button : .row, color: state == .now || state == .done ? nil : Theme.Ink.secondary)
+                    .accessibilityLabel(Text(verbatim: spoken))
+                    .accessibilityAddTraits(.isHeader)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if state == .skipped { Text("Skipped").textRole(.note).padding(.top, -Theme.Space.s).accessibilityHidden(true) }
                 content
             }
         }
@@ -275,35 +258,20 @@ private struct SetupStepRow<Content: View>: View {
         case .now, .later: return "Step \(number). \(title)"
         }
     }
-
-    @ViewBuilder private var mark: some View {
-        switch state {
-        case .done where isOff: Icon(.denied, .fit(badge), color: Theme.Dot.idle)
-        case .done: Icon(.approved, .fit(badge), color: Theme.Dot.ok)
-        case .now where isNotice: Icon(.notice, .fit(badge), color: Theme.Dot.warning)
-        case .now: Circle().fill(Theme.Ink.primary).overlay { digit(Theme.surface) }
-        case .later, .skipped: Circle().strokeBorder(Theme.controlBorder, lineWidth: 1.5).overlay { digit(Theme.Ink.secondary) }
-        }
-    }
-
-    private func digit(_ c: Color) -> some View { Text(verbatim: "\(number)").textRole(.noticeTitle, color: c) }
 }
 
-private extension SetupStepRow where Content == EmptyView {
-    init(_ number: Int, _ state: SetupModel.StepState, _ title: String, _ text: String?) { self.init(number, state, title, text) { EmptyView() } }
-}
-
-/// A key and what it is for.
+/// A key, and what it is for when its name does not say it.
 private struct KeyLine: View {
     let symbol: Symbols
-    let name, use: String
+    let name: String
+    let use: String?
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Theme.Space.m) {
             Icon(symbol, .row, color: Theme.Ink.secondary)
             VStack(alignment: .leading, spacing: 0) {
                 NameText(name).textRole(.value)
-                NameText(use).textRole(.note)
+                if let use { NameText(use).textRole(.note) }
             }
         }
         .accessibilityElement(children: .combine)
@@ -343,22 +311,17 @@ private struct TextButton: View {
 // MARK: - The end
 
 struct PairedHeader: View {
-    @ScaledMetric(relativeTo: .largeTitle) private var mark: CGFloat = 40
     let relay: String
-    let text: String?
-    let role: TextRole
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Space.xs) {
-            Icon(.approved, .fit(mark), color: Theme.Dot.ok)
-                .padding(.bottom, Theme.Space.s)
-            NameText("\(relay) is paired").textRole(role).accessibilityAddTraits(.isHeader)
-            if let text { NameText(text).textRole(.row, color: Theme.Ink.secondary) }
+        HStack(alignment: .top, spacing: Theme.Space.s) {
+            StepCircle(mark: .done)
+            NameText("\(relay) is paired").textRole(.status).accessibilityAddTraits(.isHeader)
         }
     }
 }
 
-/// The last screen of the setup: what is left on the servers. The main button is the first step that is open.
+/// The last screen of the setup: what is left on the servers. The main button opens the first step that is left.
 struct SetupDonePage: View {
     let relay: String
     /// A request came.
@@ -368,23 +331,35 @@ struct SetupDonePage: View {
     let done: () -> Void
 
     var body: some View {
-        let next = keys.next
+        let next: Route? = isConnected ? keys.next.map { .installKey($0.id) } : .serverPage(.agent)
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Space.xl) {
-                PairedHeader(relay: relay, text: !isConnected ? "Now connect your agent. Without that, no request comes." : keys.left, role: .pageTitle)
-                    .padding(.horizontal, Theme.Space.xs)
-                if !isConnected { agent }
-                if !keys.isEmpty { list }
-                VStack(spacing: Theme.Space.s) {
+                VStack(alignment: .leading, spacing: Theme.Space.xs) {
+                    PairedHeader(relay: relay)
+                    if let text = isConnected ? keys.left : "No request comes before you connect your agent." { NameText(text).textRole(.value, color: Theme.Ink.secondary) }
+                }
+                .padding(.horizontal, Theme.Space.xs)
+                VStack(spacing: 0) {
                     if !isConnected {
-                        SheetButton("Connect your agent") { open(.serverPage(.agent)) }
-                    } else if let next {
-                        SheetButton("Install the \(next.key.label)") { open(.installKey(next.id)) }
+                        row(.serverPage(.agent)) {
+                            HStack(spacing: Theme.Space.m) {
+                                StepCircle(mark: .open)
+                                ListRow(lead: .none, title: "Connect your agent", second: "Waiting for the first request", opens: true)
+                            }
+                        }
                     }
-                    if isConnected, next == nil {
-                        SheetButton("Done", action: done)
+                    ForEach(keys) { k in
+                        if !isConnected || k.id != keys.first?.id { Hairline(inset: Theme.Space.l) }
+                        row(.installKey(k.id)) { InstallRow(install: k, opens: true) }
+                    }
+                }
+                .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
+                VStack(spacing: Theme.Space.s) {
+                    if let next {
+                        SheetButton("Continue") { open(next) }
+                        TextButton("Later", action: done)
                     } else {
-                        TextButton("Done, I do the rest later", action: done)
+                        SheetButton("Done", action: done)
                     }
                 }
             }
@@ -394,30 +369,10 @@ struct SetupDonePage: View {
         .background(Theme.background)
     }
 
-    private var agent: some View {
-        group("Your agent") {
-            Button { open(.serverPage(.agent)) } label: {
-                ListRow(lead: .mark(.notice), title: "Connect your agent", second: "Waiting for the first request", opens: true).padding(Self.padding)
-            }
-            .buttonStyle(PressStyle())
+    private func row<V: View>(_ route: Route, @ViewBuilder _ label: () -> V) -> some View {
+        Button { open(route) } label: {
+            label().padding(EdgeInsets(top: Theme.Space.m, leading: Theme.Space.l, bottom: Theme.Space.m, trailing: Theme.Space.l))
         }
-    }
-
-    private var list: some View {
-        group(keys.next == nil ? "Keys" : "Install the keys") {
-            ForEach(keys) { k in
-                if k.id != keys.first?.id { Hairline(inset: Theme.Space.l) }
-                Button { open(.installKey(k.id)) } label: { InstallRow(install: k, opens: true).padding(Self.padding) }.buttonStyle(PressStyle())
-            }
-        }
-    }
-
-    private static let padding = EdgeInsets(top: Theme.Space.m, leading: Theme.Space.l, bottom: Theme.Space.m, trailing: Theme.Space.l)
-
-    private func group<V: View>(_ title: String, @ViewBuilder _ rows: () -> V) -> some View {
-        VStack(alignment: .leading, spacing: Theme.Space.s) {
-            ListHeader(title).padding(.horizontal, Theme.Space.l)
-            VStack(spacing: 0) { rows() }.background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
-        }
+        .buttonStyle(PressStyle())
     }
 }

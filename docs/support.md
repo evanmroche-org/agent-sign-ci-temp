@@ -32,7 +32,7 @@ No server yet? Tap **Try the demo** in the app. It signs nothing and sends nothi
 
 1. In the app, tap **Make keys**.
 2. Install the relay on your server. The [guide](operations.md#first-install) has the steps. The app shows them under
-   **Install it first**.
+   **Install the relay**.
 3. On the server, run `sudo agent-sign pair`.
 4. In the app, tap **Scan the code**. The code works once, and for 10 minutes.
 5. Compare the name and the address. Then tap **Pair**.

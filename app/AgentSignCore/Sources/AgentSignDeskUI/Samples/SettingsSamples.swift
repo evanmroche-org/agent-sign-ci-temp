@@ -6,9 +6,9 @@ import SwiftUI
 final class SettingsSamples: SampleSet {
     override var samples: [Sample] {
         [
-            settings("settings.general", .general, ends: ["other devices only."]),
+            settings("settings.general", .general, ends: ["updates automatically"]),
             settings("settings.general.shortcuttaken", .general, on: [DeskSettings.shortcutKey: true], taken: true,
-                     ends: ["Show request in the menu."]),
+                     ends: ["Turn it off there first."]),
             settings("settings.yubikey", .yubiKey, on: [DeskSettings.allowYubiKeyDeleteKey: true], ends: ["12345678", "cannot be undone."]),
             settings("settings.yubikey.noykman", .yubiKey, ends: ["Install ykman first."]) { $0 = .init(count: 1, hasYkman: false) },
             settings("settings.yubikey.two", .yubiKey, ends: ["delete keys."]) { $0 = .init(count: 2, hasYkman: true) },

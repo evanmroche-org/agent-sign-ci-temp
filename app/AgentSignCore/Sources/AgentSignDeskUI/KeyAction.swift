@@ -66,22 +66,16 @@ public enum KeyAction: Identifiable, Equatable {
 
     public var button: String {
         switch self {
-        case .newMac, .createOnYubiKey: return "Make key"
+        case .newMac, .createOnYubiKey: return "Make"
         case .replaceMac: return "Replace"
-        case .deleteMac(let n), .deleteFromYubiKey(let n, _, _): return "Delete \(n)"
-        case .removeYubiKey(let n): return "Remove \(n)"
+        case .deleteMac, .deleteFromYubiKey: return "Delete"
+        case .removeYubiKey: return "Remove"
         case .loadYubiKey: return "Load"
         }
     }
 
     /// What the owner types the name for.
-    public var typeLabel: String {
-        switch self {
-        case .deleteFromYubiKey: return "Type \(keyName) to go on"
-        case .removeYubiKey: return "Type \(keyName) to remove it"
-        default: return "Type \(keyName) to delete it"
-        }
-    }
+    public var typeLabel: String { "Type \(keyName)" }
 
     /// The title of a bad end.
     public var failed: String {

@@ -24,6 +24,18 @@ extension Theme {
     static let group = Color(nsColor: .quaternarySystemFill)
 }
 
+private struct RowEdgeKey: EnvironmentKey {
+    static let defaultValue = Theme.Desk.textEdge
+}
+
+extension EnvironmentValues {
+    /// Where the text of the rows starts. A list with no symbols sets it to the edge of the row.
+    var rowEdge: CGFloat {
+        get { self[RowEdgeKey.self] }
+        set { self[RowEdgeKey.self] = newValue }
+    }
+}
+
 /// A page of the window: its title, at most one button, and groups of rows. `rows`: the IDs of the
 /// rows that open, in their order, for the arrow keys.
 struct DeskPage<Action: View, Top: View, Content: View>: View {
@@ -31,14 +43,14 @@ struct DeskPage<Action: View, Top: View, Content: View>: View {
     /// The whole width of the page. The content keeps it when a scroll bar takes some of it: the bar then
     /// stands in the margin, and no edge moves.
     @State private var width: CGFloat?
-    private let title: String
+    private let title: String?
     private let rows: [String]
     private let action: Action
     private let top: Top
     private let content: Content
 
-    /// `top`: stays under the title while the content scrolls.
-    init(_ title: String, rows: [String] = [], @ViewBuilder content: () -> Content, @ViewBuilder action: () -> Action, @ViewBuilder top: () -> Top) {
+    /// `title`: nil when `top` is the title. `top`: stays under the title while the content scrolls.
+    init(_ title: String?, rows: [String] = [], @ViewBuilder content: () -> Content, @ViewBuilder action: () -> Action, @ViewBuilder top: () -> Top) {
         self.top = top()
         self.title = title
         self.rows = rows
@@ -48,17 +60,19 @@ struct DeskPage<Action: View, Top: View, Content: View>: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: Theme.Space.m) {
-                Text(verbatim: Theme.drawnName(title)).textRole(.pageTitle)
-                    .lineLimit(1)
-                    .accessibilityLabel(Text(verbatim: title))
-                    .accessibilityAddTraits(.isHeader)
-                Spacer(minLength: 0)
-                action
+            if let title {
+                HStack(spacing: Theme.Space.m) {
+                    Text(verbatim: Theme.drawnName(title)).textRole(.pageTitle)
+                        .lineLimit(1)
+                        .accessibilityLabel(Text(verbatim: title))
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer(minLength: 0)
+                    action
+                }
+                .frame(minHeight: Theme.Size.hitArea)
+                .padding(.bottom, Theme.Space.m)
+                .modifier(PageWidth())
             }
-            .frame(minHeight: Theme.Size.hitArea)
-            .padding(.bottom, Theme.Space.m)
-            .modifier(PageWidth())
             if Top.self != EmptyView.self {
                 top.padding(.bottom, Theme.Space.l).modifier(PageWidth())
             }
@@ -130,9 +144,10 @@ struct DeskGroup<Content: View>: View {
 /// The line between two rows of a group. It starts at the text. After an open row it has the full
 /// width, so that the end of its facts is clear.
 struct RowLine: View {
+    @Environment(\.rowEdge) private var edge
     var full = false
     var body: some View {
-        Hairline().padding(.leading, full ? 0 : Theme.Desk.textEdge).padding(.trailing, full ? 0 : Theme.rowPadding.trailing)
+        Hairline().padding(.leading, full ? 0 : edge).padding(.trailing, full ? 0 : Theme.rowPadding.trailing)
     }
 }
 
@@ -159,9 +174,8 @@ struct DeskRows<Item, Row: View>: View {
     }
 }
 
-/// A page or a group with nothing in it.
+/// A page with nothing in it. It has no symbol: the sidebar shows it.
 struct EmptyPage: View {
-    let symbol: Symbols
     let title: String
     /// Only the way out of here, if it is not the button.
     var text: String?
@@ -180,8 +194,7 @@ struct EmptyPage: View {
 
     private var words: some View {
         VStack(spacing: Theme.Space.xs) {
-            Icon(symbol, .empty, color: Theme.Dot.idle).padding(.bottom, Theme.Space.xs)
-            Text(verbatim: title).textRole(.resultTitle)
+            Text(verbatim: title).textRole(.resultTitle, color: Theme.Ink.secondary)
             if let text { Text(verbatim: text).textRole(.note) }
         }
         .multilineTextAlignment(.center)

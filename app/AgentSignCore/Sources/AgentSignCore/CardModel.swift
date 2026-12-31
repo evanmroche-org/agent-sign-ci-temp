@@ -257,12 +257,22 @@ public struct CheckedRow: Equatable, Codable, Sendable {
 /// Everything that a view of the approval card draws, on both devices. A pure function of the
 /// review and the state, so the tests see what the owner sees. Views decide nothing.
 public struct CardModel: Equatable {
+    /// One line that never scrolls away: who asks.
     public struct Header: Equatable {
-        public var symbol: Symbols
         public var kind: String
         /// Nil when no paired relay sent the request.
         public var relay: String?
-        public var spoken: String { [kind, relay].compactMap { $0 }.joined(separator: ", ") }
+        /// The account and the relay, as this device checked them. Nil: only the relay is known.
+        public var from: String?
+        /// The act does not name the kind, so this line does.
+        public var showsKind = false
+        /// Nil: there is nothing to say.
+        public var text: String? {
+            let who = from.map(CardText.from) ?? relay
+            guard showsKind else { return who }
+            return from.map { "\(kind) from \($0)" } ?? [kind, relay].compactMap { $0 }.joined(separator: ", ")
+        }
+        public var spoken: String { from.map { "\(kind) from \($0)" } ?? [kind, relay].compactMap { $0 }.joined(separator: ", ") }
     }
 
     /// The text that the agent chose, under our own sentence.
@@ -400,8 +410,8 @@ public struct CardModel: Equatable {
     /// The gray line under the grant.
     public private(set) var sessionsLine: String?
     public private(set) var checkedTitle: String
-    /// Who asks, when it needs a group of its own, with `fromTitle`. In a login it is the first of
-    /// `checked`.
+    /// Who asks, and how this device knows it. Only with details on: the header says who. It has a group of its own,
+    /// with `fromTitle`. In a login it is the first of `checked`.
     public private(set) var from: CheckedRow?
     public private(set) var fromTitle: String
     /// The whole message, one item for each line. The view folds it after `foldedLines`.
@@ -444,7 +454,7 @@ public struct CardModel: Equatable {
         var review = review
         if phase == .changed { review?.refuse(.changed) }
         let kind = review?.kind ?? .unknown
-        header = .init(symbol: CardText.symbol(kind), kind: CardText.kind(kind), relay: phase == .notPaired ? nil : relay)
+        header = .init(kind: CardText.kind(kind), relay: phase == .notPaired ? nil : relay, from: phase == .notPaired ? nil : review?.origin?.text)
         level = .routine
         checkedTitle = CardText.checkedTitle(kind, w)
         fromTitle = CardText.checkedTitle(.unknown, w)
@@ -457,6 +467,7 @@ public struct CardModel: Equatable {
         if let review {
             fill(review, relay, s, phase, w)
         }
+        header.showsKind = act == nil && kind != .unknown
         if let raw = Self.rawText(review, phase) {
             hasDetails = true
             if s.choices.showDetails { reason = .init("Reason", raw, detail: true) }
@@ -540,7 +551,7 @@ public struct CardModel: Equatable {
 
         // A commit has the title "What you sign" over its rows, and nobody signs this one. The rows of an
         // SSH access follow the time, and this one does not.
-        if v.kind != .login { from = Self.fromRow(v, details: details) }
+        if v.kind != .login, details { from = Self.fromRow(v, details: true) }
         let rows = Self.rows(v, s, details: details)
         checked = rows.filter { details || !$0.detail }
         if case .git(let f)? = v.facts {
@@ -553,7 +564,7 @@ public struct CardModel: Equatable {
         let more = Self.rows(v, s, details: true)
         hasDetails = Self.rows(v, s, details: false).filter { !$0.detail } != more
             || v.claims.rows(v.kind, showHost: false, details: false) != v.claims.rows(v.kind, showHost: false, details: true)
-            || message.count > Self.foldedLines || files?.isEmpty == false || act?.subject?.text.isCut == true
+            || v.origin != nil || message.count > Self.foldedLines || files?.isEmpty == false || act?.subject?.text.isCut == true
             || more.contains { $0.value.isCut } || claims.contains { $0.cut.isCut }
     }
 
@@ -587,7 +598,7 @@ public struct CardModel: Equatable {
     }
 
     private static func rows(_ v: Review, _ s: CardState, details: Bool) -> [CheckedRow] {
-        let from = v.kind == .login ? [fromRow(v, details: details)].compactMap { $0 } : []
+        let from = v.kind == .login && details ? [fromRow(v, details: true)].compactMap { $0 } : []
         switch v.facts {
         case .login(let f)?: return from + loginRows(f, v, s, details: details)
         case .git(let f)?: return gitRows(f)
@@ -601,7 +612,8 @@ public struct CardModel: Equatable {
         var out: [CheckedRow] = []
         switch f.host {
         case .trusted(let name):
-            var second = "Matches the key you trust"
+            // The act names the host only when its key is trusted. So the row says something only when something is not usual.
+            var second: String?, isRoutine = false
             if s.trustedNow {
                 second = "You trusted this key now"
             } else if !f.namesHostKey {
@@ -610,9 +622,10 @@ public struct CardModel: Equatable {
             } else if showsClaimedHost(v) {
                 second = "You trust this key as \(name)"
             } else if details, let d = f.pin?.trusted {
+                isRoutine = true
                 second = "Matches the key you named \(name) on \(CardText.date(d, locale: s.locale, timeZone: s.timeZone))"
             }
-            out.append(.init("Host", name, second))
+            out.append(.init("Host", name, second, detail: second == nil || isRoutine))
             out.append(.init("Host key", f.fingerprint, mono: true, detail: true))
         case .unknown:
             out.append(.init("Host key", f.fingerprint, mono: true))

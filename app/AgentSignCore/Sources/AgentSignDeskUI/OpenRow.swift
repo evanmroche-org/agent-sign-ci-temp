@@ -82,6 +82,7 @@ struct ActiveRow<Label: View>: View {
 struct OpenRow<Label: View, Facts: View>: View {
     @EnvironmentObject private var navigation: DeskNavigation
     @Environment(\.lessMotion) private var lessMotion
+    @Environment(\.rowEdge) private var edge
     private let id: String
     private let copies: String?
     private let label: (Bool) -> Label
@@ -102,7 +103,7 @@ struct OpenRow<Label: View, Facts: View>: View {
             ActiveRow(id: id, copies: copies, isOpen: isOpen, action: toggle) { label(isOpen) }
             if isOpen {
                 VStack(alignment: .leading, spacing: 0) { facts }
-                    .padding(.leading, Theme.Desk.textEdge)
+                    .padding(.leading, edge)
                     .transition(.opacity)
             }
         }

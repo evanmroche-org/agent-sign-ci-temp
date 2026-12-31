@@ -32,7 +32,8 @@ public enum HostName {
     public static func same(_ a: String, _ b: String) -> Bool { plain(a) == plain(b) }
 
     /// True when two different names are easy to mix up: they draw alike, or one letter differs.
-    /// Names that differ only in one digit, such as db-01 and db-02, are normal.
+    /// Names that differ only in one digit, such as db-01 and db-02, are normal. So are names that differ
+    /// only in one number, when one has more digits than the other, such as node1 and node12.
     public static func looksLike(_ a: String, _ b: String) -> Bool {
         let a = plain(a), b = plain(b)
         guard a != b, !a.isEmpty, !b.isEmpty else { return false }
@@ -40,9 +41,21 @@ public enum HostName {
             let changed = zip(a, b).filter { $0 != $1 }
             if changed.count == 1, isDigit(changed[0].0), isDigit(changed[0].1) { return false }
         }
+        if longerNumber(a, b) { return false }
         let fa = folded(a), fb = folded(b)
         if fa == fb { return true }
         return min(a.count, b.count) >= 4 && oneStep(fa, fb)
+    }
+
+    /// True when the names differ only in one number, and one of the two numbers has more digits. A number with
+    /// a 0 in front does not count: db-01 and db-1 are easy to mix up. A single 0 is a normal number.
+    private static func longerNumber(_ a: [Unicode.Scalar], _ b: [Unicode.Scalar]) -> Bool {
+        var start = zip(a, b).prefix { $0 == $1 }.count
+        while start > 0, isDigit(a[start - 1]) { start -= 1 }
+        let na = a[start...].prefix(while: isDigit), nb = b[start...].prefix(while: isDigit)
+        guard !na.isEmpty, !nb.isEmpty, na.count != nb.count else { return false }
+        if [na, nb].contains(where: { $0.count > 1 && $0.first == "0" }) { return false }
+        return a[na.endIndex...] == b[nb.endIndex...]
     }
 
     private static func plain(_ s: String) -> [Unicode.Scalar] {

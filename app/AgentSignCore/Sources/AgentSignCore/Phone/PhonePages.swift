@@ -44,21 +44,23 @@ public struct RelayPageModel: Equatable {
     public var bannerAction: BannerAction?
     /// Under the row `Banners`.
     public var bannerFooter: String?
-    /// Nil: the relay never answered.
+    /// Nil: nothing to do or to wait for. The number is then one of the facts.
     public var version: StateLine?
     /// The row `Banners` opens a page.
     public var hasBannerPage: Bool
     /// The banners go through the push service.
     public var bannersByService: Bool
-    /// True with `Try again` and the footer.
+    /// True with `Try again`.
     public var hasTrouble: Bool
     public var facts: [FactLine]
     public var requestsToday: Int
 
-    public var footer: String? {
-        hasTrouble ? "Check that Tailscale or the VPN is on, and that \(name) is awake." : nil
-    }
-    public var requestsTitle: String { "All requests from \(name)" }
+    /// Under the trouble: what the owner can look at. Nil: the row says it already.
+    public var footer: String?
+    /// What is not normal, for the top of the page.
+    public var exceptions: [StateLine] { [connection, keyList, version].compactMap { $0 }.filter { $0.tone != .ok } }
+    /// The banners need no mark: they are on, off, or not possible.
+    public var bannersAreQuiet: Bool { banners.tone == .ok || banners.tone == .gray }
 
     /// `requestsToday`: the requests of this relay in the history of today.
     public init(_ r: RelayState, in home: HomeSnapshot, requestsToday: Int = 0) {
@@ -72,13 +74,14 @@ public struct RelayPageModel: Equatable {
         if let t = r.trouble {
             let why = CardText.trouble(t, relay: name, .iPhone)
             connection = StateLine(why.tone, "Cannot reach", "\(home.lastAnswer(r)). \(why.fact)")
+            footer = Self.look(t)
         } else if !r.isChecked {
             connection = StateLine(.busy, "Checking")
         } else {
-            connection = StateLine(.ok, "Connected", r.lastAnswer.map { "Last answer \(Self.ago($0, time.now)) ago" })
+            connection = StateLine(.ok, "Connected")
         }
         if relay.keysStale != true {
-            keyList = StateLine(.ok, "Key list", "Up to date")
+            keyList = StateLine(.ok, "Key list")
         } else if let new = r.unsentKeys, new.count == 1 {
             keyList = StateLine(.notice, "Key list", "Not sent: the \(new[0]) key is new")
         } else {
@@ -86,10 +89,22 @@ public struct RelayPageModel: Equatable {
         }
         (banners, bannerAction, bannerFooter) = Self.banners(r, home.notices)
         version = Self.version(r, in: home)
-        facts = [FactLine("Address", Self.address(relay.url)), FactLine("Relay ID", relay.rk, mono: true)]
-        if let d = relay.device { facts.append(FactLine("Name for relays", ShownText.oneLine(d))) }
+        facts = [FactLine("Address", Self.address(relay.url))]
+        if version == nil, let s = r.status { facts.append(FactLine("Version", VersionText.clean(s.version))) }
+        if r.trouble == nil, r.isChecked, let d = r.lastAnswer { facts.append(FactLine("Last answer", "\(Self.ago(d, time.now)) ago")) }
+        facts.append(FactLine("Relay ID", relay.rk, mono: true))
+        // It differs after a change in the settings, until the owner pairs again.
+        if let d = relay.device, d != home.deviceName { facts.append(FactLine("Name for relays", ShownText.oneLine(d))) }
         facts.append(FactLine("Paired", time.date(relay.paired)))
         if let f = r.fault { facts.append(FactLine("Technical reason", ShownText.oneLine(f.text), mono: true)) }
+    }
+
+    private static func look(_ t: RelayTrouble) -> String? {
+        switch t {
+        case .noAnswer, .behindProxy, .wrongSigner, .other: return "Is it awake? Is Tailscale or the VPN on?"
+        case .notReached, .maybeLocalNetwork: return "Is it awake?"
+        default: return nil
+        }
     }
 
     /// Every relay has https, so only the name and an odd port say something.
@@ -108,13 +123,13 @@ public struct RelayPageModel: Equatable {
     }
 
     private static func banners(_ r: RelayState, _ notices: NoticeSettings?) -> (StateLine, BannerAction?, String?) {
-        let name = r.relay.name, title = "Banners", here = "Requests still show in this app."
+        let name = r.relay.name, title = "Banners"
         if r.banners.isWanted, let p = notices?.permission, p != .allowed {
             return (StateLine(.notice, title, "Notifications are off on this iPhone"), .openSettings, nil)
         }
         switch r.banners {
-        case .on: return (StateLine(.ok, title, r.bannersByService ? "On, through the push service" : "On, sent by \(name)"), .askToTurnOff, nil)
-        case .off, .notAsked: return (StateLine(.gray, title, "Off"), .turnOn, "You see requests from \(name) only while this app is open.")
+        case .on: return (StateLine(.ok, title, r.bannersByService ? "On, through the push service" : "On"), .askToTurnOff, nil)
+        case .off, .notAsked: return (StateLine(.gray, title, "Off"), .turnOn, "You see its requests only while this app is open.")
         case .notPossible:
             return (StateLine(.gray, title, "Not possible"), nil,
                     "Keep this app open while your agent works.")
@@ -122,24 +137,23 @@ public struct RelayPageModel: Equatable {
         case .tooMany:
             return (StateLine(.notice, title, "Not possible from more than \(NotifyKeys.limit) relays"), .askToTurnOff,
                     "Remove a relay that you do not need, or keep this app open while your agent works.")
-        case .failing: return (StateLine(.notice, "The last banner did not go out", here), .askToTurnOff, nil)
+        case .failing: return (StateLine(.notice, "The last banner did not go out", "Requests still show in this app."), .askToTurnOff, nil)
         }
     }
 
     private static func version(_ r: RelayState, in home: HomeSnapshot) -> StateLine? {
         guard let s = r.status else { return nil }
-        let title = "Version \(VersionText.clean(s.version))"
         // The last thing that a relay said about its update is old when it does not answer.
-        if r.trouble != nil, r.trouble != .relayIsNewer { return StateLine(.gray, title, home.lastAnswer(r)) }
+        if r.trouble != nil, r.trouble != .relayIsNewer { return nil }
         let (tone, text) = VersionText.relay(s, newest: VersionText.newest(home.relays.compactMap(\.status)), others: home.relays.compactMap(\.status))
-        return StateLine(tone, title, text)
+        return tone == .ok ? nil : StateLine(tone, "Version \(VersionText.clean(s.version))", text)
     }
 
     // MARK: Questions
 
     public static func removeQuestion(_ name: String) -> Words {
         Words(.plain, "Remove \(name)?",
-              "\(name) can no longer ask this iPhone for signatures. To use it again, you pair it again on the server.")
+              "It can no longer ask this iPhone for signatures. To use it again, pair it again.")
     }
     public static let removeAllQuestion = Words(.plain, "Remove this iPhone from all relays?",
         "No relay can ask this iPhone any more. Your keys stay. Remember to remove their public keys from your servers and GitHub.")
@@ -177,7 +191,7 @@ public struct KeyPageModel: Equatable {
     /// The authorized_keys line. Nil: there is no key.
     public var publicKey: String?
     public var fingerprint: String?
-    public var footer: String
+    /// The name, and how the key is protected. What is normal for each key shows only when it is not so.
     public var protection: [FactLine]
     /// Why the key cannot be deleted. Nil: it can.
     public var deleteRefusal: String?
@@ -193,28 +207,21 @@ public struct KeyPageModel: Equatable {
         switch e.state {
         case .works: state = StateLine(.ok, "Works")
         case .dead: state = StateLine(.danger, "Does not work", "Face ID was set up again.")
-        case .missing: state = StateLine(.danger, "Missing", "This iPhone cannot sign without it.")
+        case .missing: state = StateLine(.danger, "Missing")
         case .unsafe: state = StateLine(.danger, "Not protected", e.protection?.leaves == true ? "Somebody can copy this key out of this iPhone. Make a new one."
                 : "This key signs with no question. Make a new one.")
         }
-        switch e.key.kind {
-        case .git?: footer = "Add it to GitHub as a signing key, and to allowed_signers where you check commits."
-        case .sshCA?: footer = "Add it on each server as a cert-authority line. See Set up a server."
-        case .login?, nil: footer = "Add it to ~/.ssh/authorized_keys on each server."
-        }
         protection = [FactLine("Name", e.key.raw, mono: true)]
         guard let p = e.protection else { return }
-        protection += [
-            FactLine("Stored in", p.inEnclave ? "Secure Enclave" : "Not in the Secure Enclave", isBad: !p.inEnclave),
-            FactLine("Can be copied out", p.canBeCopied ? "Yes" : "No", isBad: p.canBeCopied),
-        ]
+        protection.append(FactLine("Stored in", p.inEnclave ? "Secure Enclave" : "Not in the Secure Enclave", isBad: !p.inEnclave))
+        if p.canBeCopied { protection.append(FactLine("Can be copied out", "Yes", isBad: true)) }
         switch p.needs {
         case .faceNow?: protection.append(FactLine("Needs", "Face ID, set up as it is now"))
         case .anyFace?: protection.append(FactLine("Needs", "Face ID"))
         case .nothing?: protection.append(FactLine("Needs", "Nothing", isBad: true))
         case nil: break
         }
-        protection.append(FactLine("iCloud and backup", p.canSync ? "Can sync" : "No", isBad: p.canSync))
+        if p.canSync { protection.append(FactLine("iCloud and backup", "Can sync", isBad: true)) }
         if let made = p.made { protection.append(FactLine("Made", home.time.date(made))) }
     }
 }
@@ -225,33 +232,35 @@ public struct KeyPageModel: Equatable {
 public struct HostsModel: Equatable {
     public struct Row: Equatable, Identifiable {
         public var name: String
-        public var second: String
+        /// Only for more than one: "2 keys".
+        public var count: String?
         public var fingerprints: [String]
         public var id: String { name }
     }
 
     public var rows: [Row]
 
-    public static let footer = "Agent Sign shows these names on login requests. A login to any other host is marked as unknown."
-    public static let empty = Words(.plain, "No trusted hosts", "When a login goes to a new host, you can trust its key from the request.")
+    public static let empty = Words(.plain, "No trusted hosts", "When a host is new, trust its key from the request.")
 
-    public init(_ hosts: TrustedHosts, time: TimeWords = TimeWords()) {
+    public init(_ hosts: TrustedHosts) {
         rows = Dictionary(grouping: hosts.names, by: \.value).map { name, keys in
             let all = keys.map(\.key).sorted()
-            return Row(name: name, second: all.count > 1 ? "\(all.count) keys" : Self.trusted(hosts.info[all[0]], time), fingerprints: all)
+            return Row(name: name, count: all.count > 1 ? "\(all.count) keys" : nil, fingerprints: all)
         }.sorted { ($0.name.lowercased(), $0.name) < ($1.name.lowercased(), $1.name) }
     }
 
-    static func trusted(_ info: PinInfo?, _ time: TimeWords) -> String {
-        let day = info?.trusted.map { "Trusted \(time.date($0))" } ?? "Trusted before this version"
-        return info?.relay.map { "\(day), on a request from \($0)" } ?? day
+    /// Nil: an older version did not keep it.
+    static func trusted(_ info: PinInfo?, _ time: TimeWords) -> String? {
+        let day = info?.trusted.map { "Trusted \(time.date($0))" }
+        return info?.relay.map { "\(day.map { "\($0)," } ?? "Trusted") on a request from \($0)" } ?? day
     }
 }
 
 public struct HostPageModel: Equatable {
     public struct Key: Equatable, Identifiable {
         public var fingerprint: String
-        public var text: String
+        /// When and where the owner trusted it, when that is known.
+        public var text: String?
         public var id: String { fingerprint }
     }
 
@@ -268,7 +277,7 @@ public struct HostPageModel: Equatable {
         }
     }
 
-    public var removeQuestion: Words { Words(.plain, "Remove \(name)?", "The next login to it shows as an unknown host.") }
+    public static let afterRemoval = "The next login to it shows as an unknown host."
 }
 
 // MARK: Settings

@@ -73,7 +73,7 @@ final class UpdateSamples: SampleSet {
                 f.release = .stopped
                 for i in 0..<4 { (f.parts[i].state, f.parts[i].phase) = (.waiting, i < 2 ? .away : .noRelay) }
             },
-            line("update.profile", ends: ["installs a fresh copy."]) { f in
+            line("update.profile", ends: ["unlock the iPhone."]) { f in
                 (f.parts[3].phase, f.parts[3].ends) = (.expires, Self.now + 12 * 86_400)
             },
         ]
@@ -92,7 +92,7 @@ final class UpdateSamples: SampleSet {
         return [
             page("update.available", ready, ends: ["Ready to install"]), page("update.preparing", early, ends: ["Gets ready to install"]),
             page("update.behind", one, ends: ["newest release is 1.4.0."]), page("update.running", Self.running, ends: ["1 of 4 done"]),
-            page("update.waiting", waiting, ends: ["for your answer."]), page("update.done", done, ends: ["changed nothing here."]),
+            page("update.waiting", waiting, ends: ["for your answer."]), page("update.done", done, ends: ["Not changed in 1.4.0"]),
             page("update.doneleft", Self.left, ends: ["connect or unlock it."]),
             page("update.part.current", Fleet.sample(), open: "rk1"),
             page("update.part.unchanged", done, open: "iphone"), page("update.part.behind", one, open: "rk1"),
@@ -100,11 +100,11 @@ final class UpdateSamples: SampleSet {
             page("update.part.norelease", Self.each(.waiting, .noRelease) { $0.target = nil; $0.release = .unchecked }, open: "rk1"),
             page("update.part.unchecked", Self.each(.waiting, .unchecked) { $0.release = .checkFailed(next: Self.later) }, open: "desk"),
             page("update.part.norelay", Self.each(.waiting, .noRelay) { $0.release = .stopped; $0.parts[0].phase = .away; $0.parts[1].phase = .away }, open: "desk"),
-            part("update.part.noversion", .macRelay, .needsYou, .unknown, ends: ["click Replace."]) { $0.version = "" },
+            part("update.part.noversion", .macRelay, .needsYou, .unknown, ends: ["Replace with 1.4.0"]) { $0.version = "" },
             part("update.part.interrupted", .relay, .failed, .interrupted, ends: ["Tries again at"]) { $0.nextTry = Self.later },
-            part("update.part.dev", .phone, .needsYou, .ownBuild, ends: ["click Replace."]) { $0.version = "1.3.2+dev" },
+            part("update.part.dev", .phone, .needsYou, .ownBuild, ends: ["Replace with 1.4.0"]) { $0.version = "1.3.2+dev" },
             page("update.part.other", { var f = Fleet.sample(); f.otherDevices = [.init(name: "mac-studio", isMac: true, version: f.parts[0].version), .init(name: "work-iphone", isMac: false, version: "1.3.2+\(Fleet.sampleOld)")]; return f }(),
-                 ends: ["another Mac"]),
+                 ends: ["work-iphone"]),
         ]
     }
 
@@ -143,13 +143,13 @@ final class UpdateSamples: SampleSet {
             part("update.part.relay.unreadable", .relay, .needsYou, .unreadable, ends: ["Run this on build-vm:"]),
             part("update.part.relay.unpaired", .relay, .needsYou, .error, ends: ["Pair it again."]) { $0.unpaired = true },
             part("update.part.relay.local", .relay, .waiting, .local, ends: ["run this once:"]),
-            part("update.part.relay.rolledback", .relay, .failed, .wentBack, ends: ["then click Try again:"]) { $0.stopped = true },
+            part("update.part.relay.rolledback", .relay, .failed, .wentBack, ends: ["run this on build-vm:"]) { $0.stopped = true },
             part("update.part.relay.failed", .relay, .failed, .failed, ends: ["tries again at"]) { $0.nextTry = Self.later },
-            part("update.part.relay.timeout", .relay, .failed, .timeout, ends: ["then click Try again:"]),
+            part("update.part.relay.timeout", .relay, .failed, .timeout, ends: ["Run this on build-vm:"]),
             part("update.part.relay.nogo", .macRelay, .needsYou, .noGo, ends: ["Run this on this Mac:"]),
-            part("update.part.relay.root", .macRelay, .needsYou, .asRoot, ends: ["click Try again:"]),
+            part("update.part.relay.root", .macRelay, .needsYou, .asRoot, ends: ["to replace it:"]),
             part("update.part.relay.notfound", .macRelay, .needsYou, .notFound, ends: ["without sudo:"]),
-            part("update.part.relay.notrunning", .macRelay, .needsYou, .away, ends: ["click Try again:"]),
+            part("update.part.relay.notrunning", .macRelay, .needsYou, .away, ends: ["to start it:"]),
         ]
     }
 
@@ -158,16 +158,16 @@ final class UpdateSamples: SampleSet {
             part("update.part.mac.steps", .mac, .updating, .installing, step: .init(3, of: 3), ends: ["Replacing the app"]),
             part("update.part.mac.request", .mac, .waiting, .request, ends: ["request to end"]),
             part("update.part.mac.restarting", .mac, .updating, .restarting, ends: ["comes back."]),
-            part("update.part.mac.restart", .mac, .failed, .restart, ends: ["Desk to use it."]),
+            part("update.part.mac.restart", .mac, .failed, .restart, ends: ["Restart to use 1.4.0"]),
             part("update.part.mac.failed", .mac, .failed, .failed, ends: ["tries again at"]) { $0.nextTry = Self.later },
-            part("update.part.mac.rolledback", .mac, .failed, .wentBack, ends: ["the old version."]) { $0.stopped = true },
+            part("update.part.mac.rolledback", .mac, .failed, .wentBack, ends: ["so 1.3.2 is back"]) { $0.stopped = true },
         ]
     }
 
     private var phone: [Sample] {
         func current(_ p: inout PartSnapshot, _ days: Double) { (p.version, p.ends) = ("1.4.0+\(Fleet.sampleCommit)", Self.now + days * 86_400) }
         return [
-            part("update.part.phone.steps", .phone, .updating, .installing, step: .init(2, of: 3), ends: ["for a moment."]),
+            part("update.part.phone.steps", .phone, .updating, .installing, step: .init(2, of: 3), ends: ["step 2 of 3"]),
             part("update.part.phone.request", .phone, .waiting, .request),
             part("update.part.phone.away", .phone, .waiting, .away, ends: ["Wi-Fi as this Mac."]),
             part("update.part.phone.locked", .phone, .waiting, .locked, ends: ["app is ready."]),
@@ -179,8 +179,8 @@ final class UpdateSamples: SampleSet {
             part("update.part.phone.nosettings", .phone, .needsYou, .noSettings, ends: ["says how."]),
             part("update.part.phone.nosigning", .phone, .needsYou, .noIdentity, ends: ["Apple account."]),
             part("update.part.phone.notchosen", .phone, .needsYou, .notChosen, ends: ["shows the ID:"]),
-            part("update.part.phone.failed", .phone, .failed, .failed, ends: ["click Try again."]),
-            part("update.part.phone.profile", .phone, .current, .expires, ends: ["a fresh copy."]) { current(&$0, 12) },
+            part("update.part.phone.failed", .phone, .failed, .failed, ends: ["did not build"]),
+            part("update.part.phone.profile", .phone, .current, .expires, ends: ["unlock the iPhone."]) { current(&$0, 12) },
             part("update.part.phone.ended", .phone, .current, .ended, ends: ["Your keys stay."]) { current(&$0, -8) },
             part("update.part.phone.damaged", .phone, .needsYou, .badDelivery, ends: ["app with Xcode."]),
         ]
@@ -196,23 +196,23 @@ final class UpdateSamples: SampleSet {
         func current(_ p: inout PartSnapshot, _ days: Double) { (p.version, p.ends) = ("1.4.0+\(Fleet.sampleCommit)", Self.now + days * 86_400) }
         return [
             tf("tf.steps", .updating, .appleChecks, step: .init(3, of: 4), ends: ["step 3 of 4"]) { $0.sent = Self.now - 540 },
-            tf("tf.ready", .needsYou, .ready, ends: ["request is open."]) { $0.hasCopy = true },
+            tf("tf.ready", .needsYou, .ready, ends: ["during a request."]) { $0.hasCopy = true },
             tf("tf.install", .waiting, .inTestFlight, ends: ["open Agent Sign once."]) { $0.ready = Self.now - 600 },
             tf("tf.late", .waiting, .inTestFlight, ends: ["open Agent Sign once."]) { $0.ready = Self.now - 90_000 },
             tf("tf.slow", .updating, .appleChecks, step: .init(3, of: 4), ends: ["can take hours."]) { $0.sent = Self.now - 10_140 },
             tf("tf.noanswer", .waiting, .noAnswer, ends: ["Tries again at"]) { $0.nextTry = Self.later },
-            tf("tf.refused", .needsYou, .refused, ends: ["builds a new copy."]),
-            tf("tf.key", .needsYou, .badKey, ends: ["click Try again."]),
+            tf("tf.refused", .needsYou, .refused, ends: ["refused the version"]),
+            tf("tf.key", .needsYou, .badKey, ends: ["add it in Settings."]),
             tf("tf.nokey", .needsYou, .noKey, ends: ["no upload key"]),
             tf("tf.keyclosed", .needsYou, .keyClosed, sendsAlone: true, ends: ["again in Settings."]),
-            tf("tf.signing", .needsYou, .signing, ends: ["click Try again."]),
+            tf("tf.signing", .needsYou, .signing, ends: ["install it on this Mac."]),
             tf("tf.signingsoon", .current, .signing, ends: ["install it on this Mac."]) { current(&$0, 20) },
-            tf("tf.agreement", .needsYou, .agreement, ends: ["click Try again."]),
+            tf("tf.agreement", .needsYou, .agreement, ends: ["in App Store Connect."]),
             tf("tf.failed", .failed, .failed, ends: ["tries again at"]) { $0.nextTry = Self.later },
-            tf("tf.timeout", .failed, .timeout, ends: ["builds a new copy."]),
-            tf("tf.xcode", .needsYou, .noXcode, ends: ["click Try again."]),
-            tf("tf.expires", .needsYou, .expires, ends: ["Send a fresh copy."]) { current(&$0, 12); $0.hasCopy = true },
-            tf("tf.ended", .needsYou, .ended, ends: ["it to TestFlight."]) { current(&$0, -8) },
+            tf("tf.timeout", .failed, .timeout, ends: ["in App Store Connect."]),
+            tf("tf.xcode", .needsYou, .noXcode, ends: ["open it once."]),
+            tf("tf.expires", .needsYou, .expires, ends: ["Send to TestFlight..."]) { current(&$0, 12); $0.hasCopy = true },
+            tf("tf.ended", .needsYou, .ended, ends: ["Make a fresh copy"]) { current(&$0, -8) },
             tf("store", .waiting, .appStore, ends: ["in App Store Connect."]),
         ]
     }
@@ -289,7 +289,7 @@ final class PhoneSettingsSamples: SampleSet {
             sheet(id, none, ends: ends) { UploadKeySheet(phone: none, form: form, file: file, problem: problem) { _ in nil } }
         }
         return [
-            settings("settings.phone.testflight", ask, ends: ["go with it."]), settings("settings.phone.ask", ask, ends: ["without asking"]),
+            settings("settings.phone.testflight", ask, ends: ["keys are lost."]), settings("settings.phone.ask", ask, ends: ["without asking"]),
             settings("settings.phone.nokey", none, ends: ["upload key first."]), settings("settings.phone.xcode", PhoneWay(), ends: ["same Wi-Fi."]),
             settings("settings.phone.auto.on", alone, ends: ["without asking"]),
             key("settings.phone.addkey", .init(pem: "x", keyID: "4K7Q2MX9RT"), "AuthKey_4K7Q2MX9RT.p8", nil, ends: ["key is added."]),

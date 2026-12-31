@@ -44,11 +44,7 @@ public struct PairForm: View {
                 FormField("Name for relays", text: $device).disabled(isRunning)
                 if DeviceName.typed(device) == nil, !device.isEmpty { FieldNote(DeviceName.refusal, isError: true) }
             }
-            if let problem {
-                explain(problem)
-            } else if !words.isMac {
-                FieldNote(PairProblem.note(relay: relay))
-            }
+            if let problem { explain(problem) }
             if canPair {
                 SheetButtons(problem?.button ?? "Pair", isReady: DeviceName.typed(device) != nil,
                              running: isRunning ? (needsKeys ? "Making keys" : "Pairing") : nil, run: start, cancel: close)
@@ -74,7 +70,7 @@ public struct PairForm: View {
             if let s = w.sentence { FieldNote(s) }
             if let c = w.command { CommandRow(c) }
             #if os(iOS)
-            SheetButton(PairProblem.scanTitle, symbol: .camera, .neutral, action: scan)
+            SheetButton(PairProblem.scanTitle, .neutral, action: scan)
             #endif
         }
     }
@@ -155,8 +151,8 @@ private struct EndButtons: View {
             Button(action: end) { Text(verbatim: problem.button) }.mainButton()
         }
         #else
-        let closes = problem.step == .close, scans = problem.step == .scan
-        SheetButton(problem.button, symbol: scans ? .camera : nil, closes ? .neutral : .primary, action: end)
+        let closes = problem.step == .close
+        SheetButton(problem.button, closes ? .neutral : .primary, action: end)
             .toolbar { if !closes { ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: cancel) } } }
         #endif
     }

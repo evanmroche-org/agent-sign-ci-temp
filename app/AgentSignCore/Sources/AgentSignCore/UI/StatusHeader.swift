@@ -35,45 +35,31 @@ public struct StatusHeader: View {
         self.steps = steps
     }
 
-    #if os(macOS)
-    private static let tile: CGFloat = 40
-    #else
-    private static let tile: CGFloat = 46
-    #endif
-
     public var body: some View {
-        // A title alone stands beside the middle of the tile.
-        // In large text the words need the whole width.
-        let layout = size.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Space.s))
-            : AnyLayout(HStackLayout(alignment: lines.isEmpty && text == nil && steps.isEmpty ? .center : .top, spacing: Theme.Space.m))
-        layout {
-            AgentSignTile(size: Self.tile)
-            VStack(alignment: .leading, spacing: 0) {
-                VStack(alignment: .leading, spacing: 1) {
-                    HStack(alignment: .firstTextBaseline, spacing: markGap) {
-                        if let level { StatusMark(level, in: .title) }
-                        NameText(title).textRole(.status)
-                    }
-                    ForEach(lines, id: \.self) { NameText($0).textRole(.note) }
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(alignment: .firstTextBaseline, spacing: markGap) {
+                    if let level { StatusMark(level, in: .title) }
+                    NameText(title).textRole(.status)
                 }
-                .accessibilityElement(children: .combine)
-                .accessibilityAddTraits(.isHeader)
-                if let text { NameText(text).textRole(.value).padding(.top, Theme.Space.s) }
-                if !steps.isEmpty {
-                    // In large text two buttons, and at any size three, have no room beside each other.
-                    let layout = size.isAccessibilitySize || steps.count > 2 ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Space.s))
-                        : AnyLayout(HStackLayout(spacing: Theme.Space.s))
-                    layout {
-                        ForEach(steps.indices, id: \.self) { i in
-                            StepButton(step: steps[i]).accessibilityIdentifier("status.step.\(i + 1)")
-                        }
-                    }
-                    .padding(.top, Theme.Space.s)
-                }
+                ForEach(lines, id: \.self) { NameText($0).textRole(.note) }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+            if let text { NameText(text).textRole(.value).padding(.top, Theme.Space.s) }
+            if !steps.isEmpty {
+                // In large text two buttons, and at any size three, have no room beside each other.
+                let layout = size.isAccessibilitySize || steps.count > 2 ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Space.s))
+                    : AnyLayout(HStackLayout(spacing: Theme.Space.s))
+                layout {
+                    ForEach(steps.indices, id: \.self) { i in
+                        StepButton(step: steps[i]).accessibilityIdentifier("status.step.\(i + 1)")
+                    }
+                }
+                .padding(.top, Theme.Space.s)
+            }
         }
-        .frame(minHeight: Self.tile)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

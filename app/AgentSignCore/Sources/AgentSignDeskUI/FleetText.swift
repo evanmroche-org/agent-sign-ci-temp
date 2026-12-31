@@ -44,6 +44,8 @@ public enum FleetText {
         public var command: String?
         public var note: String?
         public var buttons: [FleetButton] = []
+        /// What the row draws. Nil for a part that is up to date: only VoiceOver says that.
+        public var shown: String? { tone == .ok ? nil : state }
         /// What the line says when this part needs a person, or is the last one left.
         public var short: String?
 
@@ -117,7 +119,7 @@ public enum FleetText {
         case .checking where !runs: return Line(kind: .checking, tone: .busy, title: "Checking for updates")
         // After a restart, an update that goes on, or that just ended, says more.
         case .unchecked where f.target == nil || !(open.isEmpty ? isNew : f.started):
-            return Line(kind: .unchecked, tone: .gray, title: "Not checked yet", sentence: "Click Check now to look for a release.")
+            return Line(kind: .unchecked, tone: .gray, title: "Not checked yet")
         case .refused:
             return Line(kind: .refused, tone: .danger, title: "Update refused",
                         sentence: "The newest version is not signed by a key you trust. Every part stays as it is. Do not install it by hand.", button: .details)
@@ -181,7 +183,7 @@ public enum FleetText {
         }
         if f.notes.contains(.signers) {
             return Line(kind: .signers, tone: .gray, title: "The trusted signers differ",
-                        sentence: "This version names other signing keys than this Mac trusts. Open Details to see what it means for updates.",
+                        sentence: "This version names other signing keys than this Mac trusts.",
                         button: .details)
         }
         if let p = parts.first(where: { $0.phase == .signing }) {
@@ -269,17 +271,14 @@ public enum FleetText {
         let name = name(p), new = f.target?.release ?? "the new version", New = f.target?.release ?? "The new version"
         let testFlight = p.kind == .phone && f.phone.testFlight
         let the = p.kind == .phone ? "The iPhone" : name
-        let stays = "\(the) stays on \(release(p.version) ?? "its version")."
         func next(_ what: String) -> String { let s = at(what, p.nextTry, time); return s.isEmpty ? "" : " " + s.dropLast() }
-        func steps(_ words: String, _ after: String = "") -> Row {
-            Row(.busy, words + (p.step.map { ", step \($0.number) of \($0.of)" } ?? "") + after)
+        func steps(_ words: String) -> Row {
+            Row(.busy, words + (p.step.map { ", step \($0.number) of \($0.of)" } ?? ""))
         }
         let retry = FleetButton.retry("Try again")
         /// A failed part that tries again by itself needs nobody.
         let retries = p.state == .failed && !p.stopped && p.nextTry != nil, failed: Tone = retries ? .gray : .notice
         func again() -> String { retries ? next("It tries again").ifEmpty(" It tries again by itself.") : "" }
-        // The line above the rows says when it tries again.
-        let why = retries ? "" : look
 
         if p.unpaired, p.state != .current, p.kind == .relay || p.kind == .macRelay {
             return Row(.danger, "Does not know this Mac. Pair it again.", nil, [.pair],
@@ -294,7 +293,7 @@ public enum FleetText {
         switch p.phase {
         case .current: return Row(.ok, "Up to date")
         // Its version is older than the one above it, so it says why that is right.
-        case .unchanged: return Row(.ok, "Up to date. \(New) changed nothing here.")
+        case .unchanged: return Row(.plain, "Not changed in \(new)")
         case .behind:
             if p.kind == .mac, ReleaseVersion(p.version).map({ $0.commit == nil }) ?? false { return Row(.gray, "Your own build. A release replaces it.") }
             switch p.kind {
@@ -302,25 +301,21 @@ public enum FleetText {
             case .phone where testFlight: return Row(.gray, p.hasCopy ? "Ready to send to TestFlight" : "Goes to TestFlight")
             case .mac where f.hasPrepared, .phone where p.hasCopy: return Row(.gray, "Ready to install")
             case .mac where f.isPreparing: return Row(.busy, "Gets ready to install")
-            // The relays build on their own machine.
-            case .relay, .macRelay, .mac, .phone: return Row(.gray, "Installs in a few minutes")
+            case .relay, .macRelay, .mac, .phone: return Row(.gray, "Behind")
             }
         case .queued: return Row(.gray, "Waits for \(waitsFor(p, f))")
         case .noRelease: return Row(.gray, "No release to compare with yet")
         case .unchecked: return Row(.gray, "Not checked")
         case .noRelay: return Row(.gray, "Waits until a relay answers")
         case .interrupted:
-            return Row(.gray, "The update stopped in the middle." + next("Tries again"), stays, [retry, .details],
+            return Row(.gray, "The update stopped in the middle." + next("Tries again"), nil, [retry, .details],
                        short: "The update of \(p.kind == .phone ? "the iPhone" : name) stopped in the middle." + next("It tries again"))
         case .notSeen: return Row(.gray, "Version not known yet")
         case .unknown:
-            let ask = p.kind == .phone ? "Open Agent Sign on the iPhone once. To put \(new) there now, click Replace."
-                : "To put \(new) there, click Replace."
-            return Row(.notice, "Version not known", ask, [.retry("Replace")], short: "The version of \(p.kind == .phone ? "the iPhone" : name) is not known.")
+            return Row(.notice, "Version not known", p.kind == .phone ? "Open Agent Sign on the iPhone once, or replace the app." : nil, [.retry("Replace with \(new)")], short: "The version of \(p.kind == .phone ? "the iPhone" : name) is not known.")
         case .ownBuild:
             if p.kind == .mac { return Row(.gray, "Your own build. A release replaces it.") }
-            return Row(.notice, "Your own build", "To put \(new) in its place, click Replace.", [.retry("Replace")],
-                       short: "\(the) has your own build. Click Replace to put \(new) there.")
+            return Row(.notice, "Your own build", nil, [.retry("Replace with \(new)")], short: "\(the) has your own build.")
 
         // The steps.
         case .asked: return steps("Asked to check for the update")
@@ -328,13 +323,12 @@ public enum FleetText {
         case .unpacking: return steps("Unpacking")
         case .building: return steps(p.kind == .phone ? "Building the app" : "Building")
         case .installing:
-            if p.kind == .phone { return steps("Installing", ". The app closes for a moment.") }
             return steps(p.kind == .mac ? "Replacing the app" : "Installing")
         case .testing: return steps("Testing the new version")
         case .checkingVersion: return steps("Checking the version")
         case .archiving: return steps("Building")
         case .sending: return steps("Sending to Apple")
-        case .restarting: return Row(.busy, "Restarts now. This window comes back.")
+        case .restarting: return Row(.busy, "Restarts now")
         case .request: return Row(.gray, "Waits for a request to end")
 
         // Relays.
@@ -342,7 +336,7 @@ public enum FleetText {
             return Row(.gray, "Does not see \(new) yet." + next("Asks again"), short: "\(name) is left. It does not see \(new) yet.")
         case .local:
             // The command also takes the ID of the relay, for a name that a shell reads in another way.
-            return Row(.gray, "The Mac that it runs on updates it", "Nothing to do here, unless \(name) runs on this Mac. Then run this once:",
+            return Row(.gray, "The Mac that it runs on updates it", "If \(name) runs on this Mac, run this once:",
                        command: "agent-sign-desk local \(HostName.isValid(name) ? name : p.id) http://127.0.0.1:7443", short: "\(name) is left. The Mac that it runs on updates it.")
         case .off:
             let command = enable(f)
@@ -350,25 +344,25 @@ public enum FleetText {
                        command == nil ? "Click Check now first." : "Run this once on \(name):", command: command,
                        short: "\(name) needs you: turn updates on there, once.")
         case .unreadable:
-            return Row(.notice, "Cannot read the state of its updater", "A new check writes it again. Run this on \(name):", command: "sudo agent-sign-update now",
+            return Row(.notice, "Cannot read the state of its updater", "Run this on \(name):", command: "sudo agent-sign-update now",
                        short: "\(name) needs you: run one command there.")
         case .error:
             guard let since = p.troubleSince, time.instant.timeIntervalSince(since) > errorTime else {
                 return Row(.gray, "Answered with an error", "This Mac asks again each minute.", [.details],
                            short: "\(name) answered with an error. This Mac asks again each minute.")
             }
-            return Row(.notice, "Answers with an error", "It has not stopped for more than 10 minutes. Pair this Mac with \(name) again.", [.pair, .details],
+            return Row(.notice, "Answers with an error", nil, [.pair, .details],
                        short: "\(name) answers with an error. Pair it again.")
         case .noGo:
             return Row(.notice, "Go is missing on this Mac", "Run this on this Mac:", command: "brew install go", [retry],
                        short: "This Mac needs Go to build its relay.")
         case .asRoot:
             return Row(.notice, "Installed as root",
-                       "Run this in the source folder to put your own in its place, then click Try again:",
+                       "Run this in the source folder to replace it:",
                        command: "sudo launchctl bootout system/agent-sign.relay; sudo rm /Library/LaunchDaemons/agent-sign.relay.plist && ./install.sh --relay",
                        note: "If the new relay has another relay ID, pair your devices with it again.", [retry], short: "Root installed the relay on this Mac, so this app cannot update it.")
         case .notFound:
-            return Row(.notice, "This Mac cannot update it", "Agent Sign did not find how this relay was installed. Run this in the source folder, without sudo:",
+            return Row(.notice, "This Mac cannot update it", "This Mac did not find how it was installed. Run this in the source folder, without sudo:",
                        command: "./install.sh --relay", [retry], short: "This Mac did not find how its relay was installed.")
         case .away:
             if p.kind == .phone {
@@ -376,9 +370,9 @@ public enum FleetText {
                            "Use the cable, or the same Wi-Fi as this Mac.",
                            [.retry("Try now")], short: phoneLeft)
             }
-            if p.state == .current { return Row(.ok, "Up to date. Cannot reach it now.") }
+            if p.state == .current { return Row(.gray, "Cannot reach it now") }
             if p.kind == .macRelay, p.state != .waiting {
-                return Row(.notice, "Does not run on this Mac", "Run this on this Mac to start it, then click Try again:",
+                return Row(.notice, "Does not run on this Mac", "Run this on this Mac to start it:",
                            command: "launchctl kickstart gui/$(id -u)/agent-sign.relay || launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/agent-sign.relay.plist", [retry, .details], short: "The relay on this Mac does not run.")
             }
             return Row(.gray, "Cannot reach. It updates when it answers again.", short: "\(name) is away. It updates when it answers again.")
@@ -386,36 +380,36 @@ public enum FleetText {
         // It did not work.
         case .failed:
             if testFlight {
-                return Row(failed, "The app did not get to TestFlight", stays + why, [retry, .details], short: phoneFailed + again())
+                return Row(failed, "The app did not get to TestFlight", nil, [retry, .details], short: phoneFailed + again())
             }
             switch p.kind {
-            case .phone: return Row(failed, "The app did not build", stays + why, [retry, .details], short: phoneFailed + again())
-            case .mac: return Row(failed, "\(New) did not build", stays + why, [retry, .details], short: "This Mac did not update." + again())
-            case .relay where p.stopped: return allow(p, f, .notice, "\(New) could not be installed", stays, short: "\(name) did not update.")
-            case .relay, .macRelay: return Row(failed, "\(New) could not be installed", stays + why, [retry, .details], short: "\(name) did not update." + again())
+            case .phone: return Row(failed, "The app did not build", nil, [retry, .details], short: phoneFailed + again())
+            case .mac: return Row(failed, "\(New) did not build", nil, [retry, .details], short: "This Mac did not update." + again())
+            case .relay where p.stopped: return allow(p, f, "\(New) could not be installed", short: "\(name) did not update.")
+            case .relay, .macRelay: return Row(failed, "\(New) could not be installed", nil, [retry, .details], short: "\(name) did not update." + again())
             }
-        case .notInstalled: return Row(failed, "The app could not be installed", stays + why, [retry, .details], short: phoneFailed + again())
+        case .notInstalled: return Row(failed, "The app could not be installed", nil, [retry, .details], short: phoneFailed + again())
         case .wentBack:
             let old = release(p.version), state = "\(New) did not start, so \(old ?? "the old version") is back"
             let short = "\(name) went back to \(old ?? "the old version")."
             switch p.kind {
             case .mac, .phone:
-                return Row(.notice, state, "Agent Sign Desk works, with the old version. It does not try \(new) again by itself.", [.retry("Try \(new) again"), .details], short: short)
+                return Row(.notice, state, nil, [.retry("Try \(new) again"), .details], short: short)
             case .macRelay:
-                return Row(.notice, state, "\(name) works, with the old version.", [retry, .details], short: short)
+                return Row(.notice, state, nil, [retry, .details], short: short)
             case .relay:
-                return allow(p, f, .notice, state, "\(name) works, with the old version.", short: short)
+                return allow(p, f, state, short: short)
             }
         case .timeout:
             if p.kind == .phone {
-                return Row(.notice, "Apple did not finish its check", "Look at \(p.build.map { "build \($0)" } ?? "the build") in App Store Connect. Then click Try again, and this Mac builds a new copy.",
+                return Row(.notice, "Apple did not finish its check", "Look at \(p.build.map { "build \($0)" } ?? "the build") in App Store Connect.",
                            [.openAppStoreConnect, retry], short: "Apple did not finish its check of the iPhone app.")
             }
             return Row(failed, "No news for 45 minutes",
-                       "\(name) did not say that it runs \(new). " + (retries ? "To look at its updater, run this on \(name):" : "Look at its updater. Run this on \(name), then click Try again:"),
+                       "Look at its updater. Run this on \(name):",
                        command: "sudo agent-sign-update status", note: retries ? String(again().dropFirst()) : nil, [retry, .details], short: "\(name) did not update." + again())
         case .restart:
-            return Row(.notice, "\(New) is installed", "Restart Agent Sign Desk to use it.", [.restart], short: "Restart Agent Sign Desk to use \(new).")
+            return Row(.notice, "Restart to use \(new)", nil, [.restart], short: "Restart Agent Sign Desk to use \(new).")
 
         // The iPhone app.
         case .locked: return Row(.gray, "Unlock your iPhone. The new app is ready.", nil, [.retry("Try now")],
@@ -426,12 +420,12 @@ public enum FleetText {
             return Row(.notice, "The iPhone does not trust this Mac", "Connect the cable, unlock the iPhone, and tap Trust.", [retry], short: "The iPhone needs you: tap Trust.")
         case .noDevMode:
             return Row(.notice, "Developer Mode is off",
-                       "On the iPhone, open Settings, Privacy & Security, Developer Mode, and turn it on. The iPhone restarts once.", [retry],
+                       "On the iPhone, turn it on in Settings, Privacy & Security. The iPhone restarts once.", [retry],
                        short: "The iPhone needs you: turn on Developer Mode.")
         case .noXcode:
             if testFlight {
                 return Row(.notice, "TestFlight needs Xcode 26 or newer",
-                           "Install or update Xcode, open it once, then click Try again.", [.openAppStore, retry],
+                           "Install or update Xcode, and open it once.", [.openAppStore, retry],
                            short: "This Mac needs Xcode 26 to build the iPhone app.")
             }
             let short = "This Mac needs Xcode to build the iPhone app."
@@ -458,7 +452,7 @@ public enum FleetText {
         case .ready:
             let what = p.build.map { "Version \(new), build \($0). " } ?? "Version \(new). "
             return Row(.notice, "Ready to send to TestFlight",
-                       "\(what)After you send it, iOS picks the time of the install, also while a request is open.",
+                       "\(what)iOS can install it at any time, also during a request.",
                        [.send], short: "The iPhone app is ready to send to TestFlight.")
         case .appleChecks:
             if isSlow(p, time) {
@@ -483,42 +477,41 @@ public enum FleetText {
             return Row(.gray, "Cannot reach Apple." + next("Tries again"), nil, [retry],
                        short: "The iPhone is left. Apple does not answer." + next("This Mac tries again"))
         case .refused:
-            return Row(.notice, "Apple refused the version", "\(stays) Details has Apple’s reason. Then click Try again, and this Mac builds a new copy.", [retry, .details],
+            return Row(.notice, "Apple refused the version", nil, [retry, .details],
                        short: "Apple refused the iPhone app.")
         case .badKey:
-            return Row(.notice, "The upload key does not work", "Make a new one in App Store Connect and add it in Settings. Then click Try again.", [.openSettings, retry],
+            return Row(.notice, "The upload key does not work", "Make a new one in App Store Connect, and add it in Settings.", [.openSettings, retry],
                        short: "The iPhone app needs a new upload key.")
         case .noKey:
             return Row(.notice, "There is no upload key", nil, [.addKey], short: "The iPhone app needs an upload key.")
         case .keyClosed:
-            return Row(.notice, "The upload key did not open", "Nothing was sent. Unlock this Mac, and it tries again. If that does not help, add the key again in Settings.",
+            return Row(.notice, "The upload key did not open", "Unlock this Mac, and it tries again. If that does not help, add the key again in Settings.",
                        [.openSettings, retry], short: "The upload key did not open.")
         case .agreement:
-            return Row(.notice, "Apple waits for you", "Accept the new agreement in App Store Connect. Then click Try again.", [.openAppStoreConnect, retry],
+            return Row(.notice, "Apple waits for you", "Accept the new agreement in App Store Connect.", [.openAppStoreConnect, retry],
                        short: "Apple waits for you in App Store Connect.")
         case .signing:
             if p.state == .current {
-                return Row(.notice, "Up to date. Signing for TestFlight ends \(p.ends.map { "on \(time.shortDay($0))" } ?? "soon")",
-                           "After that, this Mac can send no version. Renew the certificate or the profile on Apple’s developer site, and install it on this Mac.")
+                return Row(.notice, "Signing for TestFlight ends \(p.ends.map { "on \(time.shortDay($0))" } ?? "soon")",
+                           "Renew the certificate or the profile on Apple’s developer site, and install it on this Mac.")
             }
             return Row(.notice, "The app cannot be signed for TestFlight",
-                       "A certificate or a profile is missing or ended. Renew it on Apple’s developer site, install it on this Mac, then click Try again.", [retry, .details],
+                       "A certificate or a profile is missing or ended. Renew it on Apple’s developer site, and install it on this Mac.", [retry, .details],
                        short: "The iPhone app cannot be signed.")
         case .badDelivery:
             return Row(.notice, "This Mac cannot read how to update the iPhone",
-                       "Nothing starts for the iPhone. Correct the file phone-delivery.json, or delete it. With no file, this Mac installs the app with Xcode.", [.showDelivery],
+                       "Correct the file phone-delivery.json, or delete it. With no file, this Mac installs the app with Xcode.", [.showDelivery],
                        short: "This Mac cannot read how to update the iPhone.")
         }
     }
 
-    private static let look = " Open Details for the reason, then click Try again."
     private static let phoneLeft = "The iPhone is left. It updates when you connect or unlock it."
     private static let phoneFailed = "The iPhone app did not update."
 
     /// A relay skips a release that failed there. Only its owner can lift that, so the button alone would do nothing.
-    private static func allow(_ p: PartSnapshot, _ f: FleetSnapshot, _ tone: Tone, _ state: String, _ sentence: String, short: String) -> Row {
-        guard let command = enable(f), let new = f.target?.release else { return Row(tone, state, "\(sentence) Click Check now first.", [.details], short: short) }
-        return Row(tone, state, "\(sentence) To try \(new) again, run this on \(p.name), then click Try again:", command: command, [.retry("Try again"), .details], short: short)
+    private static func allow(_ p: PartSnapshot, _ f: FleetSnapshot, _ state: String, short: String) -> Row {
+        guard let command = enable(f), let new = f.target?.release else { return Row(.notice, state, "Click Check now first.", [.details], short: short) }
+        return Row(.notice, state, "To try \(new) again, run this on \(p.name):", command: command, [.retry("Try again"), .details], short: short)
     }
 
     /// The app on the iPhone stops, whatever its version.
@@ -527,12 +520,10 @@ public enum FleetText {
         let state = ended ? "The app no longer opens" : day.map { "The app opens only until \($0)" } ?? "The app ends soon"
         let fact = ended ? day.map { "Its time ended on \($0). " } ?? "" : day.map { "It opens only until \($0). " } ?? ""
         guard f.phone.testFlight else {
-            return Row(ended ? .danger : .notice, state, ended ? "\(fact)Connect or unlock the iPhone, then install the app again. Your keys stay."
-                        : "Connect or unlock the iPhone, and this Mac installs a fresh copy.",
+            return Row(ended ? .danger : .notice, state, ended ? "\(fact)Connect or unlock the iPhone. Your keys stay." : "Connect or unlock the iPhone.",
                        [.retry("Install again")], short: "\(fact)Connect or unlock the iPhone.")
         }
-        return Row(ended ? .danger : .notice, state,
-                   ended ? fact + (p.hasCopy ? "Send a fresh copy." : "Make a fresh copy, then send it to TestFlight.") : p.hasCopy ? "Send a fresh copy." : "Make a fresh copy, then send it to TestFlight.",
+        return Row(ended ? .danger : .notice, state, ended && !fact.isEmpty ? String(fact.dropLast()) : nil,
                    [p.hasCopy ? .send : .retry("Make a fresh copy")], short: "\(fact)Send a fresh copy.")
     }
 
@@ -628,7 +619,7 @@ public enum FleetText {
     static func spoken(_ p: PartSnapshot, _ row: Row) -> String {
         let state = row.state.prefix(1).lowercased() + row.state.dropFirst(), version = version(p.version)
         // "up to date, up to date" says nothing more.
-        let mark = row.tone == .ok ? [] : [spoken(row.tone)]
+        let mark = [.ok, .plain].contains(row.tone) ? [] : [spoken(row.tone)]
         return ([name(p)] + mark + [state] + (version.isEmpty ? [] : [version == "Own build" ? "own build" : "version \(version)"])).joined(separator: ", ")
     }
 }

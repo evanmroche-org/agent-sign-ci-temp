@@ -60,41 +60,32 @@ struct SettingsPage: View {
     var body: some View {
         PageList(title: "Settings") {
             Section {
-                notice("Notifications", .notifications, page.notifications)
-                notice("Time Sensitive", .timeSensitive, page.timeSensitive)
-            } header: {
-                ListHeader("Banners")
-            }
-            Section {
+                notice("Notifications", page.notifications)
+                // Both open the same page of iOS, so this one shows only when it is the one that is off.
+                if page.notifications == true, page.timeSensitive == false { notice("Time Sensitive", false) }
                 Toggle(isOn: $showDetails) { Text("Always show details").textRole(.row) }.tint(Theme.Switch.on)
-            } header: {
-                ListHeader("Requests")
-            }
-            Section {
                 NavigationLink(value: Route.deviceName) { ListRow(lead: .none, title: "Name for relays", trailing: page.deviceName) }
-                FactLineRow(FactLine(page.connectionKey.title, page.connectionKey.text ?? "", isBad: page.connectionKey.tone == .danger))
-                ActionRow("Set up again") { act(.setUpAgain) }
-            } header: {
-                ListHeader("This iPhone")
+                if page.connectionKey.tone == .danger { FactLineRow(FactLine(page.connectionKey.title, page.connectionKey.text ?? "", isBad: true)) }
             }
             Section {
-                if hasDemo { Button { act(.tryDemo) } label: { ListRow(lead: .none, title: "Try the demo", opens: true) } }
                 NavigationLink(value: Route.serverSetup) { ListRow(lead: .none, title: "Set up a server") }
+                ActionRow("Set up again") { act(.setUpAgain) }
+                if hasDemo { ActionRow("Try the demo") { act(.tryDemo) } }
+            }
+            Section {
                 NavigationLink(value: Route.versions) { ListRow(lead: .none, title: "Versions", trailing: page.version) }
-                if let u = links.privacy { OutsideLink("Privacy policy", u) }
-                if let u = links.support { OutsideLink("Support", u) }
-            } header: {
-                ListHeader("About")
+                if let u = links.privacy { OutsideLink("Privacy policy", u, inList: true) }
+                if let u = links.support { OutsideLink("Support", u, inList: true) }
             }
             last
         }
         .modifier(RemoveQuestion(words: RelayPageModel.removeAllQuestion, isAsking: $asks) { act(.removeAll) })
     }
 
-    /// iOS keeps these two, so both open its page.
-    private func notice(_ title: String, _ symbol: Symbols, _ isOn: Bool?) -> some View {
+    /// iOS keeps it, so it opens the page of iOS.
+    private func notice(_ title: String, _ isOn: Bool?) -> some View {
         Button { act(.openSettings) } label: {
-            ListRow(lead: .symbol(symbol), title: title, trailing: isOn.map { $0 ? "On" : "Off" }, opens: true)
+            ListRow(lead: .none, title: title, trailing: isOn.map { $0 ? "On" : "Off" }, opens: true)
         }
         .accessibilityElement(children: .combine)
     }
@@ -108,8 +99,6 @@ struct SettingsPage: View {
                         if let c = l.left?.command { CommandRow(c) }
                     }
                 }
-            } header: {
-                ListHeader("Removed from all relays")
             }
         }
         Section {
@@ -151,7 +140,7 @@ struct DeviceNamePage: View {
 
     var body: some View {
         FormPage(title: "Name for relays") {
-            FormField("Name", text: $typed)
+            FormField("Name for relays", showsLabel: false, text: $typed)
             FieldNote(problem ?? SettingsModel.nameFooter, isError: problem != nil)
             SheetButton("Save", isReady: DeviceName.typed(typed).map { $0 != name } ?? false) { problem = save(typed) }
         }
@@ -162,8 +151,11 @@ struct DeviceNamePage: View {
 struct OutsideLink: View {
     private let title: String
     private let url: URL
+    private let inList: Bool
 
-    init(_ title: String, _ url: URL) {
+    /// `inList`: the row of the list is high enough for a finger.
+    init(_ title: String, _ url: URL, inList: Bool = false) {
+        self.inList = inList
         self.title = title
         self.url = url
     }
@@ -175,7 +167,7 @@ struct OutsideLink: View {
                 Spacer(minLength: Theme.Space.s)
                 Icon(.opensSafari, .accessory, color: Theme.Ink.secondary).accessibilityHidden(false).accessibilityLabel("Opens in Safari")
             }
-            .frame(minHeight: Theme.Size.hitArea)
+            .frame(minHeight: inList ? nil : Theme.Size.hitArea)
             .contentShape(Rectangle())
         }
     }

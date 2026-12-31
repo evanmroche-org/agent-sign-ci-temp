@@ -4,7 +4,7 @@ import Foundation
 public struct VersionsModel: Equatable {
     public struct Step: Equatable {
         public var title: String
-        public var text: String
+        public var text: String?
         public var button: HomeStatus.Button?
     }
 
@@ -68,29 +68,24 @@ public struct VersionsModel: Equatable {
                 stepsTitle = "Your Mac updates this app"
                 steps = [Step(title: "Unlock this iPhone", text: "Connect it with the cable, or use the same Wi-Fi as your Mac."),
                          Step(title: "On the Mac, open Updates", text: "In Agent Sign Desk, click “Update everything”."),
-                         Step(title: "Open this app again", text: "It closes for a moment when the new one arrives.")]
+                         Step(title: "Open this app again")]
                 stepsFooter = "Until then, answer requests from \(newer) on your Mac."
             } else {
                 stepsTitle = "Update with \(store)"
-                steps = [Step(title: open.title, text: "Tap Update beside Agent Sign.", button: open),
-                         Step(title: "Open this app again", text: "Your keys and relays stay.")]
+                steps = [Step(title: "Tap Update beside Agent Sign", button: open),
+                         Step(title: "Open this app again")]
                 stepsFooter = "Until the update is there, answer requests from \(newer) on another device. Do not delete the app: that can delete your keys and pairings."
             }
         } else {
-            if statuses.isEmpty { first = StateLine(.plain, title, "No relay has answered yet") }
-            else if isOlder, let newest { first = StateLine(.gray, title, "Your relays are on \(VersionText.clean(newest))") }
-            else { first = StateLine(.ok, title) }
+            if isOlder, let newest { first = StateLine(.gray, title, "Your relays are on \(VersionText.clean(newest))") }
+            else { first = StateLine(.plain, title) }
             switch life.channel {
             case .xcode:
                 if let ends = life.ends { facts = [FactLine("Opens until", home.time.date(ends))] }
-                if isOlder { footer = "Your Mac updates this app. Keep the iPhone unlocked, on the cable or on the same Wi-Fi as the Mac." }
+                if isOlder { footer = "Your Mac updates this app. Keep this iPhone unlocked, on the cable or the same Wi-Fi." }
             case .testflight, .appstore:
-                facts = [FactLine("Comes from", life.channel == .appstore ? "App Store" : "TestFlight")]
-                if life.channel == .testflight, let ends = life.ends { facts.append(FactLine("Opens until about", home.time.date(ends))) }
-                if isOlder {
-                    button = open
-                    footer = "Open \(store) and tap Update. No update there yet? Look again later."
-                }
+                if life.channel == .testflight, let ends = life.ends { facts = [FactLine("Opens until about", home.time.date(ends))] }
+                if isOlder { button = open }
             }
         }
 

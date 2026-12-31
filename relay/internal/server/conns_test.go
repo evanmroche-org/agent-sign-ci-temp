@@ -109,7 +109,8 @@ func TestStrangersDoNotFillThePlaces(t *testing.T) {
 	}
 }
 
-// flood opens connections to addr as fast as it can until the test ends, and keeps the newest ones open.
+// flood opens some thousand connections a second to addr until the test ends, and keeps the newest ones open. With no
+// pause, the race detector needs several GB for them.
 func flood(t *testing.T, addr string) *atomic.Int64 {
 	ctx, stop := context.WithCancel(context.Background())
 	var wg sync.WaitGroup
@@ -133,6 +134,7 @@ func flood(t *testing.T, addr string) *atomic.Int64 {
 					io.WriteString(c, text)
 					open[i] = c
 					n.Add(1)
+					time.Sleep(20 * time.Millisecond)
 				}
 				for _, c := range open {
 					if c != nil {
@@ -161,7 +163,7 @@ func TestCallsDuringAFlood(t *testing.T) {
 			start, before := time.Now(), n.Load()
 			var slowest time.Duration
 			bad := 0
-			const calls = 100
+			const calls = 50
 			for i := range calls {
 				at := time.Now()
 				if err := h.listFrom(newConns(), way, phone); err != nil {

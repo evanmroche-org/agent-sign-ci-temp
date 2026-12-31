@@ -29,27 +29,13 @@ public struct SetupModel: Equatable {
         public var id: SetupStep { step }
     }
 
-    /// One of the keys that the first step makes, and what it is for.
-    public struct Key: Equatable, Identifiable {
-        public var name: String
-        public var use: String
-        public var id: String { name }
-    }
-
     public var steps: [Step]
     /// Nil: nothing is left, so the last screen shows.
     public var current: SetupStep? { steps.first { $0.state == .now }?.step }
 
-    public static let keysText = "Your yes is signed with a key. Keys never leave this iPhone."
-    public static let keys = PhoneKey.defaults.map { Key(name: $0.label, use: use($0.kind)) }
-
-    /// What a kind of key is for.
-    public static func use(_ kind: KeyKind?) -> String {
-        switch kind {
-        case .login?, nil: return "Log in to your servers"
-        case .git?: return "Sign your commits and tags"
-        case .sshCA?: return "Let your server log in to others for a time you pick"
-        }
+    /// What a kind of key is for. Nil: its name says it.
+    public static func use(_ kind: KeyKind?) -> String? {
+        kind == .sshCA ? "Let your server log in to others for a time you pick" : nil
     }
 
     /// Nothing is left, and no relay is paired, so there is no last screen to show.

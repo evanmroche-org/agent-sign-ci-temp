@@ -76,12 +76,11 @@ extension HomeSnapshot {
         // First: new keys would not sign either.
         if biometryIsOff {
             let why = CardText.faceIDIsOff(words)
-            return HomeStatus("home.faceidoff", why.tone, why.fact, "Without it, this iPhone cannot sign.",
-                              button(CardText.turnOnInSettings, .openAppSettings))
+            return HomeStatus("home.faceidoff", why.tone, why.fact, nil, button(CardText.turnOnInSettings, .openAppSettings))
         }
         if keys.signing.contains(where: { $0.state == .dead }) {
             return HomeStatus("home.deadkeys", .danger, "Your keys no longer work",
-                              "\(words.biometry.rawValue) was set up again. Make new keys, then install them on your servers and GitHub.",
+                              "\(words.biometry.rawValue) was set up again.",
                               button("Replace keys…", .replaceKeys))
         }
         if let e = (keys.signing + [keys.transport].compactMap { $0 }).first(where: { $0.state == .unsafe }) {
@@ -96,35 +95,31 @@ extension HomeSnapshot {
         if keys.transport == nil, !keys.signing.isEmpty {
             // It has no row, so the words must name it.
             return HomeStatus("home.keymissing", .danger, "The connection key is missing",
-                              "Without it, no request reaches this iPhone. After you make a new one, pair each relay again.",
+                              "With a new one, pair each relay again.",
                               button("Make a new one", .makeKeys))
         }
         if !keys.isReady {
-            return HomeStatus("home.nokeys", .danger, "A key is missing", "This iPhone cannot sign without it.",
-                              button("Make the missing keys", .makeKeys))
+            return HomeStatus("home.nokeys", .danger, "A key is missing", nil, button("Make the missing keys", .makeKeys))
         }
         return nil
     }
 
     private var relayStatus: HomeStatus? {
         if relays.isEmpty {
-            return HomeStatus("home.norelay", .gray, "Pair a relay", "Then your agent can ask this iPhone.",
+            return HomeStatus("home.norelay", .gray, "No relays yet", nil,
                               button("Pair a relay…", .pair), button("Install the relay", .installRelay), button("Try the demo", .tryDemo))
         }
         if let r = relays.first(where: { $0.trouble == .unpaired })?.relay.name {
-            return HomeStatus("home.unpaired", .danger, "Pair \(r) again",
-                              "\(r) no longer knows this iPhone.", button("Pair again…", .pair))
+            return HomeStatus("home.unpaired", .danger, "\(r) no longer knows this iPhone", nil, button("Pair again…", .pair))
         }
         if let r = relays.first(where: { $0.trouble == .relayIsNewer })?.relay.name {
             let text = "\(r) runs a newer Agent Sign. This app cannot answer its requests."
             switch app.channel {
-            case .xcode: return HomeStatus("home.updateapp", .notice, "Update this app", "\(text) Your Mac updates this app.", button("Show how", .updateHelp))
+            case .xcode: return HomeStatus("home.updateapp", .notice, "Update this app", text, button("Show how", .updateHelp))
             case .testflight:
-                return HomeStatus("home.updateapp.testflight", .notice, "Update this app", "\(text) Open TestFlight and tap Update.",
-                                  button("Open TestFlight", .openTestFlight))
+                return HomeStatus("home.updateapp.testflight", .notice, "Update this app", text, button("Open TestFlight", .openTestFlight))
             case .appstore:
-                return HomeStatus("home.updateapp.appstore", .notice, "Update this app", "\(text) Open the App Store and tap Update.",
-                                  button("Open the App Store", .openAppStore))
+                return HomeStatus("home.updateapp.appstore", .notice, "Update this app", text, button("Open the App Store", .openAppStore))
             }
         }
         return nil
@@ -143,7 +138,7 @@ extension HomeSnapshot {
         if !notices.banners { return HomeStatus("home.bannersoff", .notice, "Banners are off", "Requests only show in Notification Center.", settings) }
         if !notices.timeSensitive {
             return HomeStatus("home.timesensitive", .notice, "Banners can be late",
-                              "A Focus can hide a request until it is too late.", settings)
+                              "Turn on Time Sensitive, or a Focus can hide a request.", settings)
         }
         return nil
     }
@@ -157,7 +152,7 @@ extension HomeSnapshot {
         guard let r = relays.first(where: { $0.trouble != nil && !$0.isAway }) ?? relays.first(where: \.isAway), let t = r.trouble else { return nil }
         let name = r.relay.name
         if r.isAway {
-            return HomeStatus("home.oneoffline", .notice, "Cannot reach \(name)", "Is Tailscale or the VPN on? Is \(name) awake?", again)
+            return HomeStatus("home.oneoffline", .notice, "Cannot reach \(name)", "Is it awake? Is Tailscale or the VPN on?", again)
         }
         let why = CardText.trouble(t, relay: name, .iPhone)
         return HomeStatus("home.oneoffline", why.tone, "Cannot reach \(name)", why.fact, again)
@@ -167,7 +162,7 @@ extension HomeSnapshot {
         func lasts(_ since: Date?) -> Bool { since.map { time.now.timeIntervalSince($0) >= Self.repairTime } ?? false }
         if let r = relays.first(where: { $0.banners == .noAddress && lasts($0.addressMissing) }) {
             return HomeStatus("home.tokennotsent", .notice, "Banners cannot arrive",
-                              "\(r.relay.name) does not know how to reach this iPhone yet.",
+                              "\(r.relay.name) cannot reach this iPhone yet.",
                               button("Send now", .sendAddress(rk: r.id)))
         }
         if let r = relays.first(where: { $0.relay.keysStale == true && lasts($0.keysMissing) }) {
@@ -185,12 +180,12 @@ extension HomeSnapshot {
         switch app.channel {
         case .testflight where left <= 14 * Self.day:
             return HomeStatus("home.testends", .notice, "Opens until about \(Self.whole(time.date(ends)))",
-                              "Install the newest one from TestFlight. Do not delete the app.",
+                              "Update it in TestFlight. Do not delete the app.",
                               button("Open TestFlight", .openTestFlight))
         // A free account gets 7 days, so the first half of the time is normal.
         case .xcode where left <= 7 * Self.day && (app.began.map { left < ends.timeIntervalSince($0) / 2 } ?? true):
             return HomeStatus("home.profile", .notice, "Opens only until \(Self.whole(time.date(ends)))",
-                              "Unlock this iPhone near your Mac, and it installs a new copy.",
+                              "Unlock this iPhone near your Mac to renew it.",
                               button("Show versions", .showVersions))
         default: return nil
         }
@@ -200,17 +195,17 @@ extension HomeSnapshot {
         let open = waiting.filter { $0.end == nil }.count
         if open > 0 { return HomeStatus(open == 1 ? "home.waiting1" : "home.waiting3", .plain, open == 1 ? "1 request waits" : "\(open) requests wait") }
         if let r = relays.first(where: { !$0.hasAsked }) {
-            return HomeStatus("home.firstrequest", .notice, "Waiting for the first request", relays.count > 1 ? "\(r.relay.name) never sent one." : nil,
+            return HomeStatus("home.firstrequest", .notice, "Waiting for the first request", relays.count > 1 ? "From \(r.relay.name)" : nil,
                               button("Connect your agent", .connectAgent))
         }
         if !openInstalls.isEmpty {
             let title = openInstalls.count == 1 ? "Install the key" : "Install the keys"
-            return HomeStatus("home.install", .notice, title, KeyInstall.untilThen(openInstalls, installed: installedKeys), button(title, .installKeys))
+            return HomeStatus("home.install", .notice, title, KeyInstall.untilThen(openInstalls, installed: installedKeys), button("Show how", .installKeys))
         }
         if !relays.contains(where: { $0.banners.isWanted }) {
             let none = relays.allSatisfy { $0.banners == .notPossible }
             return HomeStatus("home.nobanners", .gray, "Ready while open",
-                              "\(none ? "No relay can send banners." : "Banners are off.") Keep this app open while your agent works.",
+                              none ? "No relay can send banners." : "Banners are off.",
                               button("Show why", .showRelay(rk: relays.count == 1 ? relays[0].id : nil)))
         }
         if relays.contains(where: { !$0.isChecked }) { return HomeStatus("home.checking", .busy, "Checking") }

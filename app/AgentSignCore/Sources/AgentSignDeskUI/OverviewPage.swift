@@ -3,8 +3,8 @@ import AgentSignCore
 import AppKit
 import SwiftUI
 
-/// What the overview says first. Every trouble comes before a waiting request: the request has its
-/// own card.
+/// What the overview says first, in the place of a title. Every trouble comes before a waiting
+/// request: the request has its own card.
 struct DeskStatus: Equatable {
     enum Step: Equatable {
         case tryAgain, pairAgain, setUp, showKeys, showFile(String), updateAll
@@ -19,6 +19,9 @@ struct DeskStatus: Equatable {
             case .updateAll: return "Update everything"
             }
         }
+
+        /// Its button is the blue one. A request that waits has that first.
+        var isMain: Bool { [.setUp, .updateAll].contains(self) }
     }
 
     var level: StatusMark.Level?
@@ -43,18 +46,24 @@ struct DeskStatus: Equatable {
             self.init(level: .off, title: "No keys yet", step: .setUp)
             return
         }
+        // The relays that are away, and that the title names.
+        var told = 0
         if desk.keys.contains(where: \.dead) {
             self.init(level: .danger, title: "The Mac keys no longer work", text: "Touch ID was set up again on this Mac.", step: .showKeys)
         } else if let r = desk.relays.first(where: \.unpaired) {
-            self.init(level: .danger, title: "Pair \(r.name) again", text: "\(r.name) no longer knows this Mac.", step: .pairAgain)
+            self.init(level: .danger, title: "\(r.name) no longer knows this Mac", step: .pairAgain)
+            told = r.reachable == false ? 1 : 0
         } else if let name = desk.fleet.newerRelay {
             self.init(level: .notice, title: "Update this Mac",
                       text: "\(name) runs a newer Agent Sign. This Mac cannot answer its requests until it is updated.", step: .updateAll)
+            told = away.contains { $0.name == name } ? 1 : 0
         } else if away.count > 1, away.count == all {
             self.init(level: .notice, title: "Cannot reach your relays", text: "Is Tailscale or the VPN on?", step: .tryAgain)
+            told = all
         } else if let r = away.first {
             let last = r.lastAnswer.map { "Last answer \(time.moment($0)). " } ?? ""
-            self.init(level: .notice, title: "Cannot reach \(r.name)", text: "\(last)Is Tailscale or the VPN on? Is \(r.name) awake?", step: .tryAgain)
+            self.init(level: .notice, title: "Cannot reach \(r.name)", text: "\(last)Is it awake? Is Tailscale or the VPN on?", step: .tryAgain)
+            told = 1
         } else if !desk.polled {
             // Nothing is known yet.
             self.init(level: .checking, title: "Starting")
@@ -64,9 +73,9 @@ struct DeskStatus: Equatable {
         } else {
             self.init(level: .ok, title: "Ready")
         }
-        // Only what is missing: the pages count the rest.
+        // Only what is missing, and what the title does not say.
         var missing: [String] = []
-        if !away.isEmpty, all > 1 { missing.append("\(all - away.count) of \(all) relays connected") }
+        if away.count > told { missing.append("\(all - away.count) of \(all) relays connected") }
         if desk.keys.contains(where: { !$0.isEnclave }), !desk.yubiKey.plugged { missing.append("YubiKey not plugged in") }
         lines = missing.isEmpty ? [] : [missing.joined(separator: ", ")]
     }
@@ -112,10 +121,11 @@ private struct StatusPage: View {
             let time = ListTime(now: now(), locale: locale, timeZone: timeZone)
             let access = desk.access.filter { $0.until > now() }
             let update = notice(time)
+            let state = DeskStatus(desk, time: time)
             let latest = Array(desk.history.lazy.filter(\.isRequest).prefix(Self.latest))
-            DeskPage(desk.device, rows: (update.map { Self.opens($0) } == true ? [Self.updateRow] : []) + latest.map { Self.row($0) }) {
-                DeskGroup { status(DeskStatus(desk, time: time)) }
-                if !desk.waiting.isEmpty { DeskGroup("Waiting") { waiting } }
+            DeskPage(nil, rows: (update.map { Self.opens($0) } == true ? [Self.updateRow] : []) + latest.map { Self.row($0) }) {
+                // The title counts them, but not while it says a trouble.
+                if !desk.waiting.isEmpty { DeskGroup(state.level == nil ? nil : "Waiting") { waiting } }
                 if !access.isEmpty {
                     DeskGroup("SSH access") {
                         DeskRows(access) { "access.\($0.id)" } row: { a in
@@ -125,14 +135,16 @@ private struct StatusPage: View {
                             .padding(Theme.rowPadding)
                             .accessibilityElement(children: .combine)
                         }
-                        Hairline()
-                        accessHelp(access).padding(Theme.Space.m)
+                        RowLine()
+                        accessHelp(access)
+                            .padding(.leading, Theme.Desk.textEdge)
+                            .padding(.trailing, Theme.rowPadding.trailing)
+                            .padding(.vertical, Theme.rowPadding.top)
                     }
                 }
-                if let update, !desk.relays.isEmpty { DeskGroup("Update") { row(update) } }
-                if desk.unreadableFile == nil || !latest.isEmpty {
+                if let update, !desk.relays.isEmpty { DeskGroup { row(update, isMain: desk.waiting.isEmpty && state.step?.isMain != true) } }
+                if !latest.isEmpty {
                     DeskGroup("Latest requests") {
-                        if latest.isEmpty { Text("No requests yet").textRole(.note).padding(Theme.rowPadding) }
                         DeskRows(latest) { Self.row($0) } row: { e in
                             ActiveRow(id: Self.row(e), copies: CardText.export([e], withKey: true)) {
                                 navigation.go(.entry(e.id))
@@ -141,7 +153,12 @@ private struct StatusPage: View {
                             }
                         }
                     }
+                } else if desk.waiting.isEmpty, !desk.needsSetup, desk.unreadableFile == nil {
+                    Text("No requests yet").textRole(.value, color: Theme.Ink.secondary)
                 }
+            } action: {
+            } top: {
+                status(state)
             }
         }
     }
@@ -158,16 +175,20 @@ private struct StatusPage: View {
     /// The whole row opens the page. The other ones have a button, or nothing to open.
     private static func opens(_ n: FleetText.Notice) -> Bool { n.kind == .running || n.kind == .left }
 
-    @ViewBuilder private func row(_ n: FleetText.Notice) -> some View {
+    /// `isMain`: its button is the blue one.
+    @ViewBuilder private func row(_ n: FleetText.Notice, isMain: Bool) -> some View {
         let label = RowLabel(n.title, n.second.isEmpty ? nil : n.second) {
-            if let level = StatusMark.Level(n.tone), n.kind == .needsYou || n.kind == .done { StatusMark(level) } else { RowSymbol(.update) }
+            if let level = StatusMark.Level(n.tone), n.kind == .needsYou { StatusMark(level) } else { RowSymbol(.update) }
         }
         if Self.opens(n) {
             ActiveRow(id: Self.updateRow) { navigation.go(n.part.map { .part($0) } ?? .updates) } label: { label }
         } else {
             HStack(spacing: Theme.Space.s) {
                 label.accessibilityElement(children: .combine)
-                if n.kind == .ready { Button("Update everything") { actions.updateAll() }.buttonStyle(.borderedProminent).tint(Theme.Fill.accent) }
+                if n.kind == .ready {
+                    let button = Button("Update everything") { actions.updateAll() }
+                    if isMain { button.buttonStyle(.borderedProminent).tint(Theme.Fill.accent) } else { button }
+                }
                 if n.kind == .needsYou { Button("Show") { navigation.go(n.part.map { .part($0) } ?? .updates) } }
             }
             .padding(Theme.rowPadding)
@@ -175,8 +196,11 @@ private struct StatusPage: View {
     }
 
     private func status(_ s: DeskStatus) -> some View {
-        StatusHeader(asking ? .checking : s.level, s.title, lines: s.lines, text: s.text, steps: s.step.map { step in [.init(step.title, isMain: [.setUp, .updateAll].contains(step)) { run(step) }] } ?? [])
-            .padding(Theme.Space.m)
+        StatusHeader(asking ? .checking : s.level, s.title, lines: s.lines, text: s.text, steps: s.step.map { step in [.init(step.title, isMain: step.isMain && desk.waiting.isEmpty) { run(step) }] } ?? [])
+            // One line of it stands where the title of another page stands.
+            .padding(.top, Theme.Space.xs)
+            // After a button or a text, the lists start as far away as from each other.
+            .padding(.bottom, s.step == nil && s.text == nil ? 0 : Theme.Space.xl - Theme.Space.l)
     }
 
     private func run(_ step: DeskStatus.Step) {

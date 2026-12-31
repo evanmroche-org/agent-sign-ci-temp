@@ -313,16 +313,16 @@ final class RequestControllerTests: XCTestCase {
             Row(name: "approve, other content", step: .approve, answer: .success(w.login { $0.state = "approved"; $0.remote = "x" }),
                 phase: .notConfirmed(timeOver: false), words: notConfirmed, log: [], haptic: [.error]),
             Row(name: "approve, bad signature", step: .approve, answer: refused("bad signature"), phase: .signFailed(.notAccepted),
-                words: "build-vm says it did not accept the signature | Compare the versions in Settings, Versions. Then try again.", log: [], haptic: [.error]),
+                words: "build-vm says it did not accept the signature | Compare the versions in Settings, Versions.", log: [], haptic: [.error]),
             Row(name: "approve, not paired any more", step: .approve, answer: refused("unauthorized", 401),
                 phase: .signFailed(.other("build-vm no longer knows this device. Pair it again.")),
                 words: "Signing failed | build-vm no longer knows this device. Pair it again.", log: [], haptic: [.error]),
             Row(name: "approve, 404", step: .approve, answer: refused("not found", 404), phase: .notConfirmed(timeOver: true),
                 words: "Signed, but not confirmed | The request is over. The signature may have been used.", log: [.notConfirmed], haptic: []),
             Row(name: "denied", step: .deny, answer: .success(w.ended("denied")), phase: .denied,
-                words: "Denied. Nothing was signed.", log: [.denied], haptic: [.light]),
+                words: "Denied", log: [.denied], haptic: [.light]),
             Row(name: "deny, 409 denied", step: .deny, answer: conflict(w.ended("denied")), phase: .denied,
-                words: "Denied. Nothing was signed.", log: [.denied], haptic: [.light]),
+                words: "Denied", log: [.denied], haptic: [.light]),
             Row(name: "deny, 409 approved here", step: .deny, answer: conflict(w.ended("approved")), phase: .tooLate(by: nil),
                 words: "Too late: approved on this iPhone | The signature was already sent.", log: [.approvedNotHere], haptic: [.warning]),
             Row(name: "deny, 409 approved elsewhere", step: .deny, answer: conflict(w.ended("failed", "approved on mac-desk")),
@@ -331,7 +331,7 @@ final class RequestControllerTests: XCTestCase {
             Row(name: "deny, 409 denied elsewhere", step: .deny, answer: conflict(w.ended("failed", "denied on mac-desk")),
                 phase: .elsewhere(.deny, on: "mac-desk"), words: "Denied on mac-desk", log: [.deniedOn("mac-desk")], haptic: []),
             Row(name: "deny, 409 expired", step: .deny, answer: conflict(w.ended("expired")), phase: .expired,
-                words: "Expired. Nothing was signed. | Ask the agent to try again.", log: [.expired], haptic: []),
+                words: "Expired | Ask the agent to try again.", log: [.expired], haptic: []),
             Row(name: "deny, 409 unreadable", step: .deny, answer: conflict(nil), phase: .timeUp(gaveUp: false),
                 words: "The time is over | Asking build-vm how it ended.", log: [], haptic: []),
             Row(name: "deny, 404", step: .deny, answer: refused("not found", 404), phase: .ended(.gone),
@@ -881,7 +881,7 @@ final class RequestControllerTests: XCTestCase {
         await world.attempts[0].finish(.success(signature), world)
         XCTAssertEqual(c.phase, .approved)
         let id = try XCTUnwrap(GitObjectID.signed(payload: payload, publicKey: world.core.gitBlob, signature: signature))
-        XCTAssertEqual(c.card.footer.result?.words.sentence, "The commit is signed.\nCommit \(id.prefix(10))")
+        XCTAssertEqual(c.card.footer.result?.words.sentence, "Commit \(id.prefix(10))")
         guard case .request(let q)? = world.entries.first?.content else { return XCTFail("no entry") }
         XCTAssertEqual(q.signedRow, CheckedRow("Commit", id, mono: true))
         XCTAssertTrue(CardText.export(world.entries).contains("  Commit: \(id)\n"))

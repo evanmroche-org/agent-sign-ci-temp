@@ -83,8 +83,8 @@ final class HomeSnapshotTests: XCTestCase {
             ("home.updateapp", "Update this app", .updateHelp, { $0.relays[1].status = RelayStatus(version: "2.0.0", commit: "", protocolNumber: 99) }),
             ("home.updateapp.testflight", "Update this app", .openTestFlight, { $0.app = AppLife(version: "1.4.0") }),
             ("home.updateapp.appstore", "Update this app", .openAppStore, { $0.app = AppLife(version: "1.4.0", channel: .appstore) }),
-            ("home.unpaired", "Pair build-vm again", .pair, first { $0.fault = Self.unpaired }),
-            ("home.norelay", "Pair a relay", .pair, { $0.relays = [] }),
+            ("home.unpaired", "build-vm no longer knows this iPhone", .pair, first { $0.fault = Self.unpaired }),
+            ("home.norelay", "No relays yet", .pair, { $0.relays = [] }),
             ("home.keymissing", "The connection key is missing", .makeKeys, { $0.keys.transport = nil }),
             ("home.nokeys", "A key is missing", .makeKeys, { $0.keys = PhoneKeys() }),
             ("home.unsafekey", "A key is not protected", .showKey("git"), {
@@ -124,15 +124,14 @@ final class HomeSnapshotTests: XCTestCase {
         func text(_ change: (inout HomeSnapshot) -> Void) -> String? { Self.ready(change).status.text }
         XCTAssertEqual(text { $0.keys.signing[1].protection?.canBeCopied = true },
                        "The Git signing key can be copied out of this iPhone. Delete it and make a new one.")
-        XCTAssertEqual(text { $0.relays[0].fault = Self.unpaired },
-                       "build-vm no longer knows this iPhone.")
-        XCTAssertEqual(text { $0.relays[0].fault = Self.away }, "Is Tailscale or the VPN on? Is build-vm awake?")
+        XCTAssertNil(text { $0.relays[0].fault = Self.unpaired }, "the title says it")
+        XCTAssertEqual(text { $0.relays[0].fault = Self.away }, "Is it awake? Is Tailscale or the VPN on?")
         // An answer that is not a network error says why.
         XCTAssertEqual(text { $0.relays[0].fault = Self.fault("x", unsigned: true, status: 200) }, "The answer is not from build-vm.")
         XCTAssertEqual(text { $0.relays[0].fault = Self.fault("x", unsigned: true, status: 502) }, "build-vm is not answering behind its proxy.")
         for i in 0..<2 {
             XCTAssertEqual(text { h in for j in h.relays.indices { h.relays[j].banners = i == 0 ? .notPossible : .notAsked } },
-                           ["No relay can send banners.", "Banners are off."][i] + " Keep this app open while your agent works.")
+                           ["No relay can send banners.", "Banners are off."][i])
         }
         XCTAssertEqual(text {
             $0.relays[0].relay.keysStale = true
@@ -222,7 +221,7 @@ final class HomeSnapshotTests: XCTestCase {
         let s = home().status
         XCTAssertEqual(s.id, "home.firstrequest")
         XCTAssertEqual(s.tone, .notice)
-        XCTAssertEqual(s.text, "build-vm never sent one.")
+        XCTAssertEqual(s.text, "From build-vm")
         XCTAssertEqual(s.buttons.map(\.action), [.connectAgent])
         XCTAssertNil(home { $0.relays = [$0.relays[0]] }.status.text)
         XCTAssertEqual(home { $0.relays[0].isChecked = false }.status.id, "home.firstrequest")
@@ -244,15 +243,14 @@ final class HomeSnapshotTests: XCTestCase {
             $0.waiting = [Self.waiting()]
             $0.waiting[0].end = .init(.expired, at: Self.now)
         }
-        XCTAssertEqual(h.waitingText, "No requests waiting")
         XCTAssertEqual(h.waitingRows.map(\.hasEnded), [true])
     }
 
     /// The row stays until the owner says that each key is installed. A key that is gone does not count.
     func testTheKeysToInstall() {
         XCTAssertNil(Self.ready().installText)
-        XCTAssertEqual(Self.ready { $0.keysToInstall = ["login", "git"] }.installText, "2 keys are not installed yet")
-        XCTAssertEqual(Self.ready { $0.keysToInstall = ["login", "login-old"] }.installText, "1 key is not installed yet")
+        XCTAssertEqual(Self.ready { $0.keysToInstall = ["login", "git"] }.installText, "2 not installed")
+        XCTAssertEqual(Self.ready { $0.keysToInstall = ["login", "login-old"] }.installText, "1 not installed")
         XCTAssertNil(Self.ready { ($0.keysToInstall, $0.keyReading) = (["login"], .failed) }.installText)
     }
 
@@ -307,7 +305,6 @@ final class HomeSnapshotTests: XCTestCase {
         // A skipped step that is done later is done.
         XCTAssertEqual(setup([.keys, .pair]) { _ in }?.steps[0].state, .done)
         XCTAssertNil(Self.ready(new).setup, "a closed setup does not come back by itself")
-        XCTAssertEqual(SetupModel.keys.map(\.use).count, 3)
     }
 
     func testWhenTheSetupOpens() throws {
@@ -348,11 +345,6 @@ final class HomeSnapshotTests: XCTestCase {
         h.waiting[1].review.refuse(.badID)
         XCTAssertEqual(h.waitingRows[1].second, "build-vm, refused")
         XCTAssertEqual(h.waitingRows[1].tone, .danger)
-
-        XCTAssertNil(h.waitingText)
-        XCTAssertEqual(Self.ready().waitingText, "No requests waiting")
-        XCTAssertEqual(Self.ready { for i in $0.relays.indices { $0.relays[i].isChecked = false } }.waitingText, "Asking 2 relays")
-        XCTAssertNil(Self.ready { $0.relays[0].fault = Self.away }.waitingText, "nobody knows what waits there")
     }
 
     func testAccessRows() {
@@ -373,14 +365,18 @@ final class HomeSnapshotTests: XCTestCase {
     }
 
     func testRelayRows() {
-        func text(_ change: @escaping (inout RelayState) -> Void) -> String { Self.ready { $0.relays = [Self.relay("vm", change)] }.relayRows[0].text }
-        XCTAssertEqual(text { _ in }, "Connected")
-        XCTAssertEqual(text { $0.isChecked = false }, "Checking")
+        func row(_ change: @escaping (inout RelayState) -> Void) -> HomeSnapshot.RelayRow { Self.ready { $0.relays = [Self.relay("vm", change)] }.relayRows[0] }
+        func text(_ change: @escaping (inout RelayState) -> Void) -> String? { row(change).text }
+        // A healthy relay says nothing.
+        XCTAssertNil(text { _ in })
+        XCTAssertEqual(row { _ in }.tone, .ok)
+        XCTAssertNil(text { $0.isChecked = false })
+        XCTAssertEqual(row { $0.isChecked = false }.tone, .busy)
         XCTAssertEqual(text { $0.fault = Self.away }, "Cannot reach. Last answer 07:59")
         XCTAssertEqual(text { ($0.fault, $0.lastAnswer) = (Self.away, Self.now - Self.day) }, "Cannot reach. Last answer 14 Jan 2027, 08:00")
         XCTAssertEqual(text { ($0.fault, $0.lastAnswer) = (Self.away, nil) }, "Cannot reach. Never answered")
         XCTAssertEqual(text { $0.relay.keysStale = true }, "Has an old key list")
-        XCTAssertEqual(text { $0.fault = Self.unpaired }, "Does not know this iPhone. Pair it again.")
+        XCTAssertEqual(text { $0.fault = Self.unpaired }, "Does not know this iPhone")
         XCTAssertEqual(text { $0.fault = Self.fault("x", unsigned: true, status: 200) }, "The answer is not from vm.")
         XCTAssertEqual(text { $0.status = RelayStatus(version: "2", commit: "", protocolNumber: 99) }, "Runs a newer Agent Sign. Update this app.")
         XCTAssertEqual(text { $0.fault = Self.fault("source address not allowed", status: 403) }, "vm does not allow this network address. Check allow_from.")
@@ -407,22 +403,28 @@ final class HomeSnapshotTests: XCTestCase {
             return RelayPageModel(h.relays[0], in: h)
         }
         var p = page { $0.relay.device = "phone" }
-        XCTAssertEqual(p.connection, StateLine(.ok, "Connected", "Last answer 2\u{00A0}s ago"))
-        XCTAssertEqual(p.keyList, StateLine(.ok, "Key list", "Up to date"))
-        XCTAssertEqual(p.banners, StateLine(.ok, "Banners", "On, sent by vm"))
+        XCTAssertEqual(p.exceptions, [], "a healthy relay says nothing")
+        XCTAssertEqual(p.banners, StateLine(.ok, "Banners", "On"))
+        XCTAssertTrue(p.bannersAreQuiet)
         XCTAssertNil(p.version)
         XCTAssertNil(p.footer)
         XCTAssertEqual(p.facts[0].value, "vm.example.com")
-        XCTAssertEqual(p.facts.map(\.label), ["Address", "Relay ID", "Name for relays", "Paired"])
+        XCTAssertEqual(p.facts.map(\.label), ["Address", "Last answer", "Relay ID", "Name for relays", "Paired"])
+        XCTAssertEqual(p.facts[1].value, "2\u{00A0}s ago")
+        XCTAssertFalse(page { $0.relay.device = "Ann’s iPhone" }.facts.contains { $0.label == "Name for relays" }, "the same as in the settings")
         p = page { $0.fault = Self.away }
         XCTAssertEqual(p.connection.text, "Last answer 07:59. The address did not answer. Is Tailscale or the VPN on?")
-        XCTAssertNotNil(p.footer)
+        XCTAssertEqual(p.footer, "Is it awake?")
+        XCTAssertEqual(p.exceptions, [p.connection])
+        XCTAssertEqual(page { $0.fault = Self.fault("x", unsigned: true, status: 502) }.footer, "Is it awake? Is Tailscale or the VPN on?")
+        XCTAssertNil(page { $0.fault = Self.unpaired }.footer, "the row has its own next step")
         XCTAssertEqual(p.facts.last?.label, "Technical reason")
         p = page {
             $0.relay.keysStale = true
             $0.unsentKeys = ["login-work"]
         }
         XCTAssertEqual(p.keyList.text, "Not sent: the login-work key is new")
+        XCTAssertEqual(p.exceptions, [p.keyList])
 
         let banners: [(BannerState, String?, RelayPageModel.BannerAction?)] = [
             (.off, "Off", .turnOn), (.notAsked, "Off", .turnOn), (.notPossible, "Not possible", nil),
@@ -433,24 +435,30 @@ final class HomeSnapshotTests: XCTestCase {
             p = page { $0.banners = state }
             XCTAssertEqual(p.banners.text, text)
             XCTAssertEqual(p.bannerAction, action)
+            XCTAssertEqual(p.bannersAreQuiet, [.off, .notAsked, .notPossible].contains(state))
         }
         p = page({ _ in }, { $0.notices = .init(.denied) })
         XCTAssertEqual(p.banners.text, "Notifications are off on this iPhone")
 
-        func version(_ v: String, _ u: RelayStatus.Update = .init(mode: "on", state: "idle"), away: Bool = false) -> StateLine? {
+        func versionPage(_ v: String, _ u: RelayStatus.Update = .init(mode: "on", state: "idle"), away: Bool = false) -> RelayPageModel {
             page {
                 $0.status = RelayStatus(version: v, commit: "c4", update: u)
                 if away { $0.fault = Self.away }
-            }.version
+            }
         }
-        XCTAssertEqual(version("1.5.0"), StateLine(.ok, "Version 1.5.0", "Up to date"))
-        XCTAssertEqual(version("1.10.0")?.text, "Up to date", "10 is more than 5")
+        func version(_ v: String, _ u: RelayStatus.Update = .init(mode: "on", state: "idle")) -> StateLine? { versionPage(v, u).version }
+        func fact(_ p: RelayPageModel) -> String? { p.facts.first { $0.label == "Version" }?.value }
+        XCTAssertNil(version("1.5.0"))
+        XCTAssertEqual(fact(versionPage("1.5.0")), "1.5.0")
+        XCTAssertNil(version("1.10.0"), "10 is more than 5")
+        XCTAssertNil(fact(versionPage("1.4.0")), "the row at the top says it")
         XCTAssertEqual(version("1.4.0"), StateLine(.gray, "Version 1.4.0", "Behind. The newest release is 1.5.0."))
         XCTAssertEqual(version("1.4.0", .init(mode: "on", state: "building", target: "c5")), StateLine(.busy, "Version 1.4.0", "Updating to 1.5.0: building"))
         XCTAssertEqual(version("1.4.0", .init(mode: "off", state: "off"))?.tone, .notice)
         XCTAssertEqual(version("1.4.0", .init(mode: "on", state: "failed", target: "c5", error: "the relay did not stay up"))?.text, "1.5.0 did not start, so 1.4.0 is back.")
         XCTAssertEqual(version("1.4.0", .init(mode: "on", state: "failed", target: "zz", error: "x"))?.text, "The new version could not be installed. It stays on 1.4.0.")
-        XCTAssertEqual(version("1.4.0", away: true), StateLine(.gray, "Version 1.4.0", "Last answer 07:59"))
+        XCTAssertNil(versionPage("1.4.0", away: true).version, "what it said about its update is old")
+        XCTAssertEqual(fact(versionPage("1.4.0", away: true)), "1.4.0")
     }
 
     func testTheKeyPage() {
@@ -458,6 +466,7 @@ final class HomeSnapshotTests: XCTestCase {
         var p = KeyPageModel(h.keys.signing[0], publicKey: "line", fingerprint: "SHA256:x", home: h)
         XCTAssertEqual(p.state, StateLine(.ok, "Works"))
         XCTAssertFalse(p.protection.contains { $0.isBad })
+        XCTAssertFalse(p.protection.contains { ["Can be copied out", "iCloud and backup"].contains($0.label) }, "only when it is so")
         XCTAssertNotNil(p.deleteRefusal, "the last key")
         p = KeyPageModel(Entry(key: .git, protection: KeyProtection(inEnclave: false, canBeCopied: true, canSync: true, needs: .nothing)), publicKey: nil, fingerprint: nil, home: h)
         XCTAssertEqual(p.state.title, "Not protected")
@@ -477,9 +486,10 @@ final class HomeSnapshotTests: XCTestCase {
         var hosts = TrustedHosts(names: ["SHA256:old": "db"])
         hosts.trust("SHA256:a", as: "web-01", relay: "build-vm", at: Self.now)
         hosts.trust("SHA256:b", as: "web-01", at: Self.now)
-        let list = HostsModel(hosts, time: Self.time)
+        let list = HostsModel(hosts)
         XCTAssertEqual(list.rows.map(\.name), ["db", "web-01"])
-        XCTAssertEqual(list.rows.map(\.second), ["Trusted before this version", "2 keys"])
+        XCTAssertEqual(list.rows.map(\.count), [nil, "2 keys"])
+        XCTAssertEqual(HostPageModel(list.rows[0], hosts, time: Self.time).keys.map(\.text), [nil])
         XCTAssertEqual(HostPageModel(list.rows[1], hosts, time: Self.time).keys.map(\.text),
                        ["Trusted 15 Jan 2027, on a request from build-vm", "Trusted 15 Jan 2027"])
     }
@@ -497,11 +507,11 @@ final class HomeSnapshotTests: XCTestCase {
         XCTAssertEqual(page(.xcode, relay: nil).id, "detail.version.norelay")
         XCTAssertEqual(page(.xcode, relay: "1.5.0").id, "detail.version.older")
         XCTAssertEqual(page(.xcode, newer: true).steps.count, 3)
-        XCTAssertEqual(page(.testflight).first, StateLine(.ok, "Agent Sign 1.4.0"))
-        XCTAssertEqual(page(.testflight).facts.map(\.value), ["TestFlight", "24 Feb 2027"])
+        XCTAssertEqual(page(.testflight).first, StateLine(.plain, "Agent Sign 1.4.0"))
+        XCTAssertEqual(page(.testflight).facts.map(\.value), ["24 Feb 2027"])
         XCTAssertEqual(page(.testflight, relay: "1.5.0").button?.action, .openTestFlight)
         XCTAssertEqual(page(.testflight, relay: "1.5.0").first.text, "Your relays are on 1.5.0")
-        XCTAssertEqual(page(.appstore).facts.map(\.value), ["App Store"])
+        XCTAssertEqual(page(.appstore).facts, [])
         XCTAssertEqual(page(.appstore, newer: true).steps[0].button?.action, .openAppStore)
 
         // A person from a store may have no Mac.

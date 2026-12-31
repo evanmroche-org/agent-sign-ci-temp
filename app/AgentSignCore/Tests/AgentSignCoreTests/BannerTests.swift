@@ -30,7 +30,7 @@ final class BannerTests: XCTestCase {
         for state in ["expired", "denied", "failed"] {
             r.state = state
             XCTAssertTrue(banner().title.hasSuffix("signed, but not confirmed"), "\(state): \(banner())")
-            XCTAssertFalse(banner().body.contains("Nothing was signed"))
+            XCTAssertFalse(banner().title.contains("expired") || banner().body.contains("Nobody answered") || banner().body.contains("Nothing was signed"))
         }
         r.state = "approved"
         XCTAssertTrue(banner().title.hasSuffix("approved on this iPhone"), "\(banner())")
@@ -72,7 +72,7 @@ final class BannerTests: XCTestCase {
         XCTAssertEqual(text { _ in }.title, "Unknown host: log in as root")
         XCTAssertEqual(text { $0.state = "failed"; $0.result = "approved on mac-desk" }.title, "SSH login: approved on mac-desk")
         XCTAssertEqual(text { $0.state = "failed"; $0.result = "denied on mac-desk" }.title, "SSH login: denied on mac-desk")
-        XCTAssertEqual(text { $0.state = "expired" }, .init("SSH login: expired", "Nobody answered. Nothing was signed.", quiet: true))
+        XCTAssertEqual(text { $0.state = "expired" }, .init("SSH login: expired", "Nobody answered.", quiet: true))
         // The relay answers with another request than the push names.
         XCTAssertEqual(text({ _ in }, asked: "other").title, "Refused: SSH login")
     }

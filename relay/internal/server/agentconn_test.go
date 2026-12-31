@@ -68,12 +68,12 @@ func TestClientLeavesWhilePending(t *testing.T) {
 	h := newHarness(t, nil)
 	h.pair()
 	var conns []net.Conn
-	for i := 0; i < maxPendingPerUID; i++ {
+	for i := 0; i < defaultPending; i++ {
 		c := dialAgent(t, h.sock)
 		sendFrame(t, c, signMsg(h.loginPub, []byte{byte(i)}))
 		conns = append(conns, c)
 	}
-	rs := h.waitPending(maxPendingPerUID)
+	rs := h.waitPending(defaultPending)
 	for _, c := range conns {
 		c.Close()
 	}

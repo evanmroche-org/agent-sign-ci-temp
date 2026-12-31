@@ -9,6 +9,22 @@ release gets fixes.
 This release fixes the findings of a security review. Update every part. The update from 1.1.0 still runs the updater of
 1.1.0, so the new rules for updates count from the update after this one.
 
+### The apps
+
+- **Fewer words on every screen.** Both apps show a state only when something needs you. "Connected", "Up to date", and the
+  green marks on healthy rows are gone.
+  - **The card:** its first line says who asks. A commit has one box. The button is **Approve**.
+  - **A login to a trusted host:** the title has the name of the host, and only when you trust its key. The row **Host** is in
+    the details. It shows by itself when something about the host is not usual.
+  - **The setup:** one checklist, with one command and one main button for each step.
+  - **Agent Sign Desk:** the sidebar has a number only for updates. **Quit** is in the settings only when the menu bar icon
+    is off. The switch for the sound is only in the settings.
+  - **One blue** for buttons, links, and switches.
+- **Trust a host key on the Mac.** The window **Trust this host key** stays in front of its card. A click on the card no
+  longer covers it.
+- **Names with a longer number.** The app no longer warns that `node12` looks like `node1`. The Mac can fill in such
+  a name.
+
 ### Requests
 
 - **Unusual ssh lines.** The apps read unusual ssh command lines more reliably.
@@ -33,6 +49,11 @@ This release fixes the findings of a security review. Update every part. The upd
 - **Long command lines.** On Linux, the relay reads only the part of a command line that it keeps.
 - **The same pairing link works after an unpair.** When a device name is taken, unpair the old device and use the
   same link again.
+- **More open requests at once.** Set `max_pending` in the relay's config, from 1 to 11, for a tool that opens many
+  logins at once. The default stays 3. Remove the setting before a rollback. The default rate limit still allows one
+  user only 10 requests in 10 minutes, so raise `rate.max` too when you need more.
+  - All users together now have at most 14 open requests. This total is new. It also counts with the default setting.
+  - With a push service, one user still causes at most 10 banners in 10 minutes. The further requests wait in the app.
 
 ### Updates
 

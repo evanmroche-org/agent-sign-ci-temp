@@ -17,7 +17,7 @@ struct HistoryPage: View {
         let time = ListTime(now: now(), locale: locale, timeZone: timeZone)
         DeskPage("History", rows: history.filter(\.isRequest).map { DeskNavigation.historyRow($0.id) }) {
             if history.isEmpty {
-                EmptyPage(symbol: .history, title: "No requests yet")
+                EmptyPage(title: "No requests yet")
             }
             ForEach(time.days(history)) { day in
                 DeskGroup(day.name) {

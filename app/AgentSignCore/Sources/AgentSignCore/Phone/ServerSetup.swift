@@ -12,8 +12,6 @@ public struct ServerSetup {
     public struct Page: Identifiable {
         public var topic: Topic
         public var title: String
-        /// What it is for, in the list of the pages.
-        public var use: String
         public var steps: [HelpStep]
         /// The whole guide, with the other ways.
         public var guide: URL?
@@ -30,28 +28,28 @@ public struct ServerSetup {
     public init(relay: String? = nil, accessKey: String? = nil, words w: DeviceWords = .iPhone) {
         let user = "the user that your agent runs as"
         pages = [
-            Page(topic: .relay, title: "Install the relay", use: "The program on your server that sends requests", steps: [
-                HelpStep("On your server, get the tools", "On Debian 13, Ubuntu 24.04, or newer. An older system needs Go from go.dev/dl in place of golang-go.",
+            Page(topic: .relay, title: "Install the relay", steps: [
+                HelpStep("On your server, get the tools", "For Debian 13, Ubuntu 24.04, or newer. On an older system, take Go from go.dev/dl in place of golang-go.",
                          .init("sudo apt install git golang-go openssh-client curl qrencode libnss-systemd")),
-                HelpStep("Build the relay", "On an ARM server, put GOARCH=arm64 in front of the last command.",
+                HelpStep("Build the relay", "On ARM, put GOARCH=arm64 in front of the last command.",
                          .init("git clone https://github.com/evanmroche/agent-sign.git"), .init("cd agent-sign"), .init("relay/deploy/build.sh")),
-                HelpStep("Give it an https address", "This \(w.name) calls the relay there. With Tailscale on both, this command prints one:",
+                HelpStep("Give it an https address", "With Tailscale on the server and this \(w.name), this prints one:",
                          .init("sudo tailscale serve --bg --https=443 http://127.0.0.1:7443")),
-                HelpStep("Install it", "Keep only one build in relay/dist. Delete the older folders there first.", .init("cd relay/dist/agent-sign-*"),
+                HelpStep("Install it", "First delete older builds in relay/dist.", .init("cd relay/dist/agent-sign-*"),
                          .init("sudo ./install.sh build-vm https://signer.example.com 127.0.0.1 agent", "With your own values:"),
                          values: ["build-vm": "a name for the relay", "https://signer.example.com": "the address of step 3", "agent": user]),
                 HelpStep("Check it, then pair", nil, .init("sudo agent-sign health", "This prints ok:"),
                          .init("sudo agent-sign pair", w.isMac ? "Then paste the link that this shows:" : "Then scan the code that this shows:")),
             ], guide: URL(string: "https://github.com/evanmroche/agent-sign/blob/main/relay/README.md#install-on-a-linux-server")),
-            Page(topic: .agent, title: "Connect your agent", use: "So that its requests come here", steps: [
-                HelpStep("On your server, become the user of your agent", "Do this also when you are logged in as that user: only a new login may use the relay.",
+            Page(topic: .agent, title: "Connect your agent", steps: [
+                HelpStep("On your server, become the user of your agent", "Also when you are logged in as that user: only a new login may use the relay.",
                          .init("sudo -iu agent"), values: ["agent": user]),
                 HelpStep("Connect it to the relay", nil, .init("echo 'export SSH_AUTH_SOCK=/run/agent-sign/agent.sock' >> ~/.profile"), .init(". ~/.profile")),
                 HelpStep("Turn on git signing", nil, .init("agent-sign-git-setup")),
-                HelpStep("Try it", "The request comes to this \(w.name).", .init(Self.test)),
-                HelpStep("Restart your agent", "It then uses the relay too."),
+                HelpStep("Try it", nil, .init(Self.test)),
+                HelpStep("Restart your agent"),
             ], guide: URL(string: "https://github.com/evanmroche/agent-sign/blob/main/docs/operations.md#first-install")),
-            Page(topic: .access, title: "SSH access", use: "Let an agent log in for a time that you pick", steps: [
+            Page(topic: .access, title: "SSH access", steps: [
                 HelpStep("Find the address of the relay", "Run this there. Take the first address.", .init("hostname -I")),
                 HelpStep("On the other server, trust the key", "Add this line to ~/.ssh/authorized_keys of the user that the agent logs in as.",
                          .init(Self.trustLine(relay: relay, key: accessKey)), values: ["10.0.0.30": "the address of step 1"]),

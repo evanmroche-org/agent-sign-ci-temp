@@ -22,7 +22,7 @@ struct UpdatesPage: View {
         TimelineView(.periodic(from: .now, by: 30)) { _ in
             let time = time, line = FleetText.line(fleet, time, hasRequest: !desk.waiting.isEmpty)
             DeskPage("Updates", rows: fleet.parts.map { DeskNavigation.partRow($0.id) }) {
-                DeskGroup("Versions") {
+                DeskGroup {
                     DeskRows(fleet.parts) { DeskNavigation.partRow($0.id) } row: { p in
                         PartRow(part: p, row: FleetText.row(p, in: fleet, time), time: time) { run($0, p) }
                     }
@@ -49,9 +49,9 @@ struct UpdatesPage: View {
     }
 
     private var otherDevices: some View {
-        DeskGroup("Other devices") {
+        DeskGroup("Not updated from this Mac") {
             DeskRows(fleet.otherDevices) { "other.\($0.id)" } row: { d in
-                RowLabel(d.name, d.isMac ? "Updates itself" : "Updated from another Mac") { StatusMark(.off) } trailing: {
+                RowLabel(d.name) { RowSymbol(d.isMac ? .mac : .iPhone) } trailing: {
                     Text(verbatim: FleetText.version(d.version)).textRole(.note).monospacedDigit()
                 }
                 .padding(Theme.rowPadding)
@@ -96,7 +96,8 @@ private struct UpdateLine: View {
             HStack(spacing: Theme.Space.m) {
                 HStack(alignment: .firstTextBaseline, spacing: Theme.Size.leadGap) {
                     Group {
-                        if let level = StatusMark.Level(line.tone) { StatusMark(level, in: .title) } else { RowSymbol(.update) }
+                        // Healthy needs no mark.
+                        if line.tone != .ok, let level = StatusMark.Level(line.tone) { StatusMark(level, in: .title) } else { RowSymbol(.update) }
                     }
                     .frame(width: Theme.Size.leadColumn)
                     VStack(alignment: .leading, spacing: 2) {

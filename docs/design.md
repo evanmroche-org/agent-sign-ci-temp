@@ -390,7 +390,7 @@ A pairing code stays usable after a `409`, and nothing changes.
 - `device`: the paired device that holds the key.
 - `caller` comes from `SO_PEERCRED` and `/proc`. The relay reads it one time, when the client connects to the
   agent socket. All requests of that connection have the same `caller`. `chain` is the
-  `comm` names of the process and up to 8 parents. The card shows `user` in the row **From**, and the rest
+  `comm` names of the process and up to 8 parents. The card shows `user` in its first line, and the rest
   as reported details. See "The checks (the app)".
 - `binds`: every `session-bind@openssh.com` the client sent on this agent connection, in order.
   Empty for a git signature.
@@ -417,12 +417,12 @@ request, the command, the folder, the repo's remote, the host in the command, an
 devices. This is so in the history and the help too. A reported detail can raise the risk level. It never lowers the level, and it never removes a
 warning.
 
-The row **From** says who asks: `<user> on <relay>`. The details add `Signed with the key of <relay>`. It stands
-with what the device checked, for two reasons. The device verified the signature of the relay over the
+The first line of the card says who asks: `From <user> on <relay>`. It never scrolls away. The details have it as the row
+**From**, with `Signed with the key of <relay>`. It is a checked fact, for two reasons. The device verified the signature of the relay over the
 answer. And the relay reads the user from the kernel (`SO_PEERCRED`), so the program that asks cannot change
 it. A relay that someone took over can still send another user. The user stands there only as a plain name:
 `A-Z`, `a-z`, `0-9`, `.`, `_`, and `-`, at most 32 characters, with a `$` at the end or not. With any other
-name, the row has the relay alone, and the name is a reported detail.
+name, the line has the relay alone, and the name is a reported detail.
 
 The row **Agent** names the coding agent that asked. The app looks for one that it knows, anywhere in `chain`,
 which can have up to 32 names, and shows its usual name, for example `Claude Code`. Without a known agent, the
@@ -499,8 +499,9 @@ login, the host key in `data` must equal the whole certificate. The app does not
 the certificate, its names, or its dates. The details say so in a **Certificate** row.
 
 The card says `Log in to <host>`, and `as <user>` under it. The host always comes before the user, because
-the client chooses the user name. For a host with no pin, it says `Log in to an unknown host`. A trusted
-host has the row **Host**. The details show the fingerprint, the **User**, and the **Service**.
+the client chooses the user name. For a host with no pin, it says `Log in to an unknown host`. The
+title has the name of a host only when its key is trusted. The row **Host** shows when something about it is not usual,
+and always in the details. The details also show the fingerprint, the **User**, and the **Service**.
 
 These warn:
 
@@ -696,8 +697,8 @@ Only the signed answer of the relay says how a request ended. The clock of the d
   request is still open, the buttons come back after a new wait of 1 second. With no answer, the card says
   that the relay did not say how the request ended.
 - **Approved.** The card says it only after the relay answers with the state `approved`.
-- **Nothing was signed.** The card says it only when the relay says `denied` or `expired`, and this device
-  sent no signature for this request, also not in an earlier try.
+- **Denied and Expired.** They mean that nothing was signed. The card says them only when the relay says `denied` or
+  `expired`, and this device sent no signature for this request, also not in an earlier try.
 - **A denial that did not arrive.** The card says so, and offers Deny again.
 - **Signed, but not confirmed.** The device sent the signature, and the relay did not confirm it. With no reply,
   the card asks the relay again. When the relay refuses the signature, the card says so, and the owner can try
@@ -840,8 +841,8 @@ and `chain` still have values.
 |------|-------|
 | Requests in total | `rate.max` in `rate.window_seconds` (20 in 10 minutes by default, 120 in the macOS config) |
 | Requests per uid | Half of `rate.max`, at least 1. Refused requests do not count. |
-| Pending requests | 1 per agent connection, 3 per uid |
-| Agent connections | 8 per uid, 32 in total |
+| Pending requests | 1 per agent connection, `max_pending` per uid (3 by default, 11 at most), 14 in total |
+| Agent connections | `max_pending` + 5 per uid, at least 8. 32 in total. |
 | An idle agent connection | Closed after 10 minutes. The wait for a device does not count. |
 | A client that does not read its reply | Closed after 10 seconds |
 | Binds per connection | 16, and 64 KiB for all of them. One host key or one signature: 16 KiB. The session ID: 128 bytes. |
@@ -855,6 +856,10 @@ and `chain` still have values.
 | Pushes through the push service | One uid causes at most 10 in 10 minutes and 150 a day, for each device. Its other requests get no push |
 | Journal lines for refusals and connections | 10 per uid in 10 seconds, then one line with the number left out |
 | Journal lines for refused HTTP calls | One a minute for each reason |
+
+All users together have at most 14 pending requests, also with the default setting. A device takes at most 32 MiB for
+`GET /v1/requests`, and 14 of the largest requests fit in that. `max_pending` is at most 11, so 3 always stay for the
+other users. The desk works on at most 16 requests of one relay at once.
 
 The first refusal by the total limit in a window sends one ntfy message. So does the first refusal
 of each uid by its own limit.
@@ -1542,7 +1547,7 @@ wrapper" says what the client does.
 - The reply is `SUCCESS`, `string key name`, `string public key blob`, `string signature blob`.
   A request that was made and not approved answers `SSH_AGENT_EXTENSION_FAILURE` (28). A request
   that could not be made (bad contents, no candidate, a limit) answers `FAILURE`.
-- One sign-any counts once against the rate limit and the pending limit per uid.
+- One sign-any counts once against the rate limits and the pending limits.
 - `cert-any@agent-sign.evanmroche.com` does the same for a certificate. Contents: `string` candidate
   key names (`yk-ca,ssh-ca`), `string public key blob`. The reply is `SUCCESS`, `string key name`,
   `string certificate blob`. The failures are the same as for `sign-any`.
