@@ -10,6 +10,8 @@ release gets fixes.
   - **On the relay:** update it, then add `push_gateway` to its config. Remove the setting before a rollback.
   - **In the app:** it asks first, and says what the push service sees. Open the app at least once in 90 days to keep the
     banners on. A banner tells you when it is time.
+- **Turn off banners at any time.** The page of a relay has **Turn off…** also when the relay does not have the push
+  address.
 
 ## 1.0.1, 2026-12-30
 

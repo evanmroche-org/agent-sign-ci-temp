@@ -88,11 +88,14 @@ struct TicketSent: Codable, Equatable {
 
     init(token: String, pushKey: Data, gateway g: PushGateway, made: Date) {
         address = Self.name(token)
-        to = Data(SHA256.hash(data: pushKey + Data([g.keyID]) + g.key + Data(g.host.utf8))).hex
+        to = Self.name(pushKey: pushKey, gateway: g)
         self.made = made
         ends = Int(made.addingTimeInterval(PushTicket.life).timeIntervalSince1970)
     }
 
+    static func name(pushKey: Data, gateway g: PushGateway) -> String {
+        Data(SHA256.hash(data: pushKey + Data([g.keyID]) + g.key + Data(g.host.utf8))).hex
+    }
     static func name(_ token: String) -> String { Data(SHA256.hash(data: Data(token.utf8))).hex }
 
     /// True when the relay needs no new ticket. A clock that was wrong gives a new one.

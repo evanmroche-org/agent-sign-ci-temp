@@ -92,7 +92,10 @@ struct RelayPage: View {
             switch isRemoving ? nil : page.bannerAction {
             case .turnOn?: ActionRow("Turn on…") { act(.turnBannersOn) }
             case .askToTurnOff?: ActionRow("Turn off…") { asks = .bannersOff }
-            case .sendAddress?: ActionRow("Send now") { act(.sendAddress) }
+            case .sendAddress?:
+                ActionRow("Send now") { act(.sendAddress) }
+                // A relay that always says that it has no address must not get one again and again.
+                ActionRow("Turn off…") { asks = .bannersOff }
             case .openSettings?: ActionRow(CardText.turnOnInSettings) { act(.openSettings) }
             case nil: EmptyView()
             }
