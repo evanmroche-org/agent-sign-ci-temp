@@ -32,6 +32,7 @@ final class CardModelTests: XCTestCase {
             c.login(pins: [fp: "web-01"]) { $0.binds = [c.core.bind(session: c.session, forwarding: true)] }, c.login { $0.binds = [] },
             c.git(c.commit("Fix it\n\nWhy\n")), c.git(c.commit("Agent Sign release: 1.4.0\n")), c.git(c.commit("")),
             c.git(c.commit(String(repeating: "word ", count: 50), committer: "Bob <b@x> 1 +0000", extra: "mergetag x\nodd y\nodd z\n"), remote: "a\u{202E}"),
+            c.git(c.core.commit) { $0.binds = [c.core.bind(session: c.session, forwarding: true)] }, c.cert { $0.binds = [c.core.bind(session: c.session, forwarding: true)] },
             c.git(tag), c.git(Data("hi".utf8)), c.cert(), c.cert("yk-ca"), c.cert { $0.relay = "other" },
         ]
     }
@@ -96,6 +97,32 @@ final class CardModelTests: XCTestCase {
             let m = card(v) { s in on.forEach { s.choices.set($0, true) } }
             XCTAssertEqual(m.approve?.isReady, on == [.unknownHost, .forwardedAgent], "\(on)")
         }
+    }
+
+    /// Also a commit, a tag and SSH access wait for the switch, at each time.
+    func testAForwardedAgentHasItsSwitchOnEachCard() {
+        let far = [core.bind(session: checks.session, forwarding: true)]
+        let release = Data(checks.commit("Agent Sign release: 1\n").utf8)
+        for (v, others) in [(checks.git(core.commit) { $0.binds = far }, []), (checks.git(release) { $0.binds = far }, [Danger.release]),
+                            (checks.cert { $0.binds = far }, []), (checks.cert("yk-ca") { $0.binds = far }, [])] {
+            for w in [DeviceWords.iPhone, .mac] {
+                let m = card(v, .ready, w) { $0.hasKeyboard = true }
+                XCTAssertEqual(m.level, .high)
+                XCTAssertEqual(m.notices.compactMap(\.toggle?.danger), others + [.forwardedAgent])
+                XCTAssertEqual(m.approve?.isReady, false)
+                XCTAssertNil(m.footer.returnKey)
+                XCTAssertEqual(card(v, .ready, w) { s in (others + [.forwardedAgent]).forEach { s.choices.set($0, true) } }.approve?.isReady, true)
+            }
+        }
+        let access = checks.cert { $0.binds = far }
+        for time in access.durations {
+            let m = card(access) { $0.choices.pick(time); $0.choices.set(.access4h, true); $0.choices.set(.access8h, true) }
+            XCTAssertEqual(m.approve?.isReady, false, "\(time)")
+        }
+        let r = core.request(key: "ssh-ca", data: Data(), publicKey: Data())
+        guard case .request(let q) = HistoryEntry(date: Date(), access, request: r, relay: core.relay, result: .approved, asked: Date(), granted: 900, words: .iPhone).content
+        else { return XCTFail("no request") }
+        XCTAssertEqual(q.level, .high)
     }
 
     func testReleaseCommits() {
@@ -603,6 +630,22 @@ final class CardModelTests: XCTestCase {
         XCTAssertEqual(card(v) { $0.choices.showDetails = true }.checked[1].second, "Matches the key you named web-01 on 1 Jan 1970")
     }
 
+    /// The fingerprint does not help here: the login can be for another server than the one that shows.
+    func testAnUnknownHostThatTheLoginDoesNotName() {
+        let fact = "This login does not name the host key"
+        for (pins, danger) in [([:], Danger.unknownHost), (["SHA256:x": "server"], .differentKey)] {
+            let named = card(checks.login(pins: pins)), m = card(checks.login(pins: pins, hostbound: false))
+            XCTAssertEqual(named.notices.count, 1)
+            XCTAssertEqual(m.notices.map(\.fact), named.notices.map(\.fact) + [fact])
+            XCTAssertEqual(m.notices.last?.sentence?.contains("another server that takes your login key"), true)
+            // The switch of the host stands for both.
+            XCTAssertEqual(m.notices.compactMap(\.toggle?.danger), [danger])
+            XCTAssertEqual(card(checks.login(pins: pins, hostbound: false)) { $0.choices.set(danger, true) }.approve?.isReady, true)
+            let row = card(checks.login(pins: pins, hostbound: false)) { $0.choices.showDetails = true }.checked.first { $0.label == "Host check" }
+            XCTAssertEqual(row?.second?.contains("can be for another server"), true)
+        }
+    }
+
     func testGitRowsAndNotices() {
         let m = card(checks.git(checks.commit(extra: "mergetag x\nodd y\nodd z\n")))
         XCTAssertEqual(m.checked.map(\.label), ["Changes", "Author"])
@@ -874,6 +917,8 @@ final class CardModelTests: XCTestCase {
         XCTAssertEqual(TimeLeft.untilExpiry(r, now: t(1990), clockAhead: 0), 10)
         XCTAssertEqual(TimeLeft.untilExpiry(r, now: t(2050), clockAhead: 60), 10)
         XCTAssertEqual(TimeLeft.untilExpiry(r, now: t(0), clockAhead: 0), 1100, "never more than the relay gives")
+        XCTAssertEqual(TimeLeft.untilExpiry(r, now: t(2119), clockAhead: 1e9), 1, "at most what the relay accepts")
+        XCTAssertEqual(TimeLeft.untilExpiry(r, now: t(2120), clockAhead: 1e9), 0)
         r.created = .min
         r.expires = .max
         XCTAssertEqual(TimeLeft.untilExpiry(r, now: t(0), clockAhead: 0), 24 * 3600)

@@ -50,6 +50,14 @@ func removalRest(_ r: DeskKeyManager.Removal) -> Words? {
     guard r.staysThere else {
         return r.trouble == .removedNotSaved ? Words(.notice, "Removed \(name)", "\(name) could not save it yet. Check its disk.") : nil
     }
+    if r.trouble == .unpaired {
+        // So it is after an earlier removal. But a call that lost its signature on the way gets the same answer.
+        let says = "\(name) says that this Mac is not on its list. To be sure,"
+        guard let command = r.command else {
+            return Words(.notice, "Check on the server", "\(says) look for this Mac with this command on \(name):", command: "sudo agent-sign devices")
+        }
+        return Words(.notice, "Check on the server", "\(says) run this on \(name). If it finds no such device, all is done:", command: command)
+    }
     let why = r.trouble?.isNoAnswer == false ? "\(name) did not remove this Mac, so it is still on its list." : "\(name) did not answer, so it still has this Mac on its list."
     guard let command = r.command else {
         // Paired before the desk stored its name there.

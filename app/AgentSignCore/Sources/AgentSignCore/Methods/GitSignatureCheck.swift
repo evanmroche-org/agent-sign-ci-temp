@@ -59,7 +59,8 @@ public struct GitSignatureCheck: RequestCheck {
             isRelease: obj.isRelease,
             showsRemote: remote != nil,
             remoteHidden: remote == nil && r.remote?.contains { !$0.isWhitespace } == true,
-            contentID: Self.contentID(obj)))
+            contentID: Self.contentID(obj),
+            forwarded: r.cameThroughForwardedAgent))
         review.status = .approvable
     }
 
@@ -85,16 +86,22 @@ public struct GitSignatureCheck: RequestCheck {
 
     /// Characters that do not show or that change how other text shows, except tab and newline:
     /// control and format characters, Unicode line and paragraph separators, and characters that
-    /// draw as nothing (Hangul fillers, variation selectors, the blank Braille pattern).
+    /// draw as nothing (Hangul fillers, variation selectors, and those in `blank`).
     /// `ShownText.hasHidden` allows a variation selector after an emoji. The git check marks a
     /// stray U+FE0E or U+FE0F and does not refuse it.
     static func hidden(_ u: Unicode.Scalar) -> Bool {
         if u.isASCII { return u != "\n" && u != "\t" && (u.value < 0x20 || u.value == 0x7F) }
         switch u.properties.generalCategory {
         case .control, .format, .lineSeparator, .paragraphSeparator: return true
-        default: return u.properties.isDefaultIgnorableCodePoint || u == "\u{2800}"
+        default: return u.properties.isDefaultIgnorableCodePoint || blank.contains(u)
         }
     }
+
+    /// Characters with no ink that Unicode does not class as ignorable: the blank Braille pattern, the stand-in for
+    /// an object, private marks that Apple's fonts draw as nothing (`InkTests` looks for more), and four that are
+    /// blank by their definition: a musical note with no head, two hieroglyph spaces, and the Khitan filler.
+    private static let blank: Set<Unicode.Scalar> = Set(["\u{2800}", "\u{FFFC}", "\u{F850}", "\u{1D159}", "\u{13441}", "\u{13442}", "\u{16FE4}"])
+        .union((UInt32(0xF85F)...0xF86B).compactMap(Unicode.Scalar.init))
 }
 
 /// An `sshsig` signed-data blob: "SSHSIG", namespace, reserved, hash algorithm, hash.
@@ -107,7 +114,8 @@ public struct SSHSig {
     public init?(_ data: Data) {
         guard data.count > 6, data.prefix(6) == Data("SSHSIG".utf8) else { return nil }
         var rd = SSHReader(data.dropFirst(6))
-        guard let ns = try? rd.text(), (try? rd.string()) != nil, let alg = try? rd.text(),
+        // Every signer and verifier leaves the reserved field empty. No row of the card would show a text in it.
+        guard let ns = try? rd.text(), (try? rd.string())?.isEmpty == true, let alg = try? rd.text(),
               let h = try? rd.string(), rd.atEnd else { return nil }
         namespace = ns
         hashAlgorithm = alg

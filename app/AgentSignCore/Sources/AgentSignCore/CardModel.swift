@@ -120,6 +120,10 @@ public enum TimeLeft {
     /// A relay that sends absurd numbers must not stop the app.
     private static let longest: TimeInterval = 24 * 3600
 
+    /// The most that the clocks of this device and of the relay may differ: the relay refuses a call beyond it. The
+    /// relay does not sign its `Date`, so nothing corrects the clock by more than this.
+    static let clockLimit: TimeInterval = 120
+
     /// How long the relay gives the request.
     public static func window(_ r: SignRequest, limit: TimeInterval = .infinity) -> TimeInterval {
         min(max(0, TimeInterval(r.expires) - TimeInterval(r.created)), limit, longest)
@@ -131,9 +135,11 @@ public enum TimeLeft {
     }
 
     /// The iPhone counts to the end that the relay gives. `clockAhead`: this device's clock minus
-    /// the relay's, from the `Date` of its last signed answer.
+    /// the relay's, from the `Date` of its last signed answer. It counts up to `clockLimit`.
     public static func untilExpiry(_ r: SignRequest, now: Date, clockAhead: TimeInterval) -> Int {
-        whole(TimeInterval(r.expires) - (now.timeIntervalSince1970 - clockAhead), r, .infinity)
+        // In this order, a value that is no number stays one, and the time is over.
+        let ahead = min(max(clockAhead, -clockLimit), clockLimit)
+        return whole(TimeInterval(r.expires) - (now.timeIntervalSince1970 - ahead), r, .infinity)
     }
 
     /// Rounded up, so 0 never shows early.
@@ -619,7 +625,7 @@ public struct CardModel: Equatable {
         }
         out.append(.init("User", f.account, detail: true))
         if !f.namesHostKey, f.pin?.namedHostKey != true {
-            out.append(.init("Host check", "Basic", "This server does not name its key in the login. Agent Sign checked the server’s own proof.", detail: true))
+            out.append(.init("Host check", "Basic", "This login does not name the host key. Agent Sign checked the server’s proof, but the login can be for another server that takes your login key.", detail: true))
         }
         if f.isCertificate {
             out.append(.init("Certificate", "The server sent one. Agent Sign checked the key in it, not who signed it.", detail: true))

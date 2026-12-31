@@ -230,7 +230,7 @@ public struct HomeSnapshot: Equatable {
     public var accessFooter: Words? {
         let names = Set(accessRows.map(\.title)).count == 1 ? OpenAccess.open(access, now: time.now).first?.relay : nil
         guard accessGiven <= 3, !accessRows.isEmpty else { return nil }
-        return Words(.plain, "To close the connection now, run this on \(names ?? "the relay"):",
+        return Words(.plain, "To close the connection now, run this on \(names ?? "the relay"):", "It does not cancel the approval.",
                      command: "agent-sign-lock")
     }
 

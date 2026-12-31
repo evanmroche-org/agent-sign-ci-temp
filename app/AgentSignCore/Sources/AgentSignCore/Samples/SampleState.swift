@@ -93,6 +93,7 @@ public struct SampleState: Equatable {
     card.git.tagtype both yes
     card.git.emoji both yes
     card.git.release both off
+    card.git.forwarded both off
     card.git.longsubject both off
     card.git.subjectblank both yes
     card.git.remote both yes
@@ -117,6 +118,7 @@ public struct SampleState: Equatable {
     card.login.hostcheck.changed both yes
     card.login.unknown both off
     card.login.unknown.noname both off
+    card.login.unknown.hostcheck both off
     card.login.unknown.on both yes
     card.login.differentkey both off
     card.login.forwarded both off
@@ -134,7 +136,9 @@ public struct SampleState: Equatable {
     card.access.phone.4h iphone off
     card.access.phone.8h iphone off
     card.access.phone.8h.on iphone yes
+    card.access.phone.forwarded iphone off
     card.access.desk mac yes
+    card.access.desk.forwarded mac off
     card.access.desk.8h mac off
     card.agent.command both yes
     card.agent.shell both yes
@@ -254,6 +258,8 @@ public struct SampleState: Equatable {
     banner.unknown iphone no
     banner.differentkey iphone no
     banner.forwarded iphone no
+    banner.forwarded.git iphone no
+    banner.forwarded.access iphone no
     banner.release iphone no
     banner.refused iphone no
     banner.ended iphone no
@@ -303,6 +309,7 @@ public struct SampleState: Equatable {
     detail.relay.remove iphone no
     detail.relay.removing iphone no
     detail.relay.finish iphone no
+    detail.relay.notonlist iphone no
     detail.relay.behind iphone no
     detail.relay.updating iphone no
     detail.relay.updatesoff iphone no
@@ -425,6 +432,7 @@ public struct SampleState: Equatable {
     desk.vialocal mac no
     desk.relay.remove mac no
     desk.relay.finish mac no
+    desk.relay.notonlist mac no
     desk.hosts mac no
     desk.hosts.open mac no
     desk.hosts.empty mac no

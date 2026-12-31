@@ -366,7 +366,7 @@ final class HomeSnapshotTests: XCTestCase {
         XCTAssertEqual(h.accessRows[0].title, "build-vm can log in")
         XCTAssertEqual(h.accessRows[0].second, "New logins until 08:13")
         XCTAssertEqual(h.accessFooter?.command, "agent-sign-lock")
-        XCTAssertEqual(h.accessFooter?.sentence, nil)
+        XCTAssertEqual(h.accessFooter?.sentence, "It does not cancel the approval.")
         var later = h
         later.accessGiven = 4
         XCTAssertNil(later.accessFooter)

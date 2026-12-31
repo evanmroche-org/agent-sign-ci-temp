@@ -47,7 +47,8 @@ signal(SIGPIPE, SIG_IGN)
 // One line at a time to the log, even when stdout is a file (the LaunchAgent's log).
 setvbuf(stdout, nil, _IOLBF, 0)
 // launchd never rotates the LaunchAgent's log, and starts a desk that fails again and again.
-DeskLog.trim(FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/agent-sign-desk.log").path)
+let logPath = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/agent-sign-desk.log").path
+DeskLog.trim(logPath)
 let args = Array(CommandLine.arguments.dropFirst())
 #if DEBUG
 // The pictures of the samples. Before the store: they use nothing of this Mac's desk.
@@ -113,14 +114,14 @@ func die(_ s: String) -> Never {
 
 func pair(_ link: String, device: String, enclave: Bool, yubikey: Bool, allowPassword: Bool) async {
     let l: PairingLink
-    do { l = try PairingLink(link) } catch { die("\(error)") }
+    do { l = try PairingLink(link) } catch { die(DeskLog.line("\(error)")) }
     let m = DeskKeyManager(store: store, agentSocket: sock, transport: { try store.transport() })
     if allowPassword { m.makeEnclaveKey = { try store.makeEnclaveKey($0, allowPassword: true) } }
     do {
         let p = try await m.pair(l, device: device, enclave: enclave, yubikey: yubikey) { print($0) }
         print("paired \(p.relay.name) (rk \(p.relay.rk)) as \(p.relay.device ?? device), keys: \(p.keys.map(\.name).joined(separator: ", "))")
         if let sent = await m.syncAfter(p) { print(sent.summary) }
-    } catch { die("\(error)") }
+    } catch { die(DeskLog.line("\(error)")) }
 }
 
 /// `agent-sign-desk local <relay> <url|off>`: sets or clears the loopback fallback of a relay
@@ -129,14 +130,14 @@ func localCommand(_ a: [String]) async {
     let usage = "usage: agent-sign-desk local <relay name or rk> <http://127.0.0.1:port | off>"
     guard a.count == 2 else { die(usage) }
     let relay: Relay
-    do { relay = try DeskKeyRules.relay(a[0], in: store.relays) } catch { die("\(error)") }
+    do { relay = try DeskKeyRules.relay(a[0], in: store.relays) } catch { die(DeskLog.line("\(error)")) }
     var changed = relay
     if a[1] == "off" {
         changed.localURL = nil
     } else {
-        do { changed.localURL = try Relay.checkLocalURL(a[1]) } catch { die("\(error)") }
+        do { changed.localURL = try Relay.checkLocalURL(a[1]) } catch { die(DeskLog.line("\(error)")) }
         let why: String?
-        do { why = try await DeskKeyManager(store: store, agentSocket: sock, transport: { try store.transport() }).probeLocal(changed) } catch { die("\(error)") }
+        do { why = try await DeskKeyManager(store: store, agentSocket: sock, transport: { try store.transport() }).probeLocal(changed) } catch { die(DeskLog.line("\(error)")) }
         if let why { die("\(a[1]) did not answer as \(relay.name): \(why)") }
     }
     var found = false
@@ -151,7 +152,7 @@ func localCommand(_ a: [String]) async {
                 return r
             }
         }
-    } catch { die("\(error)") }
+    } catch { die(DeskLog.line("\(error)")) }
     guard found else { die("\(relay.name) is no longer paired") }
     print(changed.localURL.map { "\(relay.name): falls back to \($0.absoluteString) when \(relay.url.host ?? "the main URL") cannot be reached" }
           ?? "\(relay.name): no local fallback")
@@ -239,7 +240,7 @@ func keyCommand(_ a: [String]) async {
         print(out.text)
         exit(out.ok && out.sync.failed.isEmpty ? 0 : 1)
     } catch {
-        die("\(error)")
+        die(DeskLog.line("\(error)"))
     }
 }
 
@@ -249,7 +250,7 @@ func keyCommand(_ a: [String]) async {
 func run(approver: PanelApprover, onStart: @Sendable (DeskSigner) -> Void, onPoll: @escaping @Sendable ([DeskEvent], [String: Bool]) -> Void) async {
     // With no agent, the Mac's own keys still work. YubiKey requests then fail with a reason.
     let t: TransportSigner
-    do { t = try store.transport() } catch { die("\(error)") }
+    do { t = try store.transport() } catch { die(DeskLog.line("\(error)")) }
     print("YubiKey agent: \(sock.isEmpty ? "none" : sock)")
     let desk = DeskSigner(store: store, agent: AgentClient(socketPath: sock), approver: approver, transport: t)
     // The desk holds the gate from the first look at a request to its answer. An update waits for
@@ -261,6 +262,8 @@ func run(approver: PanelApprover, onStart: @Sendable (DeskSigner) -> Void, onPol
         desk.startPolls()
         try? await Task.sleep(nanoseconds: 2_000_000_000)
         let (events, reachable) = desk.takeResults()
+        // Each request gives a line, so a relay can make the file grow for as long as the desk runs.
+        if !events.isEmpty { DeskLog.trim(logPath) }
         for e in events { print(e.line) }
         // Nothing to show until the first poll of a relay ends.
         if !reachable.isEmpty || store.relays.isEmpty { onPoll(events, reachable) }
@@ -552,7 +555,7 @@ case "forget":
     do {
         let relay = try DeskKeyRules.relay(args[1], in: store.relaysForWrite())
         print(try await DeskKeyManager(store: store, agentSocket: sock, transport: { try store.transport() }).forget(relay))
-    } catch { die("\(error)") }
+    } catch { die(DeskLog.line("\(error)")) }
 case "key":
     await keyCommand(Array(args.dropFirst()))
 case "local":
@@ -568,7 +571,7 @@ case "trust":
         print("trusted \(args[1]) as \(args[2])")
         // One host can have several keys. A second host under this name looks the same on a card.
         for fp in others { print("note: \(fp) has the name \(args[2]) too. If that is another host, give one of them another name.") }
-    } catch { die("\(error)") }
+    } catch { die(DeskLog.line("\(error)")) }
 default:
     print("usage: agent-sign-desk pair [--device name] [--no-enclave] [--no-yubikey] [--allow-password] | run | show | list | forget <relay|rk> | local <relay|rk> <url|off> | trust SHA256:<fp> <name> | key new|delete|add|remove|create|sync ... | update [now | retry <part>] | phone [channel|key|upload] ...")
     exit(args.isEmpty ? 0 : 1)

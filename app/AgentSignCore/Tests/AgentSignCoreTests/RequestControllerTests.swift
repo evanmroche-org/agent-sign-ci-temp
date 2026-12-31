@@ -778,14 +778,14 @@ final class RequestControllerTests: XCTestCase {
         XCTAssertEqual(world.answers.count, 0)
     }
 
-    /// This device's clock is 10 minutes ahead. The relay's `Date` corrects it.
+    /// This device's clock is 100 seconds ahead, and the relay still takes its calls. The relay's `Date` corrects it.
     func testAWrongClockDoesNotEndTheRequest() async {
         world.trustHost()
-        let r = world.login { $0.created = 388; $0.expires = 448 }
+        let r = world.login { $0.created = 888; $0.expires = 948 }
         let c = world.controller(r)
         c.appeared()
         await world.run()
-        world.clockAhead = 600
+        world.clockAhead = 100
         world.reply = .success(r)
         await world.pass(0.4)
         XCTAssertEqual(c.phase, .notReady)
@@ -797,7 +797,7 @@ final class RequestControllerTests: XCTestCase {
     /// With no `Date`, or a false one, the request still gets the time that the relay gave it.
     func testAFalseDateDoesNotEndTheRequest() async {
         world.trustHost()
-        let r = world.login { $0.created = 388; $0.expires = 448 }
+        let r = world.login { $0.created = 888; $0.expires = 948 }
         world.clockAhead = -5_000
         world.reply = .success(r)
         let c = world.controller()
@@ -806,6 +806,24 @@ final class RequestControllerTests: XCTestCase {
         XCTAssertEqual(c.phase, .ready)
         await world.pass(60)
         guard case .timeUp = c.phase else { return XCTFail("\(c.phase)") }
+    }
+
+    /// Nobody signs the `Date`. A false one, or none, must not make a request live that ended long ago.
+    func testAnOldRequestStaysOver() async {
+        world.trustHost()
+        let r = world.login { $0.created = 750; $0.expires = 810 }
+        for ahead in [nil, 0, 200, 100_000] as [TimeInterval?] {
+            world.clockAhead = ahead
+            world.reply = .success(r)
+            let c = world.controller()
+            c.appeared()
+            for _ in 0..<20 {
+                await world.pass(0.5)
+                XCTAssertNotEqual(c.phase, .ready, "\(ahead ?? 0)")
+            }
+            guard case .timeUp = c.phase else { return XCTFail("\(c.phase)") }
+            c.disappeared()
+        }
     }
 
     // MARK: Sent, and no reply

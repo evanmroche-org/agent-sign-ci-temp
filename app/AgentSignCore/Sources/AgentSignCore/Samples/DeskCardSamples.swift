@@ -75,6 +75,7 @@ final class DeskCardSamples: SampleSet {
         let commit = Self.commit, access = Self.access
         return [
             sample("card.access.desk", ends: ["Approve for 15 min", "esc"]) { DeskSample(access(), keyboard: true) },
+            sample("card.access.desk.forwarded", ends: ["Approve for 15 min", "esc"]) { DeskSample(R.access("yk-ca", change: R.forward), keyboard: true) },
             sample("card.access.desk.8h", ends: ["I want 8 hours of access", "esc"]) {
                 DeskSample(access(), left: 44, keyboard: true) { $0.actions.pick(8 * 3600) }
             },

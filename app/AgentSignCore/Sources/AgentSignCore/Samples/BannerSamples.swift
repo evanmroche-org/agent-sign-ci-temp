@@ -20,6 +20,8 @@ final class BannerSamples: SampleSet {
             request("banner.unknown", R.login(nil, user: "root")),
             request("banner.differentkey", R.review(R.loginRequest(user: "root"), pins: [R.fingerprint(8): "web-01"])),
             request("banner.forwarded", R.login(forwarded: true)),
+            request("banner.forwarded.git", R.commit(change: R.forward)),
+            request("banner.forwarded.access", R.access(change: R.forward)),
             request("banner.release", R.commit("Agent Sign release: 1.4.0")),
             banner("banner.refused", [CardText.banner(R.login { $0.binds = [] }), CardText.banner(R.commit { $0.payload = Data("x".utf8).base64EncodedString() })], relay: relay),
             banner("banner.ended", [CardText.banner(R.commit(), ended: .elsewhere(.approve, on: "mac-desk")), CardText.banner(R.login(), ended: .expired)], relay: relay),

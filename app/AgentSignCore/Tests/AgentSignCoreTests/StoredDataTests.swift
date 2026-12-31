@@ -660,6 +660,21 @@ final class DeskMemoryTests: XCTestCase {
         XCTAssertEqual(q.store.history.entries().map(\.content), [.event(.removedRelay, "b"), .event(.removedRelay, "vm")])
     }
 
+    /// The relay answers "unauthorized" also to a call that lost its signature on the way.
+    func testARefusedRemovalIsNotAConfirmedOne() async throws {
+        let h = try q.relay("vm")
+        try q.store.updateRelays { $0.map { r in var r = r; r.device = "mac-desk"; return r } }
+        FakeRelays.locked { h.script = { c in c.method == "DELETE" ? .json(401, Data(#"{"error":"unauthorized","protocol":1}"#.utf8)) : nil } }
+        let relay = q.store.relays[0], r = try await manager().remove(relay)
+        XCTAssertTrue(r.staysThere)
+        XCTAssertEqual(r.trouble, .unpaired)
+        XCTAssertEqual(q.store.relays, [], "this Mac forgets the relay in each case")
+        try q.store.saveRelays([relay])
+        let text = try await manager().forget(relay)
+        XCTAssertTrue(text.hasSuffix("run: sudo agent-sign unpair 'mac-desk'"), text)
+        XCTAssertTrue(text.contains("not on its list"), text)
+    }
+
     func testSendTheKeysToOneRelay() async throws {
         let a = try q.relay("a"), b = try q.relay("b")
         let rk = q.store.relays[0].rk

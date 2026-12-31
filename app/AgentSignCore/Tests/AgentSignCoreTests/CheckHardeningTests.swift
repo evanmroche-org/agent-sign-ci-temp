@@ -117,18 +117,31 @@ final class CheckHardeningTests: XCTestCase {
 
     func testHiddenCharactersAreRefused() {
         for u in ["\u{2028}", "\u{2029}", "\u{3164}", "\u{115F}", "\u{1160}", "\u{FFA0}", "\u{034F}", "\u{FE00}", "\u{E0101}",
-                  "\u{2800}", "\u{202E}", "\u{200B}", "\u{7}", "\u{85}", "\u{AD}"] {
+                  "\u{2800}", "\u{FFFC}", "\u{F850}", "\u{F85F}", "\u{F86B}", "\u{1D159}", "\u{13441}", "\u{16FE4}", "\u{202E}", "\u{200B}", "\u{7}", "\u{85}", "\u{AD}"] {
             let name = u.unicodeScalars.map { String($0.value, radix: 16) }.joined(separator: " ")
             assertRefused(git(commit("Fix typo\(u) more\n")), "\(name) in the subject")
             assertRefused(git(commit(author: "Ada\(u) <a@x> 1 +0000")), "\(name) in the author")
             XCTAssertNil(GitRemote.display("https://github.com/a\(u)/b"), name)
         }
-        for ok in ["Warn \u{26A0}\u{FE0F} here", "Step 1\u{FE0F}\u{20E3}", "Café 日本 \u{1F680}"] {
+        assertRefused(git("object \(objectID)\ntype commit\ntag v1.0\u{FFFC}\n\nx\n"), "a tag that looks like v1.0")
+        XCTAssertEqual(ShownText.oneLine("a\u{FFFC}b"), "a\u{FFFD}b")
+        for ok in ["Apple \u{F8FF}", "Icon \u{F09B}", "Warn \u{26A0}\u{FE0F} here", "Step 1\u{FE0F}\u{20E3}", "Café 日本 \u{1F680}"] {
             XCTAssertEqual(git(commit(ok + "\n")).status, .approvable, ok)
             XCTAssertEqual(git(commit(ok + "\n")).title, ok)
         }
         // Text must not line up in columns, so a tab or a run of spaces shows as one space.
         XCTAssertEqual(git(commit("Tab\t \u{3000}here\n")).title, "Tab here")
+    }
+
+    /// No verifier builds this field with text in it, and the card has no place that shows it.
+    func testTheReservedFieldIsEmpty() {
+        for reserved in ["", "x", "\0"] {
+            var w = SSHWriter()
+            for part in ["git", reserved, "sha512"] { w.string(part) }
+            w.string(Data(SHA512.hash(data: core.commit)))
+            let v = git(core.commit) { $0.data = (Data("SSHSIG".utf8) + w.data).base64EncodedString() }
+            XCTAssertEqual(v.refusal, reserved.isEmpty ? nil : .notSignature, reserved.debugDescription)
+        }
     }
 
     /// Common in generated messages, so not refused, but never without a sign.

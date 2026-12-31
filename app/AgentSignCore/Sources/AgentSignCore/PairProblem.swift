@@ -53,7 +53,8 @@ public struct PairProblem: Equatable {
         case .wrongRelay:
             self.init(.close, close, "")
             alarm = Words(.danger, "Another computer answered, not \(relay)",
-                          "Nothing was paired. Is the address above the one of your server?")
+                          "This \(w.name) kept no pairing. But \(relay) may have paired another device. Look for one that you did not pair. Run this on \(relay):",
+                          command: Self.look)
             restart = Words(.plain, "Start again on the server", "Only if the address is right, for a new \(w.isMac ? "link" : "code"):", command: command)
         case .notConfirmed:
             self.init(.close, close, "")

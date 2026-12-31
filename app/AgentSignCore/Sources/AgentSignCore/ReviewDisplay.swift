@@ -267,6 +267,7 @@ extension Review {
         case .access(let f)?: oldAccess(f)
         case nil: break
         }
+        if facts?.forwarded == true { rows.append(.init("arrow.triangle.branch", "Path", "Through a forwarded agent", .danger)) }
         // The relay's name is in the card's header, so it gets no row.
         rows += Self.oldCaller(r)
     }
@@ -303,7 +304,6 @@ extension Review {
             warn("Host check", "The signed login does not name the host key. Normal for servers that do not support it: OpenSSH before 8.9, and some git hosts such as GitLab.com and Bitbucket.")
         }
         if f.service != "ssh-connection" { warn("Service", ShownText.clean(f.service, max: 64)) }
-        if f.forwarded { rows.append(.init("arrow.triangle.branch", "Path", "Through a forwarded agent", .danger)) }
     }
 
     private mutating func oldGit(_ f: GitFacts) {

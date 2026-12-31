@@ -169,6 +169,11 @@ final class RelaySamples: SampleSet {
                     FitSheet("Remove build-vm") { NoticePage(words: RelayPageModel.result(.finishOnServer(command: DeviceName.unpairCommand("iPhone")), relay: "build-vm")!, button: nil, run: {}, close: {}) }
                 }
             },
+            Sample("detail.relay.notonlist", ends: ["unpair"]) {
+                SampleSheet {
+                    FitSheet("Remove build-vm") { NoticePage(words: RelayPageModel.result(.notOnList(command: DeviceName.unpairCommand("iPhone")), relay: "build-vm")!, button: nil, run: {}, close: {}) }
+                }
+            },
             page("detail.relay.end") { RelayPage(page: self.model()) { _ in }.modifier(ShowsEnd()) },
             page("detail.banners.failing.page", back: "build-vm") { FailingBannersPage(relay: "build-vm") {} },
             page("detail.banners.failing.page.service", back: "build-vm") { FailingBannersPage(relay: "build-vm", byService: true) {} },

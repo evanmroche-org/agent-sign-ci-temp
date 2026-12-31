@@ -67,6 +67,9 @@ enum SampleRequest {
         return r
     }
 
+    /// The request came over ssh from another machine.
+    static func forward(_ r: inout SignRequest) { r.binds = loginRequest(forwarded: true).binds }
+
     /// A login to the host with key 5. `host`: the owner's name for it. Nil: unknown.
     static func login(_ host: String? = "web-01", user: String = "deploy", service: String = "ssh-connection", command: String? = "ssh deploy@web-01",
                       hostbound: Bool = true, forwarded: Bool = false, named: Bool = true, change: (inout SignRequest) -> Void = { _ in }) -> Review {

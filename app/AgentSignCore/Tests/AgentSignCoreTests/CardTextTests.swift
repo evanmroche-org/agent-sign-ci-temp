@@ -16,7 +16,7 @@ final class CardTextTests: XCTestCase {
     static let troubles: [RelayTrouble] = [
         .noAnswer(after: 5), .noAnswer(after: nil), .offline, .notReached, .localNetworkBlocked, .maybeLocalNetwork, .behindProxy,
         .wrongSigner, .tooLarge, .wrongLocalAddress, .unpaired, .clock, .relayIsNewer, .relayIsOlder, .addressNotAllowed,
-        .requestGone, .cannotSave, .notConfirmed, .otherKeyList, .keyHeld("git"), .removedNotSaved,
+        .requestGone, .cannotSave, .notConfirmed, .otherKeyList, .lateCall, .keyHeld("git"), .removedNotSaved,
         .updatedByAnotherMac, .updaterBroken("raw"), .other("raw"),
     ]
     static let signTroubles: [SignTrouble] = [
@@ -104,6 +104,7 @@ final class CardTextTests: XCTestCase {
         XCTAssertEqual(trouble("not found", 404, unsigned: true), .wrongSigner)
         XCTAssertEqual(trouble("build-vm answered with more than 4 MiB", unsigned: true), .tooLarge)
         XCTAssertEqual(trouble("Cannot reach build-vm: x", unreachable: true), .notReached)
+        XCTAssertEqual(trouble("the relay has a newer change of this device. If the clock of this device was wrong, try again in 4 minutes", 409), .lateCall)
         XCTAssertEqual(trouble("the relay blocks this device now, but could not save that", 500), .removedNotSaved)
         XCTAssertEqual(CardText.pairingNotConfirmed(relay: relay, .iPhone).command, "sudo agent-sign unpair")
         XCTAssertEqual(trouble("new\ntext"), .other("new text"))
@@ -184,6 +185,9 @@ final class CardTextTests: XCTestCase {
             (checks.login(pins: ["SHA256:x": "Server"]), "Different key: log in as root", "This is not the key you trust for Server. \(hold)"),
             (checks.login(pins: [fp: "web-01"]) { $0.binds = [bind] }, "Forwarded agent: web-01 as root", "Another machine may have asked. \(hold)"),
             (checks.git(checks.commit("Agent Sign release: 1.4.0\n")), "Release commit “1.4.0”", "It can update every part of Agent Sign. \(hold)"),
+            (checks.git(Data(checks.commit("Fix it\n").utf8)) { $0.binds = [bind] }, "Forwarded agent: sign commit “Fix it”", "Another machine may have asked. \(hold)"),
+            (checks.git(Data(checks.commit("Agent Sign release: 1.4.0\n").utf8)) { $0.binds = [bind] }, "Release commit “1.4.0”", "It can update every part of Agent Sign. \(hold)"),
+            (checks.cert { $0.binds = [bind] }, "Forwarded agent: let build-vm log in to your servers", "Another machine may have asked. \(hold)"),
             (checks.login { $0.binds = [] }, "Refused: SSH login", "The login does not say which server it is for. \(hold)"),
         ]
         for (v, title, body) in cases {
