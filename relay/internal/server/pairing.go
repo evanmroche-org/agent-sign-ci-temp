@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"syscall"
@@ -70,6 +71,8 @@ type Device struct {
 type appliedCall struct {
 	Nonce string `json:"nonce"` // b64url
 	Time  int64  `json:"time"`  // the Agent-Sign-Time of the call
+	// Path says what the call changed. A file from an older relay lacks it.
+	Path string `json:"path,omitempty"`
 }
 
 // pushOff is the push failure that made the relay drop a token.
@@ -82,16 +85,34 @@ type pushOff struct {
 const maxCalls = 64
 
 // addCall records a call. It makes a new slice, because copies of a Device share the old one.
-func (p *Device) addCall(nonce [16]byte, t int64, now time.Time) {
+func (p *Device) addCall(call phoneCall, path string, now time.Time) {
 	keep := []appliedCall{}
 	for _, c := range p.Calls {
 		if now.Unix()-c.Time <= int64(nonceKeep/time.Second) {
 			keep = append(keep, c)
 		}
 	}
-	keep = append(keep, appliedCall{Nonce: base64.RawURLEncoding.EncodeToString(nonce[:]), Time: t})
+	keep = append(keep, appliedCall{Nonce: base64.RawURLEncoding.EncodeToString(call.nonce[:]), Time: call.time, Path: path})
 	p.Calls = keep[max(len(keep)-maxCalls, 0):]
 }
+
+// isLate reports whether the device made a newer call to path than the one at t. A proxy can hold a call back, and it
+// must not undo the newer one. The clock of the device can also have been set back. Each call names a time at most
+// clockSkew away from the relay's clock, so that wait ends after twice that time.
+func (p *Device) isLate(path string, t int64, now time.Time) bool {
+	return slices.ContainsFunc(p.Calls, func(c appliedCall) bool { return c.Path == path && isAfter(c.Time, t, now) })
+}
+
+// beforePairing reports whether a call at t is older than the pairing. A device whose clock is behind waits for at
+// most clockSkew. The app sends its push address right after the pairing, so do not ask this for /v1/token.
+func (p *Device) beforePairing(t int64, now time.Time) bool { return isAfter(p.Paired, t, now) }
+
+// isAfter reports whether the event at a came after the call at t. An event too far ahead is from a time when the clock
+// of the relay was wrong. No call from then can come again, so the event must not hold the device back.
+func isAfter(a, t int64, now time.Time) bool { return a > t && a-now.Unix() <= clockSkew }
+
+// lateCall is the answer to a call that isLate or beforePairing refuses.
+var lateCall = errorBody{Error: "the relay has a newer change of this device. If the clock of this device was wrong, try again in 4 minutes"}
 
 // pairingFile is the format of pairing.json.
 type pairingFile struct {

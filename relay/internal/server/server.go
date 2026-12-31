@@ -103,12 +103,13 @@ type Server struct {
 	rateLog    []rateEntry
 	lastNotice time.Time
 	nonces     map[[16]byte]time.Time
-	conns      int                   // open agent connections
-	connsUID   map[uint32]int        // open agent connections per uid
-	presence   map[*Device]presence  // last presence report per paired device
-	pushes     map[string]*pushState // last push result per device name
-	unsaved    bool                  // pairing.json does not hold the current devices
-	blocked    map[string]bool       // removed devices whose unpair reported a failed save, until the owner repeats it
+	conns      int                      // open agent connections
+	connsUID   map[uint32]int           // open agent connections per uid
+	presence   map[*Device]presence     // last presence report per paired device
+	pushes     map[string]*pushState    // last push result per device name
+	unsaved    bool                     // pairing.json does not hold the current devices
+	pushLog    map[pushUser][]time.Time // the pushes through the push service of the last day
+	blocked    map[string]bool          // removed devices whose unpair reported a failed save, until the owner repeats it
 
 	started    time.Time
 	lastUpdate time.Time // when the relay last started the updater
@@ -168,6 +169,7 @@ func New(cfg Config, stateDir string, logger *log.Logger) (*Server, error) {
 		connsUID:      map[uint32]int{},
 		presence:      map[*Device]presence{},
 		pushes:        map[string]*pushState{},
+		pushLog:       map[pushUser][]time.Time{},
 		blocked:       map[string]bool{},
 	}
 	s.rk = RK(s.pub)
@@ -350,6 +352,7 @@ func (s *Server) sweepLocked(now time.Time) {
 	}
 	s.pruneRate(now)
 	s.prunePresenceLocked()
+	s.prunePushLogLocked(now)
 	s.dropEndedTicketsLocked(now)
 }
 

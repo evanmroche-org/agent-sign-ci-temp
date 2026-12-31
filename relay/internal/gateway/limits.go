@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"net/netip"
+	"slices"
 	"sync"
 	"time"
 
@@ -13,11 +14,17 @@ import (
 
 // The limits (design: "The push service").
 const (
-	shortTime = 10 * time.Minute
-	day       = 24 * time.Hour
+	shortTime = pushwire.ShortTime
+	day       = pushwire.Day
 
-	ticketShort, ticketDay = 20, 200
+	ticketShort, ticketDay = pushwire.TicketShort, pushwire.TicketDay
 	phoneShort, phoneDay   = 40, 400
+
+	// The reserve: what a ticket gets when the other tickets of its phone used up the limits of the phone. Only a ticket
+	// that had a good push in the last knownLife has one. Otherwise two tickets could silence each other relay. The
+	// privacy policy says that the service keeps nothing for longer than about 24 hours.
+	reserveShort, reserveDay = 5, 50
+	knownLife                = day
 
 	// For each IPv4 address and each IPv6 /64. An IPv6 /48 gets networkShare times as much.
 	addressCalls = 600 // an hour
@@ -52,6 +59,9 @@ const (
 	// maxNetworkHosts is the most /64s of one /48 with limits of their own. So one /48 cannot fill the table.
 	maxNetworkHosts = 250
 	maxPushes       = 2 * maxCap
+	// maxKnown is the most tickets of one phone with a reserve, and maxKnownTotal of all phones.
+	maxKnown      = 8
+	maxKnownTotal = 2 * maxCap
 )
 
 // window counts in a fixed time that starts with the first use.
@@ -100,6 +110,13 @@ type address struct {
 
 type pushes struct{ short, day window }
 
+// knownTicket is a ticket that had a good push.
+type knownTicket struct {
+	ticket key
+	good   time.Time // the last one
+	used   pushes    // of its reserve
+}
+
 type limits struct {
 	secret []byte
 	cap    int
@@ -113,13 +130,16 @@ type limits struct {
 	nonces   map[key]time.Time // the time that each call names
 	total    window
 	dead     window
+
+	known      map[key][]knownTicket // for each phone
+	knownTotal int
 }
 
 func newLimits(dailyCap int) *limits {
 	secret := make([]byte, 32)
 	rand.Read(secret)
 	return &limits{secret: secret, cap: dailyCap, networks: map[key]address{}, hosts: map[key]address{},
-		tickets: map[key]pushes{}, phones: map[key]pushes{}, nonces: map[key]time.Time{}}
+		tickets: map[key]pushes{}, phones: map[key]pushes{}, nonces: map[key]time.Time{}, known: map[key][]knownTicket{}}
 }
 
 func (l *limits) key(kind, value string) (k key) {
@@ -248,6 +268,7 @@ type push struct {
 	ticket, phone key
 	t, p          pushes
 	total, dead   time.Time
+	reserve       *pushes // set when the push used the reserve of its ticket
 }
 
 // deadWait is how long c waits because of the dead push addresses of the last hour. A caller with
@@ -288,8 +309,15 @@ func (l *limits) take(c *caller, nonce, ticket, phone key, at, now time.Time) (*
 	c.change(func(p *place, a *address) {
 		v.wait = max(v.wait, a.unsent.wait(now, addressUnsent*p.share, shortTime))
 	})
-	v.wait = max(v.wait, t.short.wait(now, ticketShort, shortTime), t.day.wait(now, ticketDay, day),
-		p.short.wait(now, phoneShort, shortTime), p.day.wait(now, phoneDay, day))
+	v.wait = max(v.wait, t.short.wait(now, ticketShort, shortTime), t.day.wait(now, ticketDay, day))
+	var reserve *pushes
+	if w := max(p.short.wait(now, phoneShort, shortTime), p.day.wait(now, phoneDay, day)); w > 0 {
+		if k := l.knownTicket(phone, ticket); k != nil {
+			reserve = &k.used
+			w = min(w, max(reserve.short.wait(now, reserveShort, shortTime), reserve.day.wait(now, reserveDay, day)))
+		}
+		v.wait = max(v.wait, w)
+	}
 	if len(l.nonces) >= maxPushes || len(l.tickets) >= maxPushes || len(l.phones) >= maxPushes {
 		v.wait = max(v.wait, fullWait)
 	}
@@ -308,7 +336,14 @@ func (l *limits) take(c *caller, nonce, ticket, phone key, at, now time.Time) (*
 		p.dead = a.dead.start
 	})
 	l.tickets[ticket], l.phones[phone], l.nonces[nonce] = t, p, at
-	return &push{ticket: ticket, phone: phone, t: t, p: p, total: l.total.start, dead: l.dead.start}, verdict{}
+	done := &push{ticket: ticket, phone: phone, t: t, p: p, total: l.total.start, dead: l.dead.start}
+	if reserve != nil {
+		reserve.short.n++
+		reserve.day.n++
+		old := *reserve
+		done.reserve = &old
+	}
+	return done, verdict{}
 }
 
 // outcome is how a push ended at Apple.
@@ -331,6 +366,13 @@ func (l *limits) pushed(c *caller, p *push, how outcome, now time.Time) int {
 		l.total.giveBack(p.total)
 		undo(l.tickets, p.ticket, p.t)
 		undo(l.phones, p.phone, p.p)
+		if k := l.knownTicket(p.phone, p.ticket); k != nil && p.reserve != nil {
+			k.used.short.giveBack(p.reserve.short.start)
+			k.used.day.giveBack(p.reserve.day.start)
+		}
+	}
+	if how == goodPush {
+		l.know(p.phone, p.ticket, now)
 	}
 	if how == deadPush {
 		return l.dead.n
@@ -347,6 +389,27 @@ func (l *limits) pushed(c *caller, p *push, how outcome, now time.Time) int {
 		}
 	})
 	return l.dead.n
+}
+
+// knownTicket returns the entry of a ticket with a reserve, or nil. The lock must be held.
+func (l *limits) knownTicket(phone, ticket key) *knownTicket {
+	for i := range l.known[phone] {
+		if k := &l.known[phone][i]; k.ticket == ticket {
+			return k
+		}
+	}
+	return nil
+}
+
+// know gives a ticket a reserve after a good push. It takes no place from another ticket: a stranger who knows the push
+// address can make any number of tickets. The lock must be held.
+func (l *limits) know(phone, ticket key, now time.Time) {
+	if k := l.knownTicket(phone, ticket); k != nil {
+		k.good = now
+	} else if len(l.known[phone]) < maxKnown && l.knownTotal < maxKnownTotal {
+		l.known[phone] = append(l.known[phone], knownTicket{ticket: ticket, good: now})
+		l.knownTotal++
+	}
 }
 
 // undo takes one push back, and forgets the entry when it was the only one.
@@ -387,6 +450,13 @@ func (l *limits) sweep(now time.Time) {
 			if p.day.over(now, day) {
 				delete(m, k)
 			}
+		}
+	}
+	for phone, all := range l.known {
+		keep := slices.DeleteFunc(all, func(k knownTicket) bool { return now.Sub(k.good) >= knownLife })
+		l.knownTotal -= len(all) - len(keep)
+		if l.known[phone] = keep; len(keep) == 0 {
+			delete(l.known, phone)
 		}
 	}
 	// This compares the clock on the wall, as the check of the call does. A clock that goes back keeps a nonce longer.

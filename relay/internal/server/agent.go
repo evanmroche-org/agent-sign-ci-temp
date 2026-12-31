@@ -925,7 +925,7 @@ func (s *Server) planPushesLocked(ts []target, g *reqGroup, now time.Time) []pus
 			delay = s.escalateAfter
 		}
 		pushes = append(pushes, pushTo{device: t.d.Device, tk: t.d.tkRaw, env: t.d.APNsEnv, token: t.d.APNsToken,
-			ticket: t.d.Ticket, notifyKey: t.d.notifyKey, id: g.members[i].ID, delay: delay})
+			ticket: t.d.Ticket, notifyKey: t.d.notifyKey, id: g.members[i].ID, uid: g.members[i].uid, delay: delay})
 	}
 	return pushes
 }
@@ -993,6 +993,7 @@ type pushTo struct {
 	ticket     []byte // only for the push service
 	notifyKey  []byte // nil: the app is from before the sealed push
 	id         string
+	uid        uint32 // who asked
 	delay      time.Duration
 }
 

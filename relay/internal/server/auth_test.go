@@ -269,12 +269,12 @@ func TestCallsAreBounded(t *testing.T) {
 	var d Device
 	now := time.Unix(1_800_000_000, 0)
 	for i := 0; i < maxCalls+5; i++ {
-		d.addCall([16]byte{byte(i)}, now.Unix(), now)
+		d.addCall(phoneCall{nonce: [16]byte{byte(i)}, time: now.Unix()}, "/v1/keys", now)
 	}
 	if len(d.Calls) != maxCalls || !strings.HasPrefix(d.Calls[0].Nonce, "BQ") { // nonce 5
 		t.Fatalf("%d calls, first %q", len(d.Calls), d.Calls[0].Nonce)
 	}
-	d.addCall([16]byte{99}, now.Unix()+700, now.Add(700*time.Second))
+	d.addCall(phoneCall{nonce: [16]byte{99}, time: now.Unix() + 700}, "/v1/keys", now.Add(700*time.Second))
 	if len(d.Calls) != 1 {
 		t.Fatalf("%d calls after the keep time", len(d.Calls))
 	}
