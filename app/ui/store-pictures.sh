@@ -2,10 +2,10 @@
 # Takes the raw pictures for the App Store from the simulator build (app/build.sh sim), with agent-device.
 #   app/ui/store-pictures.sh <folder> [light|dark]
 # $AGENT_DEVICE is the agent-device command of a simulator that has the app. The pictures have the size of its
-# screen, 9:41, and a full battery. The store pages use the dark look. All data is invented.
+# screen, 9:41, and a full battery. All data is invented.
 set -euo pipefail
 
-out=${1:?store-pictures.sh needs a folder} look=${2:-dark}
+out=${1:?store-pictures.sh needs a folder} look=${2:-light}
 device=${AGENT_DEVICE:-agent-device}
 app=${AGENT_SIGN_BUNDLE_ID:-com.example.agentsign}
 mkdir -p "$out"

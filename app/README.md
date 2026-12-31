@@ -38,8 +38,14 @@ while it asks: only **Deny** and Esc deny.
 
 ## The iPhone app
 
-<img alt="The setup of the iPhone app" src="../docs/images/setup-iphone.png" width="260">
-<img alt="The home screen of the iPhone app" src="../docs/images/home-iphone.png" width="260">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../docs/images/setup-iphone-dark.png">
+  <img alt="The setup of the iPhone app" src="../docs/images/setup-iphone-light.png" width="260">
+</picture>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../docs/images/home-iphone-dark.png">
+  <img alt="The home screen of the iPhone app" src="../docs/images/home-iphone-light.png" width="260">
+</picture>
 
 **First start.** Four steps on one screen: **Make your keys**, **Connect your server**, **Choose banners**, and
 **Connect your agent**. The last one ends by itself with the first request. You can skip each step. **Set up
@@ -84,7 +90,10 @@ notification key.
 
 ## Agent Sign Desk
 
-<img alt="The window of Agent Sign Desk" src="../docs/images/desk-overview.png" width="640">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../docs/images/desk-overview-dark.png">
+  <img alt="The window of Agent Sign Desk" src="../docs/images/desk-overview-light.png" width="640">
+</picture>
 
 Agent Sign Desk is a menu bar app that makes the Mac a second device for approvals. It runs the same checks as
 the iPhone and shows the same card. On **Approve** it signs with the YubiKey through the macOS ssh-agent, or with
