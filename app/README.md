@@ -1,8 +1,11 @@
 # Agent Sign: the iPhone app and Agent Sign Desk
 
 The iPhone app holds keys in the Secure Enclave, pairs with relays, and shows each request as a card. Agent
-Sign Desk does the same on a Mac, with a YubiKey or the Mac's Secure Enclave. Install them with
-`./install.sh --phone` and `./install.sh --mac` in the root of the source.
+Sign Desk does the same on a Mac, with a YubiKey or the Mac's Secure Enclave.
+
+Install the iPhone app from the [App Store](https://apps.apple.com/app/id6853362989). Agent Sign Desk is a
+[download](../docs/operations.md#agent-sign-desk). You can also build both: run `./install.sh --phone` and
+`./install.sh --mac` in the root of the source.
 
 - To use the apps: [The card](#the-card), [The iPhone app](#the-iphone-app), and
   [Agent Sign Desk](#agent-sign-desk).

@@ -32,9 +32,12 @@ Contents:
 
 You need these before you start:
 
-- A Mac with a checkout of the source: `git clone https://github.com/evanmroche/agent-sign.git`. The steps build
-  every part from source. For the relay and the Mac app, you can also use a download: see
-  "Install from a download".
+- An iPhone with Face ID and iOS 17 or later, for the [app from the App Store](https://apps.apple.com/app/id6853362989).
+  It is free.
+- The files of the relay. [Download them](#install-from-a-download), or build them from source. With the download and
+  the App Store, you build nothing, and you need no Mac.
+- Only to build the apps from source: a Mac with a checkout,
+  `git clone https://github.com/evanmroche/agent-sign.git`.
 - A Linux server with systemd, where the agent runs, and a user for the agent. For a relay on a Mac, see
   "macOS" in [relay/README.md](../relay/README.md#macos).
 - An https name for the relay that your devices can reach. Use a private network such as Tailscale.
@@ -45,19 +48,29 @@ Does a relay of an older version run on the server? Do "Remove an older relay" f
 
 Do the parts in this order. Steps 1 to 7 bring you to the first approved request.
 
-1. **Tools.** On the Mac, install Xcode 26 or later, and XcodeGen 2.45.1 or later. On the server, install git, Go, the OpenSSH client, curl,
-   and `qrencode`. With `qrencode`, the relay shows a code that the iPhone can scan. On Debian 13,
-   Ubuntu 24.04, or newer: `sudo apt install git golang-go openssh-client curl qrencode libnss-systemd`. The
-   automatic updates need `libnss-systemd`. On an older system, leave out `golang-go`, and install Go from
-   [go.dev/dl](https://go.dev/dl/).
-2. **iPhone app.** Copy `app/build.env.example` to `~/.config/agent-sign/build.env` and put in your values. Run
-   `./install.sh --phone`. Open the app. Its setup has four steps: **Make your keys**,
-   **Connect your server**, **Choose banners**, and **Connect your agent**. Make the keys now.
-3. **Mac app, optional.** Run `./install.sh --mac`. The window opens with its setup: **Make or add keys**,
-   **Connect your server**, **Try it**, and **Connect your agent**. Make the keys now.
-4. **Relay.** On the server, build the relay, give it an https address, and run `install.sh`. With Tailscale on the
-   server and on your devices, `tailscale serve` prints the address. For an ARM server, use
-   `GOARCH=arm64 relay/deploy/build.sh`, also when you build on that server:
+1. **Tools.** On the server, install git, the OpenSSH client, curl, and `qrencode`. With `qrencode`, the relay shows
+   a code that the iPhone can scan: `sudo apt install git openssh-client curl qrencode`.
+   - **To build the relay, and for automatic updates,** the server also needs Go. The automatic updates need
+     `libnss-systemd` too. On Debian 13, Ubuntu 24.04, or newer: `sudo apt install golang-go libnss-systemd`. On an
+     older system, leave out `golang-go`, and install Go from [go.dev/dl](https://go.dev/dl/).
+   - **To build the apps,** install Xcode 26 or later, and XcodeGen 2.45.1 or later, on the Mac.
+2. **iPhone app.** Install [Agent Sign from the App Store](https://apps.apple.com/app/id6853362989). Open the app. Its
+   setup has four steps: **Make your keys**, **Connect your server**, **Choose banners**, and
+   **Connect your agent**. Make the keys now.
+
+   To build the app yourself in place of this, you need an Apple Developer account. Copy `app/build.env.example` to
+   `~/.config/agent-sign/build.env`, put in your values, and run `./install.sh --phone`.
+3. **Mac app, optional.** It needs macOS 14 or later. Install the [download](#agent-sign-desk), or run `./install.sh --mac` in the checkout. The
+   window opens with its setup: **Make or add keys**, **Connect your server**, **Try it**, and
+   **Connect your agent**. Make the keys now.
+4. **Relay.** Give the server an https address, and run `install.sh`. With Tailscale on the server and on your
+   devices, `tailscale serve` prints the address. When HTTPS certificates are off in your tailnet, the command shows a
+   page. Turn them on there.
+
+   **With a download,** do [Check a download](#check-a-download) and [The relay](#the-relay). Then go on with step 5.
+
+   **From source,** build the relay on the server. For an ARM server, use `GOARCH=arm64 relay/deploy/build.sh`, also
+   when you build on that server:
 
    ```sh
    git clone https://github.com/evanmroche/agent-sign.git
@@ -99,15 +112,18 @@ Do the parts in this order. Steps 1 to 7 bring you to the first approved request
    cd "$(mktemp -d)" && git init -q && git -c user.name=Test -c user.email=test@example.com commit --allow-empty -S -m "Test"
    ```
 
-   The last line makes a signed commit in a new folder, so the first request comes to your devices. Without push,
+   The last line makes a signed commit in a new folder, so the first request comes to your devices. Without banners,
    keep the app open. The request waits for 60 seconds. Then restart the agent.
 
    `bash` does not read `~/.profile` when `~/.bash_profile` or `~/.bash_login` exists, and `zsh` reads
    `~/.zprofile`. Put the `export` line there in that case. For an agent that runs as a service, put
    `Environment=SSH_AUTH_SOCK=/run/agent-sign/agent.sock` into its unit. `ssh-add -l` lists the paired keys when all
    is well.
-8. **Push.** Do the steps in [relay/README.md](../relay/README.md#push). Then turn on banners for this relay:
-   in the setup, or later with **Turn on…** on the page of the relay.
+8. **Push.** Banners need version 1.1 of the app or later. With version 1.0, keep the app open, and go on with step 9.
+   For the app from the App Store, use the
+   [push service](../relay/README.md#push-through-the-push-service). For an app that you built, use
+   [your own APNs key](../relay/README.md#push). Then turn on banners for this relay: in the setup, or later with
+   **Turn on…** on the page of the relay.
 9. **Install the public keys.** Until then, servers and GitHub do not accept what you approve. On the iPhone,
    **Install the keys** has the steps for each key. On the Mac, open a key on the page **Keys** and click
    **Copy public key**. "Where each key is trusted" lists all places.
@@ -119,9 +135,9 @@ Do the parts in this order. Steps 1 to 7 bring you to the first approved request
 
 ### Install from a download
 
-Each release on [GitHub](https://github.com/evanmroche/agent-sign/releases) has these files. They are a second way
-for a first install. The updaters never use them: they build from the source that the owner signed. The iPhone app
-has no download.
+Each release on [GitHub](https://github.com/evanmroche/agent-sign/releases) has these files. With them, you build
+nothing for a first install. The updaters never use them: they build from the source that the owner signed. The iPhone
+app is not one of the files. Get it from the [App Store](https://apps.apple.com/app/id6853362989).
 
 | File | What |
 |------|------|
@@ -133,11 +149,13 @@ has no download.
 
 #### Check a download
 
-`gh` needs a sign-in to GitHub (`gh auth login`). On a Mac, use `shasum -a 256` in place of `sha256sum`:
+The examples use version 1.1.0 and a server with an Intel or AMD processor. Put the newest version in its place, and
+use `arm64` for an ARM server. `gh` needs a sign-in to GitHub (`gh auth login`). On a Mac, use
+`shasum -a 256` in place of `sha256sum`:
 
 ```sh
-gh release download v1.4.0 --repo evanmroche/agent-sign --pattern '*-linux-amd64.tar.gz' --pattern SHA256SUMS
-gh attestation verify agent-sign-1.4.0-linux-amd64.tar.gz --repo evanmroche/agent-sign \
+gh release download v1.1.0 --repo evanmroche/agent-sign --pattern '*-linux-amd64.tar.gz' --pattern SHA256SUMS
+gh attestation verify agent-sign-1.1.0-linux-amd64.tar.gz --repo evanmroche/agent-sign \
   --signer-workflow evanmroche/agent-sign/.github/workflows/release.yml --source-ref refs/heads/main
 sha256sum --ignore-missing -c SHA256SUMS
 ```
@@ -146,23 +164,36 @@ The second command proves that the workflow `release` on `main` of this repo bui
 only a damaged download, because it comes from the same place. Neither one checks the signature of the owner. The
 workflow checked it before the build. The updaters check it themselves.
 
+Without `gh`, you can get the same files with `curl`. Then you check only the hash:
+
+```sh
+curl -fLO https://github.com/evanmroche/agent-sign/releases/download/v1.1.0/agent-sign-1.1.0-linux-amd64.tar.gz
+curl -fLO https://github.com/evanmroche/agent-sign/releases/download/v1.1.0/SHA256SUMS
+sha256sum --ignore-missing -c SHA256SUMS
+```
+
 You can also build a `.tar.gz` again on Linux. Run this in a clone, on `main`. The hash must be the same:
 
 ```sh
-git worktree add --detach /tmp/release v1.4.0
-.github/scripts/release-build.sh relay-linux-amd64 /tmp/release 1.4.0 /tmp/again
+git worktree add --detach /tmp/release v1.1.0
+.github/scripts/release-build.sh relay-linux-amd64 /tmp/release 1.1.0 /tmp/again
 sha256sum /tmp/again/*
 ```
 
 #### The relay
 
-Unpack the file, and run `install.sh` in its folder. On Linux, use the values of step 4 above:
+Unpack the file, and run `install.sh` in its folder. On Linux, use the values of step 4 above. With Tailscale, the
+https address is `https://<machine>.<tailnet>.ts.net`, and the IP address of the proxy is `127.0.0.1`:
 
 ```sh
-tar -xzf agent-sign-1.4.0-linux-amd64.tar.gz
-cd agent-sign-1.4.0-linux-amd64
+tar -xzf agent-sign-1.1.0-linux-amd64.tar.gz
+cd agent-sign-1.1.0-linux-amd64
+sudo tailscale serve --bg --https=443 http://127.0.0.1:7443
 sudo ./install.sh build-vm https://signer.example.com 127.0.0.1 agent
+sudo agent-sign health
 ```
+
+The last command prints `ok`.
 
 On a Mac, name the folder, or the script looks for the source: `./install.sh --from . <phone URL>`. The automatic
 updates of a Linux relay need git and Go on the server, also after an install from a download.
@@ -171,7 +202,7 @@ updates of a Linux relay need git and Go on the server, also after an install fr
 
 ```sh
 mkdir -p ~/Applications
-ditto -x -k agent-sign-desk-1.4.0-macos-arm64.zip ~/Applications
+ditto -x -k agent-sign-desk-1.1.0-macos-arm64.zip ~/Applications
 open ~/Applications/"Agent Sign Desk.app"
 ```
 
@@ -219,7 +250,7 @@ before it. Read [CHANGELOG.md](../CHANGELOG.md) before each update.
 
 ### Everything, from the desk
 
-Agent Sign Desk keeps each relay, itself, and the iPhone app on the same release:
+Agent Sign Desk keeps each relay, itself, and an iPhone app that you build on the same release:
 
 | Command | What it does |
 |---|---|
@@ -246,6 +277,7 @@ What each part needs once:
 | Linux relay | Automatic updates on: `sudo agent-sign-update enable <commit>` on that server ([relay/README.md](../relay/README.md#automatic-updates-linux)). The desk shows the command. |
 | Relay on this Mac | Go, the LaunchAgent, and a local URL: `agent-sign-desk local <relay> http://127.0.0.1:7443` |
 | Desk | An install with `./install.sh --mac` |
+| iPhone, from the App Store | Nothing. The App Store updates the app, and the desk does not. The row of the iPhone can ask for Xcode or for build settings. You do not need them. |
 | iPhone, from Xcode | Xcode, XcodeGen, an Apple Development identity, and `AGENT_SIGN_DEVICE` in `build.env`. The iPhone must be connected and unlocked. |
 | iPhone, from TestFlight | See "The iPhone app through TestFlight" |
 
@@ -274,7 +306,12 @@ before that. For a profile of a free account, it does so after half of its life.
 | Linux relay with automatic updates on | `sudo agent-sign-update now` |
 | Mac relay | `git pull --ff-only && ./install.sh --relay` in the clone |
 | Desk | `git pull --ff-only && ./install.sh --mac` in the clone |
-| iPhone app | `git pull --ff-only && ./install.sh --phone` in the clone |
+| iPhone app, from the App Store | Tap **Update** on its [page in the App Store](https://apps.apple.com/app/id6853362989). Then open the app once. |
+| iPhone app, from source | `git pull --ff-only && ./install.sh --phone` in the clone |
+
+The app from the App Store and an app that you build are two different apps, because their bundle IDs differ. One does
+not update the other, and each has its own keys. To change from one to the other, pair the new app as a new device, and
+install its public keys. Both use the same device name at first, so unpair the old app before you pair the new one.
 
 Check each relay (with no `sudo` on a Mac):
 
@@ -284,7 +321,7 @@ Check each relay (with no `sudo` on a Mac):
 | `sudo agent-sign health` | `ok` |
 | `sudo agent-sign devices` | The same devices and keys as before |
 
-Then lock the phone and make a request. The notification must come, and **Approve** must work.
+Then make a request. With banners on, lock the phone first: the notification must come. **Approve** must work.
 
 ### What gets installed
 
@@ -337,7 +374,8 @@ No updater touches these scripts. Install them again after a release that change
 
 ## The iPhone app through TestFlight
 
-The desk can send the app to TestFlight in place of an install with a cable. The upload is always yours:
+This is for an app that you build with your own Apple Developer account. For the app from the App Store, you need none
+of it. The desk can send the app to TestFlight in place of an install with a cable. The upload is always yours:
 it needs your key, and Touch ID for each upload. Only **Send without asking** in the settings turns Touch ID off,
 see [Know this](#know-this). No command submits the app to the App Store.
 
@@ -403,7 +441,7 @@ install with a cable.
 | Linux relay, after an automatic update | `sudo agent-sign-update rollback`. It skips that release and waits for a newer one. |
 | Mac relay | Check out the earlier commit and run `./install.sh --relay` |
 | Desk | Check out the earlier commit and run `./install.sh --mac`. After an update that the desk installed itself, it goes back alone when the new app crashes 3 times at its start. |
-| iPhone app | Check out the earlier commit and run `./install.sh --phone`. In TestFlight, install the earlier build. Then open the app once. |
+| iPhone app | Check out the earlier commit and run `./install.sh --phone`. In TestFlight, install the earlier build. Then open the app once. The App Store has only its newest version. |
 
 - With automatic updates on, the next check can install the newest release again after a manual
   rollback. Run `sudo agent-sign-update disable` first.
@@ -864,7 +902,7 @@ Start with `sudo agent-sign health` and `sudo journalctl -u agent-sign -n 50`.
 | `Cannot reach <relay>`, and the relay is on your Wi-Fi | On the iPhone: Settings, Agent Sign, Local Network |
 | The banner says only `A request is waiting. Open Agent Sign.` | The iPhone was not unlocked since its restart. Unlock it once. |
 | Push times out | A firewall blocks the APNs hosts on port 443. With `push_gateway`, it is the host of the push service. |
-| **Banners: Not possible** on the page of the relay | The relay has no way to reach this copy of the app. For an app from the App Store, update the app to version 1.1 or later, and update the relay. Then set `push_gateway` to the host that the app was built with. |
+| **Banners: Not possible** on the page of the relay | The relay has no way to reach this copy of the app. For an app from the App Store, banners need version 1.1 of the app or later, and a relay of version 1.1.0 or later. Then set [`push_gateway`](../relay/README.md#push-through-the-push-service) to the host that the app was built with. With version 1.0, keep the app open. |
 | `health` is `ok`, but the phone is quiet | Check that banners are on for this relay, then **Notifications** and **Time Sensitive** in the settings of the app, and Focus on the iPhone. When you are at the Mac, the phone waits 15 seconds on purpose. |
 | The request is in the app, but no banner came | Push is off or late. Approve it in the app. |
 | No card on the Mac | Look at the page **Relays** in the desk window. The relay must be **Connected**. A card shows only for a key that the desk holds. |

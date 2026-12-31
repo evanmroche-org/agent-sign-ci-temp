@@ -15,20 +15,23 @@ password. Remove names and addresses that are private from a picture before you 
 
 ## Before you start
 
-- You need an iPhone with Face ID and iOS 17 or later.
-- You need your own relay: a small program on your Linux server or your Mac. You build it from the source.
+- You need an iPhone with Face ID and iOS 17 or later. The app is free in the
+  [App Store](https://apps.apple.com/app/id6853362989).
+- You need your own relay: a small program on your Linux server or your Mac. You
+  [download it](operations.md#install-from-a-download), or build it from the source.
 - Your iPhone must reach the relay at an https address, for example through Tailscale.
-- For banners, you need version 1.1 or later of the app from the App Store, and a relay with this line in its config:
+- Banners need version 1.1 of the app or later. They also need a relay of version 1.1.0 or later, with this line in its
+  config:
   `"push_gateway": "https://agent-sign-push.evanmroche.com",`
   The [guide of the relay](../relay/README.md#push-through-the-push-service) has the steps.
-- With no banners, keep the app open while your agent works. Version 1.0 from the App Store never gets banners.
+- With version 1.0, or with no banners, keep the app open while your agent works.
 
 No server yet? Tap **Try the demo** in the app. It signs nothing and sends nothing.
 
 ## Start
 
 1. In the app, tap **Make keys**.
-2. Install the relay on your server. The [README](../README.md#install) has the steps. The app shows them under
+2. Install the relay on your server. The [guide](operations.md#first-install) has the steps. The app shows them under
    **Install it first**.
 3. On the server, run `sudo agent-sign pair`.
 4. In the app, tap **Scan the code**. The code works once, and for 10 minutes.
@@ -40,7 +43,7 @@ No server yet? Tap **Try the demo** in the app. It signs nothing and sends nothi
 
 | You see | Do this |
 |---|---|
-| **Banners: Not possible** | Update the app to version 1.1 or later, and update the relay. Then set [`push_gateway`](../relay/README.md#push-through-the-push-service) on the relay. Until then, keep the app open while your agent works. |
+| **Banners: Not possible** | Banners need version 1.1 of the app or later. With version 1.0, keep the app open while your agent works. With a later version, update the relay, and set [`push_gateway`](../relay/README.md#push-through-the-push-service) on it. |
 | No banner, and banners are on | Open the app once. Then run `sudo agent-sign health` on the server. |
 | A banner says `Open Agent Sign once to keep banners on.` | Open the app once. The permission of the relay ends after 90 days, and the app then sends a new one. |
 | No request | Keep the app open. On the server, do the steps under **Set up a server** in the settings of the app again. Start your agent again after that. |

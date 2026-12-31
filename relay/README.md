@@ -80,7 +80,8 @@ Find these four values before you start:
 With no proxy yet, these two run on the same server. Take one of them:
 
 - **Tailscale:** `sudo tailscale serve --bg --https=443 http://127.0.0.1:7443`. The URL is then
-  `https://<server>.<tailnet>.ts.net`.
+  `https://<server>.<tailnet>.ts.net`. When HTTPS certificates are off in your tailnet, the command shows a page. Turn
+  them on there.
 - **Caddy,** for a name of your own that points to the server. Put this into `/etc/caddy/Caddyfile`:
 
   ```
@@ -91,7 +92,9 @@ With no proxy yet, these two run on the same server. Take one of them:
 
 Then install:
 
-1. Copy the bundle to the server, for example with `scp -r relay/dist/agent-sign-*-linux-amd64 build-vm:`.
+1. With a [download](../docs/operations.md#install-from-a-download), unpack it on the server, and open a shell in its
+   folder. With your own build, copy the bundle to the server, for example with
+   `scp -r relay/dist/agent-sign-*-linux-amd64 build-vm:`.
    Keep only one build in `relay/dist`. Open a shell in the copied folder.
 2. Install. The script checks `SHA256SUMS` first:
 
@@ -149,8 +152,8 @@ Without push the relay works, but a request waits in the app until you open it. 
 it on. A relay uses only one of them, and never changes from one to the other by itself.
 
 - **Your own APNs key**, for an app that you built yourself. Follow the steps below.
-- **The push service of the app's publisher**, for the app from the App Store. See
-  "Push through the push service".
+- **The push service of the app's publisher**, for the app from the App Store. Banners need version 1.1 of the app or
+  later. With version 1.0, keep the app open. See "Push through the push service".
 
 For your own key:
 
@@ -228,7 +231,8 @@ When you remove the key file, remove the drop-in too. Else the relay does not st
 
 Only the publisher of the app can send pushes to it. So the relay gives each banner to the publisher's push
 service, and the service gives it to Apple. You need no Apple account and no key. The app must come from
-the App Store or TestFlight, and must be built with the same push service.
+the App Store or TestFlight, and must be built with the same push service. The app from the App Store has it from
+version 1.1. With version 1.0, keep the app open.
 
 1. Update the relay first. Check with `sudo agent-sign status` that the new version runs.
 2. Add this line to the config. Remove the `apns` block if there is one. The host is for the app from the App Store. For another
