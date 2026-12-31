@@ -53,6 +53,10 @@ final class Gallery {
     private var stateWindow: UIWindow?
     private var waiting: CheckedContinuation<Void, Never>?
     private let contrast = argument("-gallery-contrast") == "1"
+    /// How many spinners the last picture of the sample has.
+    private var spinners = 0
+    /// These show their spinner 0.3 s after the rest (`LateSpinner`), so without it they are not ready.
+    private static let lateSpinners: Set<String> = ["phase.loading", "phase.sending", "phase.sending.deny"]
 
     nonisolated static let fullSheets = argument("-gallery-sheets") == "full"
 
@@ -78,14 +82,17 @@ final class Gallery {
         let wanted = Self.argument("-gallery").flatMap { $0 == "all" ? "" : $0 } ?? ""
         let looks = (Self.argument("-gallery-look") ?? "light").split(separator: ",").map(String.init)
         let post = Self.argument("-gallery-post").flatMap(URL.init)
+        var late: String?
         for (state, sample) in SampleRegistry.matching(wanted, mac: false) {
             for look in looks {
                 let (name, settled, fault) = await show(state, sample, look: look, in: scene)
-                say(name, fault: fault)
+                say(name, fault: late ?? fault)
+                late = nil
                 if let post { await send(state, sample, name, settled: settled, fault: fault, to: post) } else { await nextOne() }
+                if spinners == 0, let window, Self.stopSpinners(in: window) > 0 { late = "\(name) was ready before its spinner came. Add it to Gallery.lateSpinners" }
             }
         }
-        say("done")
+        say("done", fault: late)
         if let post {
             let missing = SampleRegistry.problems + SampleRegistry.missing(wanted, mac: false).map { "\($0): no sample" }
             await Self.post(missing.joined(separator: "\n").data(using: .utf8)!, "done", to: post)
@@ -141,11 +148,27 @@ final class Gallery {
                 if Date() > end { return (name, false, "the screen of \(name) " + (empty ? "stays empty" : "gets no new frames")) }
             }
             seen = frames.count
+            spinners = Self.stopSpinners(in: w)
             let now = Self.picture(w, scale: 1).pngData()
-            if now == last { return (name, true, nil) }
+            if now == last, spinners > 0 || !Self.lateSpinners.contains(state.id) { return (name, true, nil) }
             last = now
         }
         return (name, false, nil)
+    }
+
+    /// No two pictures of a spinner that turns are the same. This stops only its drawing, at the frame that it shows: the
+    /// view, its size, and its label stay, and it still counts as running. The result is the number of spinners.
+    private static func stopSpinners(in view: UIView) -> Int {
+        if let spinner = view as? UIActivityIndicatorView {
+            guard spinner.isAnimating else { return 0 }
+            let layer = spinner.layer
+            if layer.speed != 0 {
+                layer.timeOffset = layer.convertTime(CACurrentMediaTime(), from: nil)
+                layer.speed = 0
+            }
+            return 1
+        }
+        return view.subviews.reduce(0) { $0 + stopSpinners(in: $1) }
     }
 
     /// One color between the bars at the top and the bottom.
