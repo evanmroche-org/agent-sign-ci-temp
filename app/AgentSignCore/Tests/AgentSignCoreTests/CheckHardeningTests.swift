@@ -593,6 +593,21 @@ final class CheckHardeningTests: XCTestCase {
         }
     }
 
+    /// Command lines from the pieces that the parser looks for. The random changes above seldom make them.
+    func testRandomCommandLines() {
+        let pieces = ["ssh", "/usr/bin/ssh", "-", "--", "-o", "-o=", "-oUser=", "=", "==", "=no", "User", "User=root", "port=", "ControlMaster=no", "-l", "-lroot", "-L", "-D",
+                      "-M", "-tp", "-F", "-Z", "", " ", "\n", "@", "root@", "ssh://", "ssh://root@", ":", "[", "]", "[::1]:22", "server", "root@server", "uptime", "é", "=\u{301}"]
+        for seed in 0..<UInt64(20000) {
+            var g = Seeded(state: seed)
+            let line = (["ssh"] + (0..<Int.random(in: 0...7, using: &g)).map { _ in pieces.randomElement(using: &g)! })
+                .joined(separator: Int.random(in: 0..<8, using: &g) == 0 ? "" : " ")
+            let l = SSHCommandLine(line, user: "root", host: "server")
+            _ = SSHLoginCheck.destination(line)
+            if case .command(let c) = l.runs { XCTAssertTrue(line.hasSuffix(c), "seed \(seed): \(line.debugDescription)") }
+            if seed % 20 == 0 { assertSafe(self.login { $0.caller?.cmdline = line }, seed: seed) }
+        }
+    }
+
     // MARK: What git really signs
 
     #if !os(iOS) // iOS starts no processes

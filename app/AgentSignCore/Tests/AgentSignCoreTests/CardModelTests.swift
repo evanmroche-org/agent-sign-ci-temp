@@ -439,6 +439,18 @@ final class CardModelTests: XCTestCase {
         XCTAssertFalse(open.claims.contains { $0.label == "ssh line" }, "it is there already")
     }
 
+    /// `-o` with an equals sign and no name. The line is not clear, and what comes after it still counts.
+    func testAnOptionWithNoName() {
+        for option in ["-o =", "-o ==", "-o=", "-o==", "-o ===", "-o =no", "-o ==no", "-to ="] {
+            let l = SSHCommandLine("ssh \(option) -D 1080 server uptime", user: "root")
+            XCTAssertEqual(l.runs, .unclear, option)
+            XCTAssertEqual(l.openings, [.proxy], option)
+            let m = card(checks.login(pins: [fp: "server"]) { $0.caller?.cmdline = "ssh \(option) server uptime" })
+            XCTAssertEqual(m.claims.first?.value.text, "ssh \(option) server uptime", "a line that is not clear shows as it is")
+            XCTAssertNotNil(m.approve, option)
+        }
+    }
+
     func testTheCommandOnTheCard() {
         let v = checks.login(pins: [fp: "server"]) { $0.caller?.cmdline = "ssh root@server true # fine\nrm -rf /srv" }
         let m = card(v)
