@@ -84,7 +84,7 @@ final class FleetTextTests: XCTestCase {
         f.notes = [.mismatch, .signers]
         expect(.mismatch, .notice, "Finish the update of this Mac", "The app and its update record do not agree. Run this in the source folder:", nil, install)
         f.notes = [.signers]
-        expect(.signers, .gray, "The trusted signers differ", "Updates still work. This version names other signing keys than this Mac trusts. Open Details to compare them.", "Details")
+        expect(.signers, .gray, "The trusted signers differ", "This version names other signing keys than this Mac trusts. Open Details to see what it means for updates.", "Details")
         f.notes = []
         expect(.signing, .notice, "Signing for TestFlight ends soon", "It ends on 4 Feb. After that, this Mac can send no version. Renew the certificate or the profile.")
         f.parts[3] = part(.phone)
@@ -414,7 +414,9 @@ final class FleetTextTests: XCTestCase {
 
     /// It explains nothing. It only says what the switch does not do.
     func testTheSwitch() {
-        for f in [fleet(), fleet { $0.automatic = false }, fleet { $0.phone = .init(testFlight: true, sendsAlone: true) }] { XCTAssertNil(FleetText.automatic(f)) }
+        for f in [fleet(), fleet { ($0.automatic, $0.checksByItself) = (false, false) }, fleet { $0.phone = .init(testFlight: true, sendsAlone: true) }] { XCTAssertNil(FleetText.automatic(f)) }
+        XCTAssertEqual(FleetText.automatic(fleet { $0.automatic = false }),
+                       "Before your click, a new release is still checked, built, and started once as a test. To stop that, turn off the checks.")
         XCTAssertEqual(FleetText.automatic(fleet { $0.phone.testFlight = true }), "The iPhone app still waits for your Touch ID.")
         XCTAssertEqual(FleetText.automatic(fleet { $0.phone = .init(testFlight: true, usesPassword: true) }), "The iPhone app still waits for your login password.")
     }

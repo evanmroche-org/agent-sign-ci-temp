@@ -5,7 +5,7 @@
 #       `git rev-parse origin/main` on your Mac. Its allowed_signers file becomes the pinned file.
 #       With no --repo or --branch, it keeps the present source. The first time, that is main of
 #       the public repo.
-#   agent-sign-update disable     Turn off automatic updates. The relay stays as it is.
+#   agent-sign-update disable     Turn off automatic updates, and stop one that runs. The relay stays as it is.
 #   agent-sign-update now         Check and update now, then show the log of the run.
 #   agent-sign-update status      Show the source, the installed commit, the last check, and the timer.
 #   agent-sign-update rollback    Go back to the relay before the last good update. Skip that update.
@@ -135,7 +135,7 @@ read_conf() {
   case $repo in -* | *[[:space:]]*) die "bad repo in $etc/source" ;; esac
   is_branch "$branch" || die "bad branch in $etc/source"
   is_commit "$base" || die "bad commit in $etc/commit"
-  [ -s "$etc/allowed_signers" ] || die "no pinned $etc/allowed_signers"
+  [ -s "$etc/allowed_signers" ] || die "no pinned $etc/allowed_signers. Run: agent-sign-update enable <commit>"
 }
 
 # write <file> <text>: writes a root-owned file in one rename.
@@ -308,67 +308,161 @@ is_release() {
   return 1
 }
 
-# signed <commit> <allowed_signers>: true when a key in the file signed the commit. When git cannot
+# answered <text>: true when the text of a failed "git verify-commit" holds an answer of ssh-keygen: no trusted key made
+# this signature. git ends with 1 also when ssh-keygen cannot work, for example with a full disk. ssh-keygen says "No
+# principal matched." then too, so its other lines count. Anybody can make a broken signature, and that one gets
+# an answer. The lines that can hold text of the signature come first. Tested with OpenSSH 8.9 to 10.6.
+answered() {
+  printf '%s\n' "$1" | tr -d '\r' | awk '
+    /^\/.*:[0-9]+: / { next }
+    /^Couldn.t verify signature: / || /^sshsig_check_hashalg: unsupported hash algorithm / { exit }
+    /^error: / || /^hash_file: read: / || /^Unable to (open|read) allowed keys file / || / sshsig_find_principal: / ||
+      (/^Couldn.t read signature file: / && !/: invalid format$/) ||
+      /: memory allocation failed$/ || /: unexpected internal error$/ || /^[a-z0-9_]+: [a-z0-9_]+(\(\))? failed$/ { broken = 1 }
+    /^Could not verify signature\.$/ { answer = 1 }
+    /^No principal matched\.$/ { answer = 1; exit }
+    END { exit !(answer && !broken) }'
+}
+
+# signed <commit> <allowed_signers>: true when a key in the file signed the commit. When git or ssh-keygen cannot
 # finish the check, that is no answer, and the check ends. But git also stops at a signature of no known
 # kind. No key made that one, so the commit counts as not signed, and it cannot stop the updates.
 signed() {
   rc=0
-  verify src.git "$1" "$2" >/dev/null 2>&1 || rc=$?
-  [ "$rc" -gt 1 ] || return "$rc"
+  said=$(verify src.git "$1" "$2" 2>&1) || rc=$?
+  [ "$rc" != 0 ] || return 0
   g -C src.git cat-file commit "$1" > signed-commit || die "cannot read $1"
   # The first line of the signature, before the message.
   case $(sed -n '/^$/q;/^gpgsig /{p;q;}' signed-commit) in
-    "gpgsig -----BEGIN SSH SIGNATURE-----"*) ;;
+    "gpgsig -----BEGIN SSH SIGNATURE-----"*) if [ "$rc" = 1 ] && answered "$said"; then return 1; fi ;;
     "gpgsig "*) return 1 ;;
+    *) [ "$rc" != 1 ] || return 1 ;;
   esac
-  die "cannot check the signature of $1: git ended with $rc"
+  die "cannot check the signature of $1: git ended with $rc: $(echo "$said" | tr '\r\n' '  ')"
+}
+
+# keys <allowed_signers>: the public keys in the file, one on each line.
+keys() { awk '$1 !~ /^#/ { sub(/\r$/, ""); for (i = 2; i <= NF; i++) if ($i ~ /^AAAA/) print $i }' "$1"; }
+
+# deleted_keys <allowed_signers of the installed commit>: the keys that the owner deleted from the pinned file by hand.
+# An install pins the whole file, so only the owner can have taken a key out after it.
+deleted_keys() {
+  pinned_keys=$(keys "$etc/allowed_signers")
+  keys "$1" | while read -r k; do
+    printf '%s\n' "$pinned_keys" | grep -qxF -e "$k" || printf '%s\n' "$k"
+  done
+}
+
+# without <file of keys> <allowed_signers>: the allowed_signers with no line of these keys.
+without() {
+  awk -v gone="$1" 'BEGIN { while ((getline k < gone) > 0) drop[k] = 1 }
+    { line = $0; sub(/\r$/, "") }
+    $1 !~ /^#/ { for (i = 2; i <= NF; i++) if ($i in drop) next }
+    { print line }' "$2"
+}
+
+# signers_of <commit>: leaves the ID of its allowed_signers in $blob, and the file in signers-$blob. A commit with no
+# plain file counts as one with an empty file.
+signers_of() {
+  blob=$(g -C src.git ls-tree "$1" -- allowed_signers | sed -n 's/^100644 blob \([0-9a-f]*\).*/\1/p')
+  blob=${blob:-none}
+  [ ! -e "signers-$blob" ] || return 0
+  : > "signers-$blob"
+  [ "$blob" = none ] || g -C src.git cat-file blob "$blob" > "signers-$blob" || die "cannot read the allowed_signers of $1"
 }
 
 # keeps_key <commit>: true when the allowed_signers of the commit holds the key that signed $newest.
-# Leaves the ID of the file in $blob. A commit with no plain file counts as one with an empty file.
 keeps_key() {
-  blob=$(g -C src.git ls-tree "$1" -- allowed_signers | sed -n 's/^100644 blob \([0-9a-f]*\).*/\1/p')
-  blob=${blob:-none}
+  signers_of "$1"
   case " $keeps " in *" $blob "*) return 0 ;; esac
   case " $revokes " in *" $blob "*) return 1 ;; esac
-  : > "signers-$blob"
-  [ "$blob" = none ] || g -C src.git cat-file blob "$blob" > "signers-$blob" || die "cannot read the allowed_signers of $1"
   if signed "$newest" "$checks/signers-$blob"; then keeps="$keeps $blob"; else revokes="$revokes $blob"; return 1; fi
 }
 
-# check_revoked: ends the check when a trusted commit after the installed one revoked the key that
-# signed $newest. The pinned file does not know that yet. Trusted: signed by a key in the pinned file, or
-# in the allowed_signers of a trusted commit before it. Other commits do not count, or all who can push
-# could stop the updates for good. The desk has the same rules: "revocation" in Updater.swift.
-check_revoked() {
-  keeps="" revokes="" vouched=""
+# old_file <commit>: true when the commit is on a branch that does not contain the installed commit, and its allowed_signers
+# is the one from where that branch last met the history of the installed commit. It says nothing about the keys.
+old_file() {
+  rc=0
+  bases=$(g -C src.git merge-base --all "$base" "$1") || rc=$?
+  [ "$rc" -le 1 ] || die "cannot compare $1 with the installed commit"
+  [ "$bases" != "$base" ] || return 1
+  [ -n "$bases" ] || return 0
+  signers_of "$1"
+  own=$blob same=1
+  for b in $bases; do
+    signers_of "$b"
+    [ "$blob" != "$own" ] || same=0
+    # It dropped or changed a line of this one.
+    if grep -v '^[[:space:]]*\(#\|$\)' "signers-$blob" | grep -qvxF -f "signers-$own"; then return 1; fi
+  done
+  return $same
+}
+
+# find_trusted: leaves the trusted commits after the installed one in trusted-commits, the oldest first. Trusted: signed
+# by a key in the pinned file, or in the allowed_signers of a trusted commit before it. Other commits do not
+# count, or all who can push could stop the updates for good.
+# It also leaves key-changes for root: the installed commit, and then each trusted commit that was the first to drop
+# or change a line of these files. When the branch loses one later, a removed key could come back.
+find_trusted() {
+  : > trusted-commits
   g -C src.git rev-list --reverse --topo-order --full-history "$base..$newest" -- allowed_signers > changes ||
     die "cannot list the commits up to $newest"
-  # The usual case: no change removes the key.
-  removed=0
-  while read -r c; do
-    [ "$c" = "$newest" ] || keeps_key "$c" || { removed=1; break; }
-  done < changes
-  [ "$removed" = 1 ] || return 0
+  # The usual case: nothing changes the keys.
+  [ -s changes ] || return 0
   # Every commit counts now, the oldest first. A trusted commit also vouches for a change in an
   # unsigned commit before it.
+  signers_of "$base"
+  deleted_keys "signers-$blob" > deleted
   cp "$etc/allowed_signers" trusted
+  : > lost
+  echo "$base" > key-changes.new
   g -C src.git rev-list --reverse --topo-order "$base..$newest" > commits || die "cannot list the commits up to $newest"
+  vouched="" last=""
   while read -r c; do
-    [ "$c" != "$newest" ] || continue
     if ! signed "$c" "$checks/trusted"; then
       if grep -qxF "$c" changes; then log "ignore the allowed_signers of $c: no trusted key signed that commit"; fi
       continue
     fi
-    keeps_key "$c" || die "refuse $newest: $c revoked the key that signed it"
+    if old_file "$c"; then continue; fi
+    echo "$c" >> trusted-commits
+    signers_of "$c"
+    [ "$blob" != "$last" ] || continue
+    last=$blob
+    if grep -v '^[[:space:]]*\(#\|$\)' trusted | grep -vxF -f "signers-$blob" | grep -vxF -f lost > lost.new; then
+      echo "$c" >> key-changes.new
+    fi
+    # A line that is back can go again.
+    grep -vxF -f "signers-$blob" lost >> lost.new || true
+    mv lost.new lost
     case " $vouched " in *" $blob "*) continue ;; esac
-    { echo; cat "signers-$blob"; } >> trusted
+    { echo; without deleted "signers-$blob"; } >> trusted
     vouched="$vouched $blob"
   done < commits
-  # git also refuses each signature when ssh-keygen cannot work, for example with a full disk. Then the walk above missed
-  # a revocation. The signature of $newest was good before the walk, so it must still be good.
+  mv key-changes.new key-changes
+}
+
+# check_revoked: ends the check when a trusted commit after the installed one revoked the key that signed $newest.
+# The pinned file does not know that yet. The desk has the same rules: "revocation" in Updater.swift.
+check_revoked() {
+  [ -s trusted-commits ] || return 0
+  keeps="" revokes=""
+  while read -r c; do
+    [ "$c" = "$newest" ] || keeps_key "$c" || die "refuse $newest: $c revoked the key that signed it"
+  done < trusted-commits
+  # The signature of $newest was good before, so it must still be good.
   signed "$newest" "$etc/allowed_signers" ||
     die "cannot check signatures any more: the signature of $newest was good, and is not now"
+}
+
+# check_rewritten: ends the check when the branch lost a commit in the saved key-changes. The list counts only for the
+# installed commit in its first line: an older updater does not change it.
+check_rewritten() {
+  [ "$(sed -n 1p "$etc/key-changes" 2>/dev/null)" = "$base" ] || return 0
+  sed 1d "$etc/key-changes" > saved-changes
+  while read -r c; do
+    g -C src.git merge-base --is-ancestor "$c" "$newest" 2>/dev/null ||
+      die "refuse $newest: $branch of $repo does not contain $c any more. That signed commit changed the trusted keys. If you rewrote the branch, run: agent-sign-update enable <a commit of the branch that you trust>"
+  done < saved-changes
 }
 
 # --- check: runs in the sandbox. Leaves $checks/export, or nothing. The last line is the result.
@@ -389,6 +483,9 @@ cmd_check() {
   # installed commit is not in it. That is a refused check, because the owner must look at it.
   g -C src.git merge-base --is-ancestor "$base" "$newest" 2>/dev/null ||
     die "refuse $newest: the installed commit $base is not in $branch of $repo"
+  check_rewritten
+  # Before the check of $newest: the removal of a key counts, whoever signed the commit after it.
+  find_trusted
   if ! out=$(verify src.git "$newest" "$etc/allowed_signers" 2>&1); then
     die "refuse $newest: no key in the pinned allowed_signers signed it: $(echo "$out" | tr '\n' ' ')"
   fi
@@ -405,6 +502,8 @@ cmd_check() {
   files | while read -r f _ _; do
     case $f in deploy/*) [ -f "export.tmp/tree/relay/$f" ] || die "$newest has no relay/$f" ;; esac
   done
+  signers_of "$base"
+  cp "signers-$blob" export.tmp/base-signers
   echo "$newest" > export.tmp/commit
   mv export.tmp export
   log "checked $newest"
@@ -434,17 +533,33 @@ cmd_check_enable() {
 # only_files <path>: true when the path holds regular files and folders only, never links.
 only_files() { [ -e "$1" ] && [ -z "$(find "$1" ! -type f ! -type d)" ]; }
 
+# save_key_changes: keeps the list of the check for the later ones, also when the check failed. The sandbox made the
+# file, so root takes commit IDs only.
+save_key_changes() {
+  # shellcheck disable=SC2016 # sh expands it
+  changes=$(host sh -c 'if [ -f "$1" ] && [ ! -L "$1" ]; then head -c 100000 "$1"; fi' sh "$checks/key-changes") || return 1
+  [ -n "$changes" ] || return 0
+  [ "$(printf '%s\n' "$changes" | sed -n 1p)" = "$base" ] || return 1
+  if printf '%s\n' "$changes" | grep -qvxE '[0-9a-f]{40}'; then return 1; fi
+  if [ "$changes" = "$base" ]; then rm -f "$etc/key-changes"; else write "$etc/key-changes" "$changes"; fi
+}
+
+# same_pins: false when the owner changed the pinned file after the check began.
+same_pins() { cmp -s "$etc/allowed_signers" "$etc/checked-signers"; }
+
 # --- fetch: runs as root. Leaves a root-owned copy of the checked source in $src, or nothing.
 cmd_fetch() {
   need_root
   read_conf
   publish checking
   rm -rf "$src" "$src.new"
+  cp "$etc/allowed_signers" "$etc/checked-signers"
   rc=0
   out=$(sandbox check 2>&1) || rc=$?
   out=$(printf '%s\n' "$out" | tr -cd '[:print:]\n')
   printf '%s\n' "$out"
   write "$etc/result" "$(printf '%s\n' "$out" | sed -n 's/^update: //p' | tail -n 1 | cut -c 1-500)"
+  save_key_changes || fail "could not save the changes of the keys that the check found. Nothing changed."
   [ "$rc" = 0 ] || exit 1
   mkdir -p "$lib"
   chmod 0755 "$lib"
@@ -551,6 +666,7 @@ back_up() {
   done || return 1
   # A kill can come after the install pinned the new keys. The roll back needs the old ones.
   for f in allowed_signers commit; do cp -p "$etc/$f" "$backup.new/pinned-$f" || return 1; done
+  cp "$new/allowed_signers" "$backup.new/pinned-new" || return 1
   mv "$backup.new" "$backup"
 }
 
@@ -567,6 +683,8 @@ copy_back() { cp -p "$1" "$2" || ln -f "$1" "$2"; }
 put_back_pins() {
   for f in allowed_signers commit; do
     [ -e "$backup/pinned-$f" ] || continue
+    # Only the keys that the install pinned go back. Any other file is the old one, or an edit of the owner.
+    if [ "$f" = allowed_signers ] && [ -e "$backup/pinned-new" ] && ! cmp -s "$etc/$f" "$backup/pinned-new"; then continue; fi
     copy_back "$backup/pinned-$f" "$etc/$f.new" && mv -f "$etc/$f.new" "$etc/$f" || return 1
   done
 }
@@ -684,6 +802,14 @@ cmd_install() {
   cp -RP "$state/stage" "$new/bin"
   only_files "$new/bin" || fail "the build holds a file that is not a regular file"
   cp -R "$src/tree/relay/deploy" "$new/deploy"
+  # The keys to pin after the install. A key that the owner deleted by hand stays out.
+  deleted_keys "$src/base-signers" > "$new/deleted"
+  without "$new/deleted" "$src/tree/allowed_signers" > "$new/allowed_signers"
+  if ! cmp -s "$new/allowed_signers" "$src/tree/allowed_signers"; then
+    log "leave out the keys that you deleted from $etc/allowed_signers:$(grep -vxF -f "$new/allowed_signers" "$src/tree/allowed_signers" | awk '{ printf " %s", $NF }')"
+    [ -n "$(keys "$new/allowed_signers")" ] ||
+      fail "$commit trusts only keys that you deleted from $etc/allowed_signers. Nothing changed. To trust them again: agent-sign-update enable $commit"
+  fi
 
   # Do the slow work first: the backup, all new files, and the write to the disk. So a full disk
   # stops the install before the first swap, and no request can arrive in a long gap between the
@@ -711,7 +837,7 @@ cmd_install() {
         log "the relay is busy ($st) after ${idle_wait}s. The next check tries again."
         text="the relay was busy ($st). The next check tries again."
         if waits_long; then
-          text="the relay was busy ($st) at each check for more than a day. Find out on the server who sends the requests."
+          text="the relay was busy ($st) at each check for more than a day. Find out on the server who sends the requests. Or stop the relay, run agent-sign-update now, and start the relay."
         fi
         write "$etc/result" "$commit waits: $text"
         return 0
@@ -722,6 +848,11 @@ cmd_install() {
     [ "$st" = down ] || answered=1
     # The owner can stop the relay during the wait.
     if relay_wanted; then wanted=1; fi
+  fi
+  # The build and the wait can take long. The owner can have deleted the key of this release.
+  if ! same_pins; then
+    clean_new
+    fail "you changed $etc/allowed_signers after the check of $commit. Nothing else changed. The next check uses your file."
   fi
 
   log "install $commit"
@@ -775,14 +906,21 @@ $failed}"
 
   # The commit passed: its allowed_signers becomes the pinned file. A key in the old pinned file
   # signed it, so this is how the owner adds or revokes a key.
-  install -m 0644 "$src/tree/allowed_signers" "$etc/allowed_signers.new"
+  install -m 0644 "$new/allowed_signers" "$etc/allowed_signers.new"
+  if ! same_pins; then
+    rm -f "$etc/allowed_signers.new"
+    if [ "$wanted" = 1 ] && ! relay_wanted; then wanted=0; fi
+    back="Rolled back."
+    restore "$wanted" || back="The roll back had a problem too."
+    fail "you changed $etc/allowed_signers in the install of $commit. $back The next check uses your file."
+  fi
   mv -f "$etc/allowed_signers.new" "$etc/allowed_signers"
   write "$etc/commit" "$commit"
   # Keep the earlier relay for "rollback". Only a good install replaces $prev.
   rm -rf "$prev"
   mv "$backup" "$prev"
   flush
-  rm -f "$etc/installing" "$etc/failed-commits" "$etc/last-failure" "$etc/build-failed" "$etc/install-failed"
+  rm -f "$etc/installing" "$etc/failed-commits" "$etc/last-failure" "$etc/build-failed" "$etc/install-failed" "$etc/key-changes"
   log "installed $commit"
   write "$etc/result" "installed $commit"
 }
@@ -816,7 +954,7 @@ cmd_finish() {
   if [ "$result" = failed ] && [ -n "$target" ]; then write "$etc/last-failure" "$target $text"; fi
   # A check that had to wait for the relay is not a good one, so that "status" warns after a day.
   [ "$result" = failed ] || [ -e "$etc/waits-since" ] || write "$etc/last-good" "$t"
-  rm -rf "$etc/result" "$src" "$src.new" "$state/stage" "$state/failed" "$lib"/stage.??????
+  rm -rf "$etc/result" "$etc/checked-signers" "$src" "$src.new" "$state/stage" "$state/failed" "$lib"/stage.??????
   clean_new
   sandbox_clean || true
 }
@@ -875,7 +1013,7 @@ cmd_enable() {
 branch=$branch"
   write "$etc/commit" "$commit"
   rm -f "$etc/failed-commits" "$etc/last-failure" "$etc/build-failed" "$etc/install-failed" \
-    "$etc/last-check" "$etc/waits-since"
+    "$etc/last-check" "$etc/waits-since" "$etc/key-changes"
   write "$etc/last-good" "$(date +%s)"
   systemctl daemon-reload
   systemctl enable --quiet agent-sign-update-recover.service
@@ -894,8 +1032,17 @@ branch=$branch"
 cmd_disable() {
   need_root
   systemctl disable --now agent-sign-update.timer agent-sign-update-request.path
+  # The request goes first, because it can start an update. The stop of an update runs "finish", which rolls back.
+  for u in agent-sign-update-request agent-sign-update agent-sign-update-check; do
+    systemctl stop "$u.service" 2>/dev/null || true
+  done
+  ! update_runs || die "automatic updates are off, but an update still runs. Run: systemctl stop agent-sign-update.service"
+  # Some kernels kill "finish" too. This unit then rolls back, and the start waits for its end.
+  if [ -e "$etc/installing" ]; then systemctl start agent-sign-update-recover.service || true; fi
   publish_last
-  echo "Automatic updates are off. The relay stays at its installed commit."
+  [ ! -e "$etc/installing" ] ||
+    die "automatic updates are off, but an interrupted install is not rolled back yet. Run: systemctl start agent-sign-update-recover.service"
+  echo "Automatic updates are off. No update runs. The relay stays at $(installed_version || true)."
 }
 
 cmd_now() {

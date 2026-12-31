@@ -247,6 +247,31 @@ stopped() {
   echo "ok: relay stopped in the check"
 }
 
+# "disable" stops an update that runs, in the build and after the swap.
+disabled() {
+  commit "Agent Sign release: good, but the owner turns the updates off" >/dev/null
+  is_off() {
+    eq "$(in_c 'systemctl show -p ActiveState --value agent-sign-update')" failed "$1: the update"
+    in_c '[ ! -e /etc/agent-sign/update/installing ]' || fail "$1: the marker stays"
+    eq "$(installed)" "$A" "$1: installed"; eq "$(answers)" "pending 0" "$1: relay"
+    status_has "Installed commit: $A"; json_has '"mode":"off","state":"failed"'
+    if in_c 'systemctl is-enabled agent-sign-update.timer' >/dev/null; then fail "$1: the timer is on"; fi
+  }
+  in_c 'systemctl start --no-block agent-sign-update'
+  for _ in $(seq 300); do
+    if in_c '[ -e /usr/local/lib/agent-sign/source ]'; then break; fi
+    sleep 0.2
+  done
+  in_c 'agent-sign-update disable' || fail "disable in the build"
+  is_off "in the build"
+  in_c "agent-sign-update enable $A" >/dev/null || fail "enable after disable"
+  wait_for_swap
+  if [ "$(installed)" = "$A" ]; then fail "the swap did not start"; fi
+  in_c 'agent-sign-update disable' || fail "disable after the swap"
+  is_off "after the swap"
+  echo "ok: disable stops an update"
+}
+
 killed() {
   exits_with 1
   E=$(commit "Agent Sign release: crashes, and the updater is killed")
@@ -474,7 +499,7 @@ scenario() {
   "${docker[@]}" rm -f "$name" >/dev/null
   echo "PASS in $SECONDS s"
 }
-scenarios=${*:-releases crash stopped killed power_loss repair sandbox_key requests many_requests request_in_check}
+scenarios=${*:-releases crash stopped disabled killed power_loss repair sandbox_key requests many_requests request_in_check}
 for s in $scenarios; do
   [ "$s" = releases ] || { mkdir "$tmp/$s"; cp -R "$tmp/releases/work" "$tmp/releases/repo.git" "$tmp/$s/"; }
 done

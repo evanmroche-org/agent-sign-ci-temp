@@ -936,6 +936,566 @@ final class UpdateWorkerTests: XCTestCase {
         XCTAssertEqual(u.available, newest)
     }
 
+    // MARK: Removed keys
+
+    /// `s` for a clone: the desk fetches from r.
+    private func cloneSource(_ commit: String) -> UpdateLogic.Source {
+        var s = source(commit)
+        s.repo = dir.appendingPathComponent("clone").path
+        return s
+    }
+
+    /// The lines of allowed_signers for the keys, and a commit with them in r. Returns its ID.
+    @discardableResult
+    private func commit(_ key: String, _ message: String, signers: [String]? = nil, onto: String? = nil) throws -> String {
+        try sh("""
+        cd r; s() { echo "o namespaces=\\"git\\" $(cut -d' ' -f1,2 ../$1.pub)"; }
+        \(onto.map { "git reset -q --hard \($0)" } ?? ":")
+        \(signers.map { "{ :; \($0.map { "s \($0); " }.joined())} > allowed_signers" } ?? ":")
+        echo x >> f; git add -A
+        git -c user.signingkey="$(cd .. && pwd)/\(key)" commit -q \(key.isEmpty ? "--no-gpg-sign" : "-S") -m '\(message)'; git rev-parse HEAD
+        """)[0]
+    }
+
+    private var seenRefs: [String] { get throws { try sh("git -C clone for-each-ref --format='%(objectname)' refs/agent-sign/seen/ refs/agent-sign/key-changes/") } }
+
+    /// r trusts k1 and k2, and the clone has the same.
+    private func twoKeys() throws -> String {
+        try sh("rm -rf r clone k1* k2* k3*; ssh-keygen -q -t ed25519 -N '' -f k3")
+        let ids = try sh(repoScript + "{ s k1; s k2; } > allowed_signers; c k1 'Agent Sign release: 1.5.0'; git clone -q . ../clone")
+        try pin("k1", "k2")
+        return ids[1]
+    }
+
+    private func refuses(_ s: UpdateLogic.Source, _ part: String, _ note: String, line: UInt = #line) {
+        XCTAssertThrowsError(try UpdateWorker.check(s, pending: nil), note, line: line) {
+            XCTAssertEqual(($0 as? UpdateError)?.refused, true, "\($0)", line: line)
+            XCTAssertTrue("\($0)".contains(part), "\($0)", line: line)
+        }
+    }
+
+    /// A check saw that k2 is removed. Then the branch comes back without that commit, before an install.
+    func testARewrittenBranchDoesNotHideARemovedKey() throws {
+        for (tip, unsigned) in [("signed", false), ("below an unsigned commit", true)] {
+            let base = try twoKeys(), s = cloneSource(base)
+            // A release of the good key from before the removal. It still names k2.
+            let older = try commit("k1", "Agent Sign release: 1.5.1")
+            let removal = try commit("k1", "Remove k2", signers: ["k1"])
+            if unsigned { try commit("", "merge button") }
+            if unsigned { XCTAssertThrowsError(try UpdateWorker.check(s, pending: nil)) } else { XCTAssertTrue(try UpdateWorker.check(s, pending: nil).unreleased) }
+            XCTAssertNoThrow(try UpdateWorker.trusted(s, stamped: nil, commit: older), "the branch still has the removal")
+            let bad = try commit("k2", "Agent Sign release: 1.6.0", onto: base)
+            for _ in 0..<2 { refuses(s, "commit \(UpdateLogic.short(removal)) changed the signing keys, and it is gone", tip) }
+            XCTAssertThrowsError(try UpdateWorker.check(s, pending: nil)) {
+                XCTAssertEqual(($0 as? UpdateError)?.rewritten, true)
+                XCTAssertTrue("\($0)".contains("./install.sh --mac --repin"), "\($0)")
+            }
+            XCTAssertThrowsError(try UpdateWorker.trusted(s, stamped: nil, commit: bad), tip)
+            // Whoever signed the newest commit: this one would pin the removed key again.
+            try sh("git -C r reset -q --hard \(older)")
+            refuses(s, "changed the signing keys, and it is gone", "an older release of the good key, \(tip)")
+            XCTAssertThrowsError(try UpdateWorker.trusted(s, stamped: nil, commit: older), tip)
+            // With the removal back on the branch, the good key goes on.
+            let good = try commit("k1", "Agent Sign release: 1.6.1", onto: removal)
+            XCTAssertTrue(try UpdateWorker.check(s, pending: nil).candidate, tip)
+            XCTAssertNoThrow(try UpdateWorker.trusted(s, stamped: nil, commit: good))
+        }
+    }
+
+    /// Signed commits that take no key out can go: an amended commit, or a key that was only added.
+    func testARewrittenBranchThatLosesNoRemovalGoesOn() throws {
+        let base = try twoKeys(), s = cloneSource(base)
+        try commit("k1", "Agent Sign release: 1.6.0", signers: ["k1", "k2", "k3"])
+        XCTAssertTrue(try UpdateWorker.check(s, pending: nil).candidate)
+        try commit("k1", "Agent Sign release: 1.6.0", onto: base)
+        XCTAssertTrue(try UpdateWorker.check(s, pending: nil).candidate)
+    }
+
+    /// A signed commit from before a key was added, on a branch that never changed the keys. It removes nothing, on the branch or
+    /// after somebody takes it off.
+    func testAnOldBranchIsNoKeyChange() throws {
+        for signed in [true, false] {
+            _ = try twoKeys()
+            try sh("cd r; git checkout -q -b side; echo y > g; git add g; git -c user.signingkey=\"$(cd .. && pwd)/k1\" commit -q -S -m feature; git checkout -q main")
+            let base = try commit("k1", "Agent Sign release: 1.5.1", signers: ["k1", "k2", "k3"]), s = cloneSource(base)
+            try sh("git -C clone fetch -q")
+            try pin("k1", "k2", "k3")
+            try sh("cd r; git -c user.signingkey=\"$(cd .. && pwd)/k1\" merge -q --no-ff \(signed ? "-S" : "--no-gpg-sign") -m merge side")
+            if signed {
+                try commit("k3", "Agent Sign release: 1.6.0")
+                XCTAssertTrue(try UpdateWorker.check(s, pending: nil).candidate)
+            } else {
+                try sh("cd r; echo '# x' >> allowed_signers")
+                try commit("", "change the file")
+                XCTAssertThrowsError(try UpdateWorker.check(s, pending: nil))
+            }
+            XCTAssertEqual(try seenRefs.filter { !$0.isEmpty }, [])
+            try commit("k3", "Agent Sign release: 1.6.1", onto: base)
+            XCTAssertTrue(try UpdateWorker.check(s, pending: nil).candidate, "signed: \(signed)")
+        }
+    }
+
+    /// Helpers in r: K <key>, ci <key or empty> <message>, mg <key or empty> <parent> <parent> (a merge with the file as it is).
+    private let branches = """
+    s() { echo "o namespaces=\\"git\\" $(cut -d' ' -f1,2 ../$1.pub)"; }
+    K() { echo "$(cd .. && pwd)/$1"; }
+    ci() { git add -A; if [ -n "$1" ]; then git -c user.signingkey="$(K $1)" commit -q --allow-empty -S -m "$2"; else git commit -q --allow-empty --no-gpg-sign -m "$2"; fi; }
+    mg() { k=$1; git add -A; t=$(git write-tree); if [ -n "$k" ]; then x=$(git -c user.signingkey="$(K $k)" commit-tree -S"$(K $k)" -p $2 -p $3 -m m $t); else x=$(git commit-tree --no-gpg-sign -p $2 -p $3 -m m $t); fi; git reset -q --hard $x; }
+    cd r
+
+    """
+
+    /// A signed merge on a side branch drops k2. Its other parent is older than the installed commit. The removal counts, also
+    /// after the branch is rewritten.
+    func testARemovalInAMergeOnASideBranchCounts() throws {
+        for rewrite in [false, true] {
+            let x = try twoKeys(), base = try commit("k1", "Agent Sign release: 1.5.1")
+            try sh("git -C clone fetch -q")
+            let s = cloneSource(base)
+            try sh(branches + """
+            git checkout -q -b side \(x)~1; echo y > g; ci k1 feature; P=$(git rev-parse HEAD); mg k1 $P \(x); R=$(git rev-parse HEAD)
+            git checkout -q main; s k1 > allowed_signers; mg '' \(base) $R
+            """)
+            if rewrite { XCTAssertThrowsError(try UpdateWorker.check(s, pending: nil)) }
+            try commit("k2", "Agent Sign release: 1.6.0", signers: ["k1", "k2"], onto: rewrite ? base : nil)
+            refuses(s, rewrite ? "changed the signing keys, and it is gone" : "revoked the key", "rewrite: \(rewrite)")
+        }
+    }
+
+    /// A branch that took main in between two new keys, and that never changed the file itself.
+    func testALongBranchIsNoKeyChange() throws {
+        for signed in [true, false] {
+            let x = try twoKeys(), base = try commit("k1", "Agent Sign release: 1.5.1", signers: ["k1", "k2", "k3"])
+            try sh("git -C clone fetch -q")
+            let s = cloneSource(base)
+            try pin("k1", "k2", "k3")
+            try sh(branches + """
+            git checkout -q -b side \(x)~1; echo y > g; ci k1 feature; git -c user.signingkey="$(K k1)" merge -q --no-ff -S -m sync \(x); git checkout -q main
+            git -c user.signingkey="$(K k1)" merge -q --no-ff \(signed ? "-S" : "--no-gpg-sign") -m merge side; \(signed ? ":" : "echo '# x' >> allowed_signers; ci '' touch")
+            """)
+            if signed {
+                try commit("k3", "Agent Sign release: 1.6.0")
+                XCTAssertTrue(try UpdateWorker.check(s, pending: nil).candidate)
+            } else {
+                XCTAssertThrowsError(try UpdateWorker.check(s, pending: nil))
+            }
+            try commit("k1", "Agent Sign release: 1.6.1", onto: base)
+            XCTAssertTrue(try UpdateWorker.check(s, pending: nil).candidate, "signed: \(signed)")
+        }
+    }
+
+    /// A signed commit of the owner from another repo says nothing about the keys of this one.
+    func testACommitOfAnotherRepoIsNoKeyChange() throws {
+        for repaired in [true, false] {
+            let base = try twoKeys(), s = cloneSource(base)
+            try sh("rm -rf other; git init -q other; cp r/.git/config other/.git/config")
+            try sh(branches + """
+            (cd ../other; echo hi > README; ci k1 other); git fetch -q ../other HEAD
+            git merge -q --no-gpg-sign --no-ff --allow-unrelated-histories -s ours -m merge FETCH_HEAD; echo '# x' >> allowed_signers; ci '' touch
+            """)
+            XCTAssertThrowsError(try UpdateWorker.check(s, pending: nil))
+            try commit("k1", "Agent Sign release: 1.6.0", onto: repaired ? base : nil)
+            XCTAssertTrue(try UpdateWorker.check(s, pending: nil).candidate, "repaired: \(repaired)")
+        }
+    }
+
+    /// Main took a part of the branch, and the branch then took an older main. So there are two merge bases, with different
+    /// keys. A merge on the branch that keeps all of them removes nothing. One that drops k2 counts, also after a rewrite.
+    func testCrossedMerges() throws {
+        for drop in [false, true] {
+            let x = try twoKeys()
+            try sh(branches + "git checkout -q -b side \(x)~1; echo y > g; ci k1 feature; git checkout -q main; git merge -q --no-gpg-sign --no-ff -m part side")
+            let base = try commit("k1", "Agent Sign release: 1.5.1", signers: ["k1", "k2", "k3"]), s = cloneSource(base)
+            try sh("git -C clone fetch -q")
+            try pin("k1", "k2", "k3")
+            let bases = try sh(branches + """
+            git checkout -q side; P=$(git rev-parse HEAD); { s k1; \(drop ? ":" : "s k2"); } > allowed_signers; mg k1 $P \(x); R=$(git rev-parse HEAD)
+            git merge-base --all \(base) $R; git checkout -q main; { s k1; s k2; s k3; } > allowed_signers; mg '' \(base) $R; echo '# x' >> allowed_signers; ci '' touch
+            """)
+            XCTAssertEqual(bases.count, 2)
+            XCTAssertThrowsError(try UpdateWorker.check(s, pending: nil))
+            try commit("k2", "Agent Sign release: 1.6.0", onto: base)
+            if drop {
+                refuses(s, "changed the signing keys, and it is gone", "after the rewrite")
+            } else {
+                XCTAssertTrue(try UpdateWorker.check(s, pending: nil).candidate)
+            }
+        }
+    }
+
+    /// An old branch of the owner, and commits of a stranger that change the file and put it back, in one release.
+    func testAnOldBranchBesideAStrangersCommitsRevokesNothing() throws {
+        let base = try twoKeys(), s = cloneSource(base)
+        try sh(branches + """
+        git checkout -q -b side HEAD~1; echo y > g; ci k1 feature; git checkout -q main
+        git -c user.signingkey="$(K k1)" merge -q --no-ff -S -m merge side
+        cp allowed_signers ../keep; s k3 > allowed_signers; ci k3 one; cp ../keep allowed_signers; ci k3 two
+        """)
+        try commit("k2", "Agent Sign release: 1.6.0")
+        XCTAssertTrue(try UpdateWorker.check(s, pending: nil).candidate)
+    }
+
+    /// Back to a version from before k2 came. The owner deletes k2 by hand, and the Mac starts again. k2 stays out.
+    func testAKeyDeletedAfterAWayBackStaysDeleted() throws {
+        for restart in [false, true] {
+            let two = try twoKeys(), s = cloneSource(two)
+            var back = s
+            back.commit = try sh("git -C clone rev-parse \(two)~1")[0]
+            let next = try commit("k1", "Agent Sign release: 1.6.0")
+            try sh("git -C clone fetch -q")
+            for u in [UpdateWorker.releasedSignersURL, UpdateWorker.releasedCommitURL, UpdateWorker.installedCommitURL] { try? fm.removeItem(at: u) }
+            UpdateWorker.noteReleasedSigners(s)
+            try UpdateWorker.writeSource(s, commit: back.commit)
+            try pin("k1")
+            if restart { UpdateWorker.noteReleasedSigners(back) }
+            XCTAssertEqual(UpdateWorker.pinSigners(back, commit: next), .pinned)
+            XCTAssertEqual(UpdateLogic.signerKeys(try Data(contentsOf: UpdateWorker.signersURL)).count, 1, "restart: \(restart)")
+        }
+    }
+
+    /// Commits of a stranger change the keys and change them back. ssh-keygen has odd words for them: a date after the year 9999,
+    /// and a signature type with a line break. They stop nothing, on the branch or after the owner takes them off.
+    func testOddCommitsOfAStrangerStopNothing() throws {
+        func field(_ d: Data) -> Data { withUnsafeBytes(of: UInt32(d.count).bigEndian) { Data($0) } + d }
+        func text(_ s: String) -> Data { field(Data(s.utf8)) }
+        for odd in ["date", "type"] {
+            for redirect in [">", ">>"] {
+                let base = try twoKeys(), s = cloneSource(base)
+                try sh("ssh-keygen -q -t rsa -b 2048 -N '' -f k3r")
+                let key = Data(base64Encoded: try sh("cut -d' ' -f2 k3r.pub")[0])!
+                let blob = Data("SSHSIG".utf8) + Data([0, 0, 0, 1]) + field(key) + text("git") + field(Data()) + text("sha512") + field(text("\nx") + field(Data(count: 256)))
+                try sh("""
+                dated() { GIT_COMMITTER_DATE='@253500000000 +0000' git -c user.signingkey="$(cd .. && pwd)/k3" commit -q -S -m x; }
+                raw() { w="T <t@example.com> 1700000000 +0000"
+                  git reset -q --hard "$(printf 'tree %s\\nparent %s\\nauthor %s\\ncommitter %s\\ngpgsig -----BEGIN SSH SIGNATURE-----\\n %s\\n -----END SSH SIGNATURE-----\\n\\nx\\n' "$(git write-tree)" "$(git rev-parse HEAD)" "$w" "$w" "\(blob.base64EncodedString())" | git hash-object -t commit -w --stdin)"; }
+                cd r; git checkout -q -b pr; cp allowed_signers ../keep
+                echo "x $(cut -d' ' -f1,2 ../k3.pub)" \(redirect) allowed_signers; git add -A; \(odd == "date" ? "dated" : "raw")
+                cp ../keep allowed_signers; git add -A; \(odd == "date" ? "dated" : "raw")
+                git checkout -q main; git -c user.signingkey="$(cd .. && pwd)/k1" merge -q --no-ff -S -m merge pr
+                """)
+                try commit("k1", "Agent Sign release: 1.6.0")
+                XCTAssertTrue(try UpdateWorker.check(s, pending: nil).candidate, "\(odd) \(redirect)")
+                try commit("k1", "Agent Sign release: 1.6.1", onto: base)
+                XCTAssertTrue(try UpdateWorker.check(s, pending: nil).candidate, "\(odd) \(redirect), taken off")
+            }
+        }
+    }
+
+    /// The removal comes in only by a merge that takes the file of an older side branch.
+    func testARemovalByAMergeCounts() throws {
+        let ids = try sh(repoScript + """
+        git branch side; { s k1; s k2; } > allowed_signers; c k1 'Agent Sign release: 1.5.0'; git clone -q . ../clone
+        git checkout -q side; echo 1 > g; git add g; git commit -q --no-gpg-sign -m side; git checkout -q main
+        git merge -q --no-commit --no-ff side >/dev/null 2>&1; s k1 > allowed_signers; c k1 'Merge and remove k2'
+        """)
+        try pin("k1", "k2")
+        let s = cloneSource(ids[1])
+        XCTAssertTrue(try UpdateWorker.check(s, pending: nil).unreleased)
+        try commit("k2", "Agent Sign release: 1.6.0")
+        refuses(s, "revoked the key", "on the branch")
+        try commit("k2", "Agent Sign release: 1.6.0", onto: ids[1])
+        refuses(s, "changed the signing keys", "rewritten")
+    }
+
+    /// The desk before this one, or a fetch by hand, saw the removal.
+    func testARemovedKeyThatOnlyTheCloneSaw() throws {
+        let base = try twoKeys(), s = cloneSource(base)
+        try commit("k1", "Remove k2", signers: ["k1"])
+        try sh("git -C clone fetch -q")
+        try commit("k2", "Agent Sign release: 1.6.0", onto: base)
+        refuses(s, "changed the signing keys", "the fetch forgot the removal")
+    }
+
+    /// The owner adds the key again later, and installs that release.
+    func testAKeyThatComesBackWorksAfterTheInstall() throws {
+        let base = try twoKeys()
+        try commit("k1", "Remove k2", signers: ["k1"])
+        _ = try UpdateWorker.check(cloneSource(base), pending: nil)
+        let back = try commit("k1", "Agent Sign release: 1.6.0", signers: ["k1", "k2"])
+        XCTAssertTrue(try UpdateWorker.check(cloneSource(base), pending: nil).candidate)
+        try commit("k2", "Agent Sign release: 1.7.0")
+        refuses(cloneSource(base), "revoked the key", "not before the install")
+        XCTAssertTrue(try UpdateWorker.check(cloneSource(back), pending: nil).candidate)
+    }
+
+    /// The removed key signed the release that removes it, so the pinned file still has it.
+    func testAKeyThatTheInstalledVersionRemovedSignsNoUpdate() throws {
+        _ = try twoKeys()
+        let installed = try commit("k1", "Agent Sign release: 1.6.0", signers: ["k2"])
+        try Data(installed.utf8).write(to: UpdateWorker.pendingPinURL)
+        let s = cloneSource(installed)
+        try sh("git -C clone fetch -q")
+        UpdateWorker.finishPin(s)
+        XCTAssertEqual(try pinned().split(separator: "\n").count, 2)
+        // The installed version stays the target of the other parts.
+        XCTAssertEqual(try UpdateWorker.check(s, pending: nil).target?.commit, installed)
+        try commit("k1", "Agent Sign release: 1.7.0")
+        refuses(s, "a key that is in both files", "a release of the removed key")
+        try commit("k2", "Agent Sign release: 1.7.1")
+        XCTAssertTrue(try UpdateWorker.check(s, pending: nil).candidate)
+        // No key is in both files: the message has the way out.
+        try pin("k1")
+        try commit("k1", "Agent Sign release: 1.7.2")
+        refuses(s, "check out \(UpdateLogic.short(installed)), and run ./install.sh --mac --repin", "no key in both")
+        XCTAssertTrue(try XCTUnwrap(UpdateWorker.signersNote(s)).contains("--repin"))
+    }
+
+    /// A version that crashed goes back, and its signers stay pinned. The version before it never had the new key, so that
+    /// key is not a removed one: it can sign the repair.
+    func testAfterARollbackANewKeySignsTheRepair() throws {
+        let base = try twoKeys()
+        try commit("k1", "Agent Sign release: 1.6.0", signers: ["k1", "k3"])
+        try pin("k1", "k3")
+        try commit("k3", "Agent Sign release: 1.6.1")
+        XCTAssertTrue(try UpdateWorker.check(cloneSource(base), pending: nil).candidate)
+    }
+
+    /// The documented step: without the line in the pinned file, nothing is built and nothing installs, also a version that
+    /// a check offered before.
+    @MainActor
+    func testWithoutTheLineInThePinnedFileNothingRuns() async throws {
+        let (u, ids) = try await preparable()
+        try pin("k2")
+        await u.prepare()
+        let r = await u.installDesk(ids[1])
+        XCTAssertEqual(r, .failed)
+        XCTAssertEqual(builds, 0)
+    }
+
+    /// A check found the release, and then the owner turned the checks off.
+    @MainActor
+    func testWithTheChecksOffNothingIsBuilt() async throws {
+        let (u, ids) = try await preparable()
+        u.checksByItself = { false }
+        await u.tick()
+        try await Task.sleep(nanoseconds: 1_500_000_000)
+        XCTAssertFalse(u.isPreparing)
+        XCTAssertEqual(builds, 0)
+        // They go off while the build waits for its start.
+        final class Switch: @unchecked Sendable { var on = true }
+        let checks = Switch()
+        u.checksByItself = { checks.on }
+        u.battery = { checks.on = false; return nil }
+        await u.prepare()
+        XCTAssertEqual(builds, 0)
+        checks.on = true
+        u.battery = { nil }
+        await u.prepare()
+        XCTAssertEqual(u.prepared, ids[1])
+    }
+
+    /// git ends with 1 also when ssh-keygen cannot work. That is no answer about the commit.
+    func testAToolThatFailsIsNoAnswer() throws {
+        let ids = try sh(repoScript + "c k2 other; c '' unsigned")
+        try pin("k1")
+        let s = source(ids[0]), nowhere = dir.appendingPathComponent("nowhere")
+        func check(_ id: String, _ file: URL = UpdateWorker.signersURL) -> [Bool] {
+            let v = UpdateWorker.verifySignature(s, commit: id, signers: file)
+            return [v.ok, v.failed]
+        }
+        XCTAssertEqual(ids.map { check($0) }, [[true, false], [false, false], [false, false]])
+        XCTAssertEqual(check(ids[1], nowhere), [false, true], "a signers file that is not there")
+        let tmp = ProcessInfo.processInfo.environment["TMPDIR"]
+        setenv("TMPDIR", nowhere.path, 1)
+        defer { if let tmp { setenv("TMPDIR", tmp, 1) } else { unsetenv("TMPDIR") } }
+        XCTAssertEqual(ids.map { check($0) }, [[false, true], [false, true], [false, false]], "no folder for temporary files")
+    }
+
+    /// Only a change of the keys that a trusted key signed stays saved, so nobody else can add to them, and an old one goes.
+    func testWhatAFetchSaves() throws {
+        let base = try twoKeys(), s = cloneSource(base)
+        _ = try UpdateWorker.check(s, pending: nil)
+        XCTAssertEqual(try seenRefs, [])
+        let removal = try commit("k1", "Remove k2", signers: ["k1"])
+        _ = try UpdateWorker.check(s, pending: nil)
+        XCTAssertEqual(try seenRefs, [removal])
+        for i in 0..<3 {
+            try commit("", "junk \(i)", signers: ["k3"], onto: i == 2 ? removal : base)
+            XCTAssertThrowsError(try UpdateWorker.check(s, pending: nil))
+            XCTAssertEqual(try seenRefs, [removal])
+        }
+        let release = try commit("k1", "Agent Sign release: 1.6.0", onto: removal)
+        XCTAssertTrue(try UpdateWorker.check(s, pending: nil).candidate)
+        XCTAssertEqual(try seenRefs, [removal])
+        _ = try UpdateWorker.check(cloneSource(release), pending: nil)
+        XCTAssertEqual(try seenRefs, [], "it is installed")
+
+        // Two changes that no other one contains, below a commit of a stranger.
+        let one = try commit("k1", "one", signers: ["k3"])
+        try sh("cd r; git branch side \(release); git checkout -q side")
+        let two = try commit("k1", "two", signers: ["k2"])
+        try sh("cd r; git checkout -q main; git merge -q --no-gpg-sign -s ours -m merge side")
+        XCTAssertThrowsError(try UpdateWorker.check(cloneSource(release), pending: nil))
+        XCTAssertEqual(try seenRefs.sorted(), [one, two].sorted())
+        // A trusted key made too many: closed, with the way out.
+        UpdateWorker.maxKeyChanges = 1
+        defer { UpdateWorker.maxKeyChanges = 50 }
+        refuses(cloneSource(release), "--repin", "too many")
+    }
+
+    /// git cannot read a commit on the branch, so there is no answer. When the owner takes it off, the updates go on.
+    func testACommitThatGitCannotReadDoesNotStay() throws {
+        let base = try twoKeys(), s = cloneSource(base)
+        try sh("""
+        cd r; echo "o $(cut -d' ' -f1,2 ../k3.pub)" > allowed_signers; git add -A; w="T <t@example.com>"
+        git reset -q --hard "$(printf 'tree %s\\nparent %s\\nauthor %s 1700000000 +0000\\ncommitter %s 99999999999999999999999 +0000\\ngpgsig -----BEGIN SSH SIGNATURE-----\\n AAAA\\n -----END SSH SIGNATURE-----\\n\\nx\\n' "$(git write-tree)" "$(git rev-parse HEAD)" "$w" "$w" | git hash-object -t commit -w --stdin --literally)"
+        """)
+        try commit("k1", "Agent Sign release: 1.6.0", signers: ["k1", "k2"])
+        try XCTSkipUnless(UpdateWorker.verifySignature(source(base), commit: "HEAD~1", signers: UpdateWorker.signersURL).status == 128, "this git reads the date")
+        XCTAssertThrowsError(try UpdateWorker.check(s, pending: nil))
+        try commit("k1", "Agent Sign release: 1.6.1", onto: base)
+        XCTAssertTrue(try UpdateWorker.check(s, pending: nil).candidate)
+        XCTAssertEqual(try seenRefs, [])
+    }
+
+    /// --repin of install.sh leaves origin/main as it is. The next fetch must not save it again.
+    func testARepinForgetsWhatTheCloneSaw() throws {
+        let base = try twoKeys(), s = cloneSource(base)
+        try commit("k2", "Remove k1", signers: ["k2"])
+        try sh("git -C clone fetch -q; git -C clone update-ref refs/agent-sign/repinned refs/remotes/origin/main")
+        try commit("k1", "Agent Sign release: 1.6.0", onto: base)
+        XCTAssertTrue(try UpdateWorker.check(s, pending: nil).candidate)
+    }
+
+    /// The owner deletes the line of k2. A release of the good key still names it.
+    func testAKeyThatTheOwnerDeletedStaysDeleted() throws {
+        _ = try twoKeys()
+        func install(_ id: String) throws {
+            try Data(id.utf8).write(to: UpdateWorker.pendingPinURL)
+            UpdateWorker.finishPin(source(id))
+        }
+        func keys() throws -> [String] {
+            let all = try pinned()
+            return try ["k1", "k2", "k3"].filter { all.contains(try sh("cut -d' ' -f2 \($0).pub")[0]) }
+        }
+        try install(try commit("k1", "Agent Sign release: 1.6.0"))
+        XCTAssertEqual(try keys(), ["k1", "k2"])
+        try pin("k1")
+        // Two releases that still name it. The second one adds a key.
+        try install(try commit("k1", "Agent Sign release: 1.6.1"))
+        XCTAssertEqual(try keys(), ["k1"])
+        let added = try commit("k1", "Agent Sign release: 1.6.2", signers: ["k1", "k2", "k3"])
+        try install(added)
+        XCTAssertEqual(try keys(), ["k1", "k3"], "a new key comes in as before")
+        XCTAssertTrue(try XCTUnwrap(UpdateWorker.signersNote(source(added))).contains("stays deleted"))
+        XCTAssertThrowsError(try UpdateWorker.verify(source(added), newest: try commit("k2", "Agent Sign release: 1.6.3")))
+        // The deleted key cannot stop the updates of the others.
+        try commit("k2", "Remove k1", signers: ["k2"], onto: added)
+        XCTAssertTrue(try UpdateWorker.verify(source(added), newest: try commit("k1", "Agent Sign release: 1.6.4", signers: ["k1", "k3"])))
+        // A release removes it, and a later one adds it on purpose.
+        try install(try commit("k1", "Agent Sign release: 1.7.0", signers: ["k1", "k3"], onto: added))
+        try install(try commit("k1", "Agent Sign release: 1.8.0", signers: ["k1", "k2", "k3"]))
+        XCTAssertEqual(try keys(), ["k1", "k2", "k3"])
+    }
+
+    /// The first start after an older desk, or an older install.sh.
+    func testTheFirstStartSavesTheSignersOfTheRelease() throws {
+        let base = try twoKeys(), s = source(base), saved = UpdateWorker.releasedSignersURL
+        // An install stopped before its pin: k2 can be a new key.
+        try pin("k1")
+        try Data(base.utf8).write(to: UpdateWorker.pendingPinURL)
+        UpdateWorker.noteReleasedSigners(s)
+        XCTAssertFalse(fm.fileExists(atPath: saved.path))
+        try fm.removeItem(at: UpdateWorker.pendingPinURL)
+        // The pinned file does not verify this version, so its signers were never pinned.
+        try pin("k3")
+        UpdateWorker.noteReleasedSigners(s)
+        XCTAssertFalse(fm.fileExists(atPath: saved.path))
+        // The owner deleted k2 before.
+        try pin("k1")
+        UpdateWorker.noteReleasedSigners(s)
+        XCTAssertEqual(UpdateWorker.removedByOwner().count, 1)
+        // An older desk pinned a later release, and did not know this file.
+        let next = try commit("k1", "Agent Sign release: 1.6.0", signers: ["k1", "k3"])
+        try pin("k1", "k3")
+        UpdateWorker.noteReleasedSigners(source(next))
+        XCTAssertEqual(UpdateWorker.removedByOwner(), [])
+        XCTAssertEqual(try String(contentsOf: saved, encoding: .utf8), try pinned())
+    }
+
+    /// A stranger can write any bytes as an SSH signature. git or ssh-keygen must always give an answer, or the commit could
+    /// stop the updates.
+    func testNoSSHSignatureIsWithoutAnAnswer() throws {
+        let ids = try sh(repoScript)
+        try pin("k1")
+        try sh("cd r; git cat-file commit HEAD > ../good; sed -n '/^gpgsig/,/END SSH/p' ../good | sed 's/^gpgsig //;s/^ //' | sed '1d;$d' | tr -d '\\n' | base64 -D > ../sig")
+        let blob = try Data(contentsOf: dir.appendingPathComponent("sig")), good = try String(contentsOf: dir.appendingPathComponent("good"), encoding: .utf8)
+        // SSHSIG, version, key, namespace, reserved, hash, signature.
+        func field(_ d: Data) -> Data { withUnsafeBytes(of: UInt32(d.count).bigEndian) { Data($0) } + d }
+        func text(_ s: String) -> Data { field(Data(s.utf8)) }
+        let head = Data(blob.prefix(10)), key = Data(blob[10..<65]), hash = text("sha512"), end = Data(blob.suffix(87))
+        XCTAssertEqual(head + key + text("git") + field(Data()) + hash + end, blob)
+        var cases: [(String, Data)] = [
+            ("version", Data("SSHSIG".utf8) + Data([0, 0, 0, 9]) + blob.dropFirst(10)), ("magic", Data("x".utf8) + blob.dropFirst()),
+            ("namespace", head + key + text("file") + field(Data()) + hash + end), ("trailing", blob + Data([0])), ("empty", Data()),
+            ("hash", head + key + text("git") + field(Data()) + text("md5") + end), ("other hash", head + key + text("git") + field(Data()) + text("sha256") + end),
+            ("lines in the hash", head + key + text("git") + field(Data()) + text("a\"\nerror: cannot run\n\n\u{1b}[2J") + end),
+            ("key type", head + field(text("ssh-nothing") + field(Data(count: 32))) + blob.dropFirst(65)),
+            ("no signature", blob.dropLast(87) + field(Data())), ("signature type", blob.dropLast(87) + field(text("ssh-rsa") + field(Data(count: 64)))),
+            ("short signature", blob.dropLast(87) + field(text("ssh-ed25519") + field(Data(count: 3)))),
+            ("a point off the curve", head + field(text("ecdsa-sha2-nistp256") + text("nistp256") + field(Data([4]) + Data(repeating: 7, count: 64))) + blob.dropFirst(65)),
+            ("a small RSA key", head + field(text("ssh-rsa") + field(Data([3])) + field(Data([0x7f, 1, 1]))) + blob.dropFirst(65)),
+        ]
+        for i in stride(from: 0, to: blob.count, by: 7) { var b = blob; b[i] ^= 0x41; cases.append(("byte \(i)", b)) }
+        for n in stride(from: 1, to: blob.count, by: 31) { cases.append(("the first \(n) bytes", blob.prefix(n))) }
+        let start = try XCTUnwrap(good.range(of: "gpgsig ")), stop = try XCTUnwrap(good.range(of: "-----END SSH SIGNATURE-----"))
+        func verdict(_ name: String, _ lines: [String]) throws {
+            let object = good[..<start.lowerBound] + "gpgsig " + lines.joined(separator: "\n ") + good[stop.upperBound...]
+            try object.write(to: dir.appendingPathComponent("object"), atomically: true, encoding: .utf8)
+            let id = try sh("cd r; git hash-object -t commit -w --stdin --literally < ../object")[0]
+            let v = UpdateWorker.verifySignature(source(ids[0]), commit: id, signers: UpdateWorker.signersURL)
+            XCTAssertFalse(v.ok, name)
+            XCTAssertFalse(v.failed, "\(name): \(v.output)")
+        }
+        let first = "-----BEGIN SSH SIGNATURE-----", last = "-----END SSH SIGNATURE-----"
+        for (name, b) in cases { try verdict(name, [first, Data(b).base64EncodedString(), last]) }
+        try verdict("no base64", [first, "%%%%", last])
+        try verdict("no end", [first, "AAAA"])
+        try verdict("only the start", [first + "x"])
+    }
+
+    /// ssh-keygen cannot use a line of the file that a stranger wrote. That is an answer too.
+    func testADamagedSignersFileOfAStrangerStopsNothing() throws {
+        for line in ["x", "o ssh-ed25519 nothing", "o ssh-ed25519 AAAA", "o what $(cat ../k1.pub)", "o namespaces=\\\"git $(cat ../k1.pub)", "\\001\\377",
+                     "!o,o $(cat ../k1.pub)", "o namespaces=\\\"file\\\" $(cat ../k1.pub)", "o valid-before=\\\"20200101\\\" $(cat ../k1.pub)", "o cert-authority $(cat ../k1.pub)"] {
+            try sh("rm -rf r k1* k2*")
+            let ids = try sh(repoScript + """
+            printf "\(line)\\n" > allowed_signers; c '' stranger
+            s k1 > allowed_signers; c k1 'Agent Sign release: good'
+            """)
+            try pin("k1")
+            XCTAssertTrue(try UpdateWorker.verify(source(ids[0]), newest: ids[2]), line)
+        }
+    }
+
+    /// What git and ssh-keygen (OpenSSH 8.9 to 10.6) print with exit code 1. The relay has the same texts in update_test.sh.
+    func testClearRefusals() {
+        let file = "/x/signers", good = "Good \"git\" signature with ED25519 key SHA256:x", no = "No principal matched.", bad = "Could not verify signature."
+        for l in [[good, no], [good, "\(file):1: invalid key\r", no], [good, "\(file):1: invalid key\r", "sig_find_principals: sshsig_find_principal: invalid format\r", no],
+                  [bad], [bad, "Signature verification failed: incorrect signature\r"], [bad, "Signature verification failed: error in libcrypto\r"],
+                  [bad, "Signature verification failed: invalid argument\r"], [bad, no, "Signature verification failed: incorrect signature\r"],
+                  [bad, "Couldn't parse signature: missing footer\r", "sig_find_principals: sshsig_armor: invalid format\r", no],
+                  [bad, "sig_find_principals: sshsig_get_pubkey: unknown or unsupported key type\r", no],
+                  [bad, "\(file):1: key is not permitted for use in signature namespace \"git\"\r"], [bad, "\(file):3: key has expired: verify time a > valid-before b\r"],
+                  [bad, "Couldn't read signature file: invalid format\r", no],
+                  [bad, "Couldn't verify signature: unsupported RSA signature algorithm x: memory allocation failed\r"],
+                  [bad, "sshsig_check_hashalg: unsupported hash algorithm \"x: memory allocation failed\"\r"],
+                  [bad, "Couldn't verify signature: unsupported RSA signature algorithm", "error: x"], [bad, "Invalid \"verify-time\" option", no, "Invalid \"verify-time\" option"]] {
+            XCTAssertTrue(UpdateLogic.isClearRefusal(l.joined(separator: "\n"), signers: file), "\(l)")
+        }
+        for l in [[""], [good], ["error: could not create temporary file: No space left on device"], ["error: cannot run /usr/bin/ssh-keygen: No such file or directory"],
+                  ["error: ssh-keygen died of signal 11", good], ["error: ssh-keygen died of signal 9", bad],
+                  [good, "Unable to open allowed keys file \"\(file)\": Too many open files\r", "sig_find_principals: sshsig_find_principal: Too many open files\r", no],
+                  [good, "Unable to read allowed keys file \"\(file)\": Input/output error\r", no],
+                  [good, "Couldn't read signature file: No such file or directory\r", no], [bad, "Couldn't read signature file: Invalid argument\r"],
+                  [good, "sig_find_principals: sshsig_get_pubkey: memory allocation failed\r", no], [bad, "Signature verification failed: memory allocation failed\r"],
+                  [bad, "Couldn't read signature file: Input/output error\r", no, "sshsig_check_hashalg: unsupported hash algorithm \"x\"\r"],
+                  [bad, "sshsig_wrap_verify: sshbuf_new failed\r"], [bad, "sshsig_dearmor: sshbuf_new() failed\r"], [bad, "hash_file: read: Input/output error\r"],
+                  [bad, "sshsig_verify_fd: hash_file: unexpected internal error\r"], ["/usr/bin/ssh-keygen: error while loading shared libraries: libcrypto.so.3"]] {
+            XCTAssertFalse(UpdateLogic.isClearRefusal(l.joined(separator: "\n"), signers: file), "\(l)")
+        }
+    }
+
     // MARK: The other parts
 
     func testStanding() throws {

@@ -181,7 +181,7 @@ public enum FleetText {
         }
         if f.notes.contains(.signers) {
             return Line(kind: .signers, tone: .gray, title: "The trusted signers differ",
-                        sentence: "Updates still work. This version names other signing keys than this Mac trusts. Open Details to compare them.",
+                        sentence: "This version names other signing keys than this Mac trusts. Open Details to see what it means for updates.",
                         button: .details)
         }
         if let p = parts.first(where: { $0.phase == .signing }) {
@@ -557,9 +557,13 @@ public enum FleetText {
 
     // MARK: - The switch
 
-    /// Only what the switch does not do. Nil: it does what it says.
+    /// Only what the switch does not do. Nil: it does what it says. The switch for the installs does not stop the build in
+    /// advance, and that runs code of the release.
     public static func automatic(_ f: FleetSnapshot) -> String? {
-        f.automatic && f.phone.testFlight && !f.phone.sendsAlone ? "The iPhone app still waits for your \(f.phone.opener)." : nil
+        if f.canUpdate, f.checksByItself, !f.automatic {
+            return "Before your click, a new release is still checked, built, and started once as a test. To stop that, turn off the checks."
+        }
+        return f.automatic && f.phone.testFlight && !f.phone.sendsAlone ? "The iPhone app still waits for your \(f.phone.opener)." : nil
     }
 
     // MARK: - Other places
