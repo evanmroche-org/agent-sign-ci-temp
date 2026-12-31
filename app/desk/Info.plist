@@ -12,6 +12,8 @@
   <key>CFBundleDisplayName</key><string>Agent Sign Desk</string>
   <key>CFBundleExecutable</key><string>agent-sign-desk</string>
   <key>CFBundleIconFile</key><string>AgentSign</string>
+  <!-- The name of the icon in Assets.car. -->
+  <key>CFBundleIconName</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
   <!-- bundle.sh writes these four: the release, the commit count, and the release text and the

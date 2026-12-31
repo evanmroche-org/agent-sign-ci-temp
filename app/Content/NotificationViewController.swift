@@ -83,7 +83,10 @@ final class NotificationViewController: UIViewController, UNNotificationContentE
 
     private static func controller(_ i: NotificationCards.Item) -> RequestController {
         #if DEBUG && targetEnvironment(simulator)
-        if let kind = SampleController.Kind(rawValue: i.rid) { return SampleController.make(kind) }
+        if let kind = SampleController.Kind(rawValue: i.rid) {
+            Sample.fixProcess() // The time zone of the samples, so that a time on the card fits the clock of the pictures.
+            return SampleController.make(kind)
+        }
         #endif
         let cached = i.cached.flatMap { try? JSONDecoder().decode(SignedResponse.self, from: $0) }
         return RequestController(relay: i.relay, requestID: i.rid, cached: cached)
