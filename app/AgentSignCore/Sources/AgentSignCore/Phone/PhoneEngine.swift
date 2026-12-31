@@ -298,8 +298,10 @@ public final class PhoneEngine: ObservableObject {
 
     public func banners(_ rk: String) -> BannerState {
         let s = statuses[rk], path = path(rk)
+        var ticketTo: String?
+        if let key = s?.status.push?.pushKey, let g = services.gateway { ticketTo = TicketSent.name(pushKey: key, gateway: g) }
         let state = BannerState.of(offer(rk), path: path, choice: Store.banners(rk, by: path), status: s?.status, at: s?.at, sent: Store.pushSent(rk),
-                                   token: Store.apnsToken, env: Store.apnsEnv, now: services.now())
+                                   token: Store.apnsToken, env: Store.apnsEnv, ticketTo: ticketTo, now: services.now())
         return state == .noAddress && path == .gateway && tooMany.contains(rk) ? .tooMany : state
     }
 

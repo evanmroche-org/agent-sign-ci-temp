@@ -92,7 +92,7 @@ final class AppModel: ObservableObject {
     /// Nil: only the App Store build asks for the age range.
     let age = AppModel.newAgeSignal()
     /// Nil: only the App Store build with a push service has it, from iOS 26.4.
-    let change = AppModel.newChange()
+    let change = AppModel.significantChange
     private var watches: Set<AnyCancellable> = []
 
     init() {

@@ -175,6 +175,8 @@ struct OutsideLink: View {
                 Spacer(minLength: Theme.Space.s)
                 Icon(.opensSafari, .accessory, color: Theme.Ink.secondary).accessibilityHidden(false).accessibilityLabel("Opens in Safari")
             }
+            .frame(minHeight: Theme.Size.hitArea)
+            .contentShape(Rectangle())
         }
     }
 }

@@ -13,7 +13,8 @@ extension AppModel {
         }, request: {
             guard let front else { throw CancellationError() }
             _ = try await AgeRangeService.shared.requestAgeRange(ageGates: 18, in: front)
-        }, isShowing: { front?.presentedViewController != nil }))
+        // With no scene in front, a window of iOS can be over the app.
+        }, isShowing: { front.map { $0.presentedViewController != nil } ?? true }))
     }
 
     /// Asks iOS for the age range when a law wants it. Never over a request, a sheet, or the demo. A page over the

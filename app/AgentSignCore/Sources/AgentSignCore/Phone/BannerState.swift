@@ -34,12 +34,15 @@ public enum BannerState: Equatable, Sendable {
     public var isWanted: Bool { self == .on || self == .noAddress || self == .failing }
 
     /// `offer`, `status`: what the relay said last, and when. `choice`: the one for `path`. `sent`: what it took last.
-    static func of(_ offer: BannerOffer?, path: BannerPath, choice: Bool?, status: RelayStatus?, at: Date?, sent: PushSent?, token: String?, env: String, now: Date) -> BannerState {
+    /// `ticketTo`: the push key and the service that a ticket must be for now. Nil: the relay did not say its push key yet.
+    static func of(_ offer: BannerOffer?, path: BannerPath, choice: Bool?, status: RelayStatus?, at: Date?, sent: PushSent?, token: String?, env: String, ticketTo: String? = nil, now: Date) -> BannerState {
         if offer == .notPossible { return .notPossible }
         guard let choice else { return .notAsked }
         guard choice else { return .off }
         guard let token, let sent, sent.env == env else { return .noAddress }
         guard path == .gateway ? sent.ticket?.address == TicketSent.name(token) : sent.token == token else { return .noAddress }
+        // The app or the relay has another key since that ticket. The service can refuse the old one.
+        if path == .gateway, let ticketTo, sent.ticket?.to != ticketTo { return .noAddress }
         // The relay drops a ticket at its end. It may not have said so yet.
         if path == .gateway, let t = sent.ticket, TimeInterval(t.ends) <= now.timeIntervalSince1970 { return .noAddress }
         // What the relay said before the last send is old.

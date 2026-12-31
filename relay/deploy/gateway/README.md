@@ -32,6 +32,8 @@ Its proxy can also write its own errors to the log of the app.
   because after a restart every relay is new.
 - After 5000 in an hour, each caller with no good push in the last 24 hours waits too. A stranger with many
   addresses can cause this on purpose.
+- A caller with about 50 live push addresses can use up the default daily cap in a few hours. The alarm says
+  `the daily cap is reached`. Raise `GATEWAY_DAILY_CAP`, and deploy again. The restart also clears the counters.
 - People behind one shared address share its limits. An IPv6 /64 has the limits of one address, and a /48 has
   10 times as much.
 - With 200 open calls, the next one gets `off`. Many addresses together can cause this on purpose.
@@ -150,8 +152,10 @@ Your address now waits for up to an hour. `fly apps restart <app>` ends the wait
   The proxy starts no stopped machine, because `auto_start_machines` is `false`. `fly scale count 0 --app <app>` removes
   all machines in one step. The secret wins over the same name in `[env]`, so the next start or deploy stays off.
 - **Send pushes again:** run `fly secrets unset GATEWAY_OFF --stage --app <app>`, make sure that `fly.toml` has `"0"`, and
-  deploy with the command of step 6. Then check that the count is 1.
-- **Stop pushes with a clear answer to the relays:** set `GATEWAY_OFF` to `"1"` in `fly.toml`, and deploy again.
+  deploy with the command of step 6. A deploy does not start a stopped machine, and the count includes it. So run
+  `fly machine start <machine ID> --app <app>`, and check that `https://<host>/healthz` answers `ok`.
+- **Stop pushes with a clear answer to the relays:** set `GATEWAY_OFF` to `"1"` in `fly.toml`, and deploy again. The machine must
+  run, so start a stopped one.
 - **Open calls:** the service refuses a call above 200 open ones at once. Keep `hard_limit` in `fly.toml` well above
   that. If not, the proxy holds calls back, and the service cannot refuse them.
 - **Never use a key ID again.** Not for another key, and not after you remove the old line. `keygen` takes the

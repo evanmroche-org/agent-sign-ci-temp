@@ -1,9 +1,20 @@
 import AgentSignCore
+import Combine
 import DeclaredAgeRange
 import PermissionKit
 import UIKit
 
 extension AppModel {
+    /// Outside of the model, because iOS can start the app in the background only to give it the answer of a parent.
+    static let significantChange = newChange()
+    private static var noWatch: AnyCancellable?
+
+    /// Each start of the app calls it. A no takes the tickets off the relays, also in the background.
+    static func listenToParent() {
+        noWatch = significantChange?.$gate.filter { $0 == .parent }.sink { _ in Task { await shared.engine.syncPush() } }
+        significantChange?.listen()
+    }
+
     /// Nil before iOS 26.4, which is the first one that says what a significant change needs.
     static func newChange() -> SignificantChange? {
         guard #available(iOS 26.4, *) else { return nil }

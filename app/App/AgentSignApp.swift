@@ -125,6 +125,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         center.setNotificationCategories(Set([(Banners.category, CardText.Banner.hidden), (DemoBanner.category, DemoBanner.hidden)].map {
             UNNotificationCategory(identifier: $0, actions: [], intentIdentifiers: [], hiddenPreviewsBodyPlaceholder: $1, options: [])
         }))
+        AppModel.listenToParent()
         return true
     }
 

@@ -308,6 +308,12 @@ public enum Store {
 
     /// Nil: the owner must be asked again.
     static func setBanners(_ on: Bool?, _ rk: String, by path: BannerPath = .direct) {
+        // `setPushSent` changes the same list from another thread. Without the lock, it could undo a no.
+        pushLock.withLock { keepBanners(on, rk, by: path) }
+    }
+
+    /// Call it with `pushLock`.
+    private static func keepBanners(_ on: Bool?, _ rk: String, by path: BannerPath) {
         var all = bannerChoices(path)
         guard all[rk] != on else { return }
         all[rk] = on
@@ -343,7 +349,7 @@ public enum Store {
             if let mark, mark != pushMarks[rk] ?? 0 { return }
             // A relay that had the address before there was a question has only that as its yes. The new record can be
             // without it, for example while the relay tries the push service.
-            if s != nil, bannerChoices(.direct)[rk] == nil, banners(rk) == true { setBanners(true, rk) }
+            if s != nil, bannerChoices(.direct)[rk] == nil, banners(rk) == true { keepBanners(true, rk, by: .direct) }
             // An older app that comes back must send its token again: that takes the key off the relay.
             if olderTokenSent[rk] != nil { olderTokenSent[rk] = nil }
             if let s {
@@ -389,10 +395,12 @@ public enum Store {
 
     /// The owner said yes to the push service for a relay.
     static var wantsService: Bool { bannerChoices(.gateway).values.contains(true) }
+    /// The owner said no to the push service for a relay.
+    static var refusesService: Bool { bannerChoices(.gateway).values.contains(false) }
     /// Forgets each no to the push service, so that its question comes again.
-    static func askAgainAboutService() { set(choicesKey(.gateway), bannerChoices(.gateway).filter(\.value)) }
+    static func askAgainAboutService() { pushLock.withLock { set(choicesKey(.gateway), bannerChoices(.gateway).filter(\.value)) } }
     /// Forgets each yes to the push service. The next sync takes the ticket off the relay.
-    static func forgetYesToService() { set(choicesKey(.gateway), bannerChoices(.gateway).filter { !$0.value }) }
+    static func forgetYesToService() { pushLock.withLock { set(choicesKey(.gateway), bannerChoices(.gateway).filter { !$0.value }) } }
 
     // MARK: History
 

@@ -16,6 +16,8 @@ final class SignificantChangeTests: XCTestCase {
     private var isShowing = false, isStuck = false
     private var calls: [String] = [], holds: [Bool] = [], releases = 0, failedAsks = 0
     private var parent: AsyncStream<SignificantChange.Answer>.Continuation?
+    /// The notice opens, whatever `window` says.
+    private var noticeWorks = false
     private var needsHang = false, ageHangs = false, ignoresCancel = false
 
     override func setUp() async throws { Store.testDefaults = UserDefaults(suiteName: suite) }
@@ -35,7 +37,10 @@ final class SignificantChangeTests: XCTestCase {
                 while self.ageHangs { await Task.yield() }
                 return try self.isAdult.get()
             },
-            showNotice: { try await self.open("notice") }, askParent: { try await self.open("ask") },
+            showNotice: {
+                if self.noticeWorks { return self.calls.append("notice") }
+                try await self.open("notice")
+            }, askParent: { try await self.open("ask") },
             answers: { self.calls.append("listen"); return AsyncStream { self.parent = $0 } },
             isShowing: { self.isShowing }, wait: { for _ in 0..<5 { await Task.yield() } }))
     }
@@ -430,7 +435,131 @@ final class SignificantChangeTests: XCTestCase {
         let other = change()
         await look(other)
         await answer(true)
-        XCTAssertEqual(other?.gate, .open, "an answer counts before the age is known")
+        XCTAssertEqual(other?.gate, .wait, "an adult can have the iPhone now")
+        await look(other)
+        XCTAssertEqual(calls.last, "age", "somebody waits for the service")
+        XCTAssertEqual(other?.gate, .open)
+        // A no to the service ends that.
+        Store.setBanners(false, "a", by: .gateway)
+        calls = []
+        await look(change())
+        XCTAssertEqual(calls, ["needs", "listen"])
+    }
+
+    // MARK: No step stands for another one
+
+    /// The first age was wrong. The owner corrects it, and iOS then asks no parent.
+    func testAnAdultAfterAQuestionSeesTheNotice() async {
+        (needs, isAdult) = (.success([.parent, .adultNotice]), .success(nil))
+        let c = change()
+        c?.prepare { _ in }
+        await look(c)
+        XCTAssertEqual(c?.gate, .parent)
+        (isAdult, window, calls) = (.success(true), .failure(SignificantChange.NoParentNeeded()), [])
+        c?.askParent { self.failedAsks += 1 }
+        await look(c)
+        XCTAssertEqual(calls, ["ask", "age", "notice"])
+        XCTAssertEqual(c?.gate, .parent, "the notice did not open")
+        XCTAssertEqual(failedAsks, 1)
+        XCTAssertFalse(Store.isDone(.notice))
+        noticeWorks = true
+        c?.askParent { self.failedAsks += 1 }
+        await look(c)
+        XCTAssertEqual(c?.gate, .open)
+        XCTAssertTrue(Store.isDone(.notice))
+        XCTAssertEqual(failedAsks, 1)
+    }
+
+    /// A parent agreed for a child. Now an adult has the iPhone.
+    func testAnAdultAfterAChildSeesTheNotice() async {
+        needs = .success([.parent])
+        let child = change()
+        await look(child)
+        await answer(true)
+        XCTAssertEqual(child?.gate, .open)
+        Store.setBanners(true, "a", by: .gateway)
+        (needs, calls) = (.success([.parent, .adultNotice]), [])
+        let c = change()
+        await look(c, times: 1)
+        XCTAssertEqual(c?.gate, .wait)
+        await look(c)
+        XCTAssertEqual(calls, ["needs", "listen", "age", "notice"])
+        XCTAssertEqual(c?.gate, .open)
+        // The child is back. The yes of the parent still counts.
+        isAdult = .success(false)
+        let back = change()
+        await look(back)
+        XCTAssertEqual(back?.gate, .open)
+        XCTAssertEqual(Store.banners("a", by: .gateway), true)
+    }
+
+    /// iOS wants only a parent, so this is no adult. Declining the age range does not help.
+    func testAChildWhoDeclinesDoesNotKeepTheTicketsOfAnAdult() async {
+        (needs, isAdult) = (.success([.parent]), .success(nil))
+        Store.setDone(.adult, true)
+        Store.setBanners(true, "a", by: .gateway)
+        let c = change()
+        await look(c)
+        XCTAssertEqual(c?.gate, .parent)
+        XCTAssertNil(Store.banners("a", by: .gateway))
+    }
+
+    // MARK: An answer in the background
+
+    /// iOS starts the app only for the answer, so nothing calls `look`.
+    func testAnAnswerBeforeTheNeedsIsKept() async {
+        let c = change()
+        c?.listen()
+        await answer(true)
+        XCTAssertEqual(calls, ["listen"])
+        XCTAssertEqual(c?.gate, .wait, "a yes alone opens nothing")
+        XCTAssertTrue(Store.isDone(.parent))
+        needs = .success([.parent])
+        await look(c)
+        XCTAssertEqual(c?.gate, .open)
+        XCTAssertEqual(calls, ["listen", "needs"], "it listens once")
+        Store.setBanners(true, "a", by: .gateway)
+        // The parent takes it back, again in the background.
+        let next = change()
+        next?.listen()
+        await answer(false)
+        XCTAssertEqual(next?.gate, .parent, "the tickets go at once")
+        XCTAssertNil(Store.banners("a", by: .gateway))
+        next?.askParent { self.failedAsks += 1 }
+        XCTAssertEqual(failedAsks, 1, "not before the needs")
+        await look(next)
+        XCTAssertEqual(next?.gate, .parent)
+    }
+
+    /// iOS can give an old answer again. It says nothing about an adult.
+    func testANoForAnotherPersonTakesNothing() async {
+        Store.setBanners(true, "a", by: .gateway)
+        let c = change()
+        c?.listen()
+        await answer(false)
+        XCTAssertEqual(c?.gate, .wait)
+        await look(c)
+        XCTAssertEqual(c?.gate, .open, "iOS wants nothing")
+        await answer(false)
+        XCTAssertEqual(c?.gate, .open)
+        XCTAssertEqual(Store.banners("a", by: .gateway), true)
+    }
+
+    /// A no and then a yes before the needs. With both needs, an adult can be here.
+    func testAnEarlyNoAndYesDoNotSkipTheAge() async {
+        needs = .success([.parent, .adultNotice])
+        Store.setDone(.parent, true)
+        let c = change()
+        c?.listen()
+        await answer(false)
+        XCTAssertEqual(c?.gate, .parent)
+        await look(c, times: 1)
+        XCTAssertEqual(c?.gate, .wait)
+        await answer(true)
+        XCTAssertEqual(c?.gate, .wait)
+        await look(c)
+        XCTAssertEqual(calls, ["listen", "needs", "age", "notice"])
+        XCTAssertEqual(c?.gate, .open)
     }
 
     func testAnAdultWithBothNeeds() async {

@@ -76,7 +76,8 @@ public final class SignificantChange: ObservableObject {
 
     @Published public private(set) var gate = Gate.wait
     private var work = Work.new(looks: 0)
-    private var needs: Set<Need> = []
+    /// Nil: iOS did not say them since the start.
+    private var needs: Set<Need>?
     private let asks: Asks
     /// The owner wants banners, and waits for the gate.
     private var onReady: ((Bool) -> Void)?
@@ -137,6 +138,7 @@ public final class SignificantChange: ObservableObject {
     public func askParent(failed: @escaping () -> Void) {
         guard gate == .parent else { return }
         guard !isStuck else { return failed() }
+        if case .new = work { return failed() }
         guard case .idle = work else { return }
         onFailedAsk = failed
         work = .ask
@@ -172,33 +174,44 @@ public final class SignificantChange: ObservableObject {
     }
 
     private func settle() {
+        guard let needs else { return }
         guard needs.contains(.parent) else {
             if needs.isEmpty || Store.isDone(.notice) { return open() }
             return work = .window
         }
         listen()
-        if Store.isDone(.parent) { return open() }
+        // With both needs, the person here can be an adult, who must see the notice.
+        if Store.isDone(.parent), !needs.contains(.adultNotice) { return open() }
         // iOS named both, or it said before that a person here needs no parent. Only the age range says who this is, and
         // the app asks for it only when somebody wants the service.
         guard needs.contains(.adultNotice) || Store.isDone(.adult) else { return parentFirst() }
-        work = onReady != nil || Store.wantsService ? .window : .idle
+        // An answer from before the needs does not say who is here now.
+        gate = .wait
+        // After the yes of a parent, somebody waits for the question about the service, until a no to it.
+        work = onReady != nil || Store.wantsService || Store.isDone(.parent) && !Store.refusesService ? .window : .idle
     }
 
     private func openWindows() async throws {
-        if needs.contains(.parent) {
+        if needs?.contains(.parent) == true {
             try mayOpenWindow()
             let isAdult = try await asks.isAdult()
-            // This iPhone had an adult. The relays keep their tickets until the age is clear.
-            if isAdult == nil, Store.isDone(.adult) { throw CancellationError() }
+            // This iPhone had an adult, and iOS says that it can be one now. The relays keep their tickets until the age is clear.
+            if isAdult == nil, Store.isDone(.adult), needsNotice { throw CancellationError() }
             guard isAdult == true else { return Store.isDone(.parent) ? open() : parentFirst() }
             Store.setDone(.adult, true)
         }
-        if needs.contains(.adultNotice), !Store.isDone(.notice) {
-            try mayOpenWindow()
-            try await asks.showNotice()
-            Store.setDone(.notice, true)
-        }
+        try await showNotice()
         open()
+    }
+
+    private var needsNotice: Bool { needs?.contains(.adultNotice) == true }
+
+    /// The notice for an adult, when iOS wants one and it did not open before.
+    private func showNotice() async throws {
+        guard needsNotice, !Store.isDone(.notice) else { return }
+        try mayOpenWindow()
+        try await asks.showNotice()
+        Store.setDone(.notice, true)
     }
 
     /// A card can be on the screen after the call before. Then the step comes again later.
@@ -217,13 +230,15 @@ public final class SignificantChange: ObservableObject {
             try mayOpenWindow()
             guard try await asks.isAdult() == true else { throw NoParentNeeded() }
             Store.setDone(.adult, true)
+            try await showNotice()
             Store.askAgainAboutService()
             open()
         }
     }
 
-    /// The newest answer wins, so this never stops.
-    private func listen() {
+    /// The newest answer wins, so this never stops. The app calls it at each start: for an answer, iOS starts the app in
+    /// the background, where nothing calls `look`.
+    public func listen() {
         guard answers == nil else { return }
         let all = asks.answers()
         answers = Task { [weak self] in
@@ -232,14 +247,21 @@ public final class SignificantChange: ObservableObject {
     }
 
     private func took(_ isYes: Bool) {
+        let had = Store.isDone(.parent)
+        Store.setDone(.parent, isYes)
         if isYes {
             // The parent only allows the service. The owner still answers for each relay.
-            if !Store.isDone(.parent) { Store.askAgainAboutService() }
-            Store.setDone(.parent, true)
-            open()
-        } else {
-            Store.setDone(.parent, false)
-            parentFirst()
+            if !had { Store.askAgainAboutService() }
+            // Before iOS said the needs, or while the app does not know who is here, a yes alone opens nothing.
+            if needs != nil, gate == .parent { return open() }
+            if case .idle = work, gate == .wait { settle() }
+        } else if let needs {
+            // For a person who needs no parent, it changes nothing.
+            if needs.contains(.parent) { parentFirst() }
+        } else if had {
+            // The service was on because of this parent. The needs can come much later, so the tickets go now.
+            Store.forgetYesToService()
+            gate = .parent
         }
     }
 

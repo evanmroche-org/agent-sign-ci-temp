@@ -449,6 +449,41 @@ final class PushGatewayTests: XCTestCase {
         XCTAssertNil(Store.banners(rk))
     }
 
+    /// The record of a push address comes from another thread. It must not undo a no that comes at the same time.
+    func testANoIsNotLost() {
+        let rk = "a", no = PushSent(token: "", env: "production", at: clock)
+        for n in 0..<500 {
+            for r in [rk, "b"] { Store.setBanners(nil, r) }
+            storeAddressOf10(rk)
+            storeAddressOf10("b")
+            // Both threads start at the same moment.
+            let start = DispatchTime.now() + .microseconds(200)
+            DispatchQueue.concurrentPerform(iterations: 2) { i in
+                while DispatchTime.now() < start {}
+                if i == 0 { Store.setBanners(false, rk) } else { for r in [rk, "b"] { Store.setPushSent(no, r) } }
+            }
+            guard Store.banners(rk) == false else { return XCTFail("round \(n) lost the no") }
+        }
+    }
+
+    /// An update of the app brings a new key of the service, and the relay does not take the new ticket.
+    func testATicketForAnOldKeyIsNotOn() async throws {
+        let r = try push.pushRelay(status()), rk = r.fake.relay.rk
+        Store.apnsToken = address
+        Store.setBanners(true, rk, by: .gateway)
+        var e = engine()
+        await e.syncPush()
+        XCTAssertEqual(e.banners(rk), .on)
+        let answers = r.fake.handler
+        r.fake.handler = { $0.path == "/v1/token" ? .json(500, #"{"error":"x"}"#) : answers?($0) }
+        e = engine(Self.gateway("push.example.com", 8, Curve25519.KeyAgreement.PrivateKey().publicKey.rawRepresentation))
+        await e.syncPush()
+        XCTAssertEqual(e.banners(rk), .noAddress)
+        r.fake.handler = answers
+        await e.syncPush()
+        XCTAssertEqual(e.banners(rk), .on)
+    }
+
     // MARK: The end of a ticket
 
     /// The owner who answers only on the notification card must open the app once.

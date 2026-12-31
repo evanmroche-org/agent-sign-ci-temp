@@ -760,11 +760,13 @@ change. iOS 26.4 is the first one that says it.
 - **iOS wants the consent of a parent.** The app forgets each yes to the push service, and takes the tickets off the
   relays. The question about the service says that a parent or guardian must agree first. The owner sends the question
   with the window of Apple. When iOS says that no parent can be asked, the age range must say that this is an adult.
-- **The answer of a parent.** The newest one wins, and only for the same text. After a yes, the app asks the owner about
+- **The answer of a parent.** The newest one wins, and only for the same text. The app listens from each start, because iOS
+  can start it in the background for the answer. A yes that comes before the needs opens nothing by itself. After a yes, the app asks the owner about
   the service again. After a no, the tickets go, and the owner can ask again.
 - **iOS wants both.** Only the age range says which one. The app asks for it when the owner wants banners, or when a relay
   has a yes to the service. It drops the range at once. With no clear answer, the person counts as a minor. When this iPhone
-  did the check for an adult before, the gate waits in place of that, and the relays keep their tickets.
+  did the check for an adult before, the gate waits in place of that, and the relays keep their tickets. An adult always
+  gets the notice, also when a parent agreed on this iPhone before.
 - **An error, or no answer in 10 seconds.** The app reads the needs again after about one minute. A notice that failed
   comes again at the next start, or when the owner wants banners.
 - A window of iOS keeps the screen until its call returns. A request that the owner opens gets the screen before that, when
@@ -1043,6 +1045,7 @@ from the environment. Its log has alarms and totals for each day. It never has a
 ticket, a blob, or a line for one push. `relay/deploy/gateway/README.md` says how to run it.
 
 - The service gives Apple 4 seconds. The relay should wait at least 5 seconds for an answer.
+- A call with an `Origin` header comes from a web page. It gets `bad_request`, and counts for no limit.
 - A copy of a call gets `bad_auth`. A caller over a limit, or over the daily cap, gets `slow_down`. With too many
   open calls it gets `off`, so the relay tries again.
 - Each open call reserves one failure and one dead push address. The service gives them back when the call is

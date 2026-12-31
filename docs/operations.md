@@ -846,7 +846,7 @@ Start with `sudo agent-sign health` and `sudo journalctl -u agent-sign -n 50`.
 | `apns: off, no apns block in the config` | Do the "Push" steps in `relay/README.md` |
 | `BadDeviceToken` in health or the journal | The token is not for that environment, or `topic` is not the app's bundle ID. Check `topic`, then open the app. |
 | `BadEnvironmentKeyIdInToken`, `BadEnvironmentKeyInToken`, `has no sandbox key` | The APNs key covers the other environment. A build from Xcode needs the sandbox. TestFlight and the App Store need production. See "Push" in `relay/README.md`. |
-| `push to device ... is off since ...` | Open the app. When the line stays, check the `apns` block, then pair the device again. |
+| `push to device ... is off since ...` | Open the app. When the line stays, pair the device again. On a relay with an `apns` block, check that block first. |
 | `Cannot reach <relay>`, and the relay is on your Wi-Fi | On the iPhone: Settings, Agent Sign, Local Network |
 | The banner says only `A request is waiting. Open Agent Sign.` | The iPhone was not unlocked since its restart. Unlock it once. |
 | Push times out | A firewall blocks the APNs hosts on port 443. With `push_gateway`, it is the host of the push service. |

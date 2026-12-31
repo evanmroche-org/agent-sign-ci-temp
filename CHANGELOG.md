@@ -12,6 +12,8 @@ release gets fixes.
     banners on. A banner tells you when it is time.
 - **A step before the push service.** Where iOS wants it, the App Store build shows a notice of Apple, or asks a parent or
   guardian, before you can turn on the push service. Nothing else in the app waits for this.
+- **Turn off banners at any time.** The page of a relay has **Turn off…** also when the relay does not have the push
+  address.
 
 ## 1.0.1, 2026-12-30
 

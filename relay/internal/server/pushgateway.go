@@ -6,6 +6,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -125,11 +126,14 @@ func (g *gateway) try(ctx context.Context, key ed25519.PrivateKey, body []byte) 
 		b, err = io.ReadAll(io.LimitReader(resp.Body, gatewayAnswer))
 	}
 	if err != nil {
+		text := networkReason(err)
 		// When the request has ended, the error says nothing about the service.
 		if ctx.Err() == nil {
 			g.answered(false)
+		} else if errors.Is(context.Cause(ctx), errPushExpired) {
+			text = "no answer before the request expired"
 		}
-		return &gatewayError{text: networkReason(err), again: true}
+		return &gatewayError{text: text, again: true}
 	}
 	var a struct {
 		OK    *bool  `json:"ok"`
@@ -223,10 +227,26 @@ func networkReason(err error) string {
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):
 		return "no answer in time"
-	case errors.As(err, &op), errors.As(err, &cert):
+	case errors.As(err, &cert):
+		return certReason(cert.Err)
+	case errors.As(err, &op):
 		return err.Error()
 	}
 	return "the connection broke"
+}
+
+// certReason names the fault of a certificate. Anybody on the way can send one, and the names in it can hold
+// a line break, so its own text must not get into the log.
+func certReason(err error) string {
+	var host x509.HostnameError
+	var bad x509.CertificateInvalidError
+	switch {
+	case errors.As(err, &host):
+		return "its certificate is for another host name"
+	case errors.As(err, &bad) && bad.Reason == x509.Expired:
+		return "its certificate has expired or is not valid yet. Check the clock of this relay"
+	}
+	return "this relay does not trust its certificate"
 }
 
 func minuteUTC(t time.Time) string { return t.UTC().Format("2006-01-02 15:04Z") }
