@@ -85,6 +85,8 @@ final class GalleryUITests: XCTestCase {
         },
         .init(kind: .dynamicType, says: "partially", states: ["detail.about", "detail.settings", "detail.version", "detail.banners.change", "detail.relay.remove__"],
               why: "The same, for a text that the audit read from the picture.", fits: noElement),
+        .init(kind: .dynamicType, says: "partially", states: ["detail.relay", "detail.banners.", "detail.key."],
+              why: "The same, for the rows with a label and a value. Each run names other samples. Looked at in large, xxxLarge and accessibility5: each text grows.", fits: noElement),
 
         // Contrast. ContrastTests measures every color of the app on every surface that it stands on.
         .init(kind: .contrast, why: "A button that is off. WCAG 1.4.3 leaves it out, and a line beside it says what is missing.") { e, _ in
@@ -97,8 +99,14 @@ final class GalleryUITests: XCTestCase {
         },
         .init(kind: .textClipped, states: ["card.files.long", "card.files.hostile"],
               why: "A path takes as many lines as it needs. Looked at on the iPhone 17 at large, xxxLarge and accessibility5: each one is whole.", fits: noElement),
+        .init(kind: .textClipped, states: ["detail.version.testflight"],
+              why: "The label goes over its value when the text grows. Looked at in large, xxxLarge and accessibility5: it is whole.",
+              fits: label("Opens until about")),
+        .init(kind: .contrast, says: "nearly passed", states: ["detail.unexpected."], why: "The end of the screen cuts the link. A person scrolls to it.") { e, screen in
+            e.map { $0.label == "Show details" && $0.frame.maxY > screen.frame.maxY } ?? false
+        },
         .init(kind: .contrast, states: ["demo.card.unknown"], why: "The same: Try Approve.", fits: noElement),
-        .init(kind: .contrast, states: ["card.agent.", "card.login.", "card.git.", "card.files.", "stress.", "fit."],
+        .init(kind: .contrast, states: ["card.agent.", "card.login.", "card.git.", "card.files.", "card.sheet.small", "stress.", "fit."],
               why: "The footer of the card covers it. A person scrolls to it.", fits: underTheFooter),
         .init(kind: .contrast, states: ["card.files.long.open"], why: "The same: the last line of the list stands in the fade over the buttons.", fits: noElement),
         .init(kind: .contrast, states: ["card.sheet"], why: "The home screen under the sheet. Nobody can read it there.", fits: label("Waiting|Relays|Keys|Git commit")),
@@ -122,6 +130,7 @@ final class GalleryUITests: XCTestCase {
         .init(kind: .textClipped, states: ["sheet.paste", "sheet.trust."], why: "A field of one line. Its text scrolls.") { e, _ in e?.elementType == .textField },
 
         .init(kind: .elementDetection, states: alerts, why: "The page that shines through an alert of iOS.", fits: noElement),
+        .init(kind: .sufficientElementDescription, states: ["detail.hosts__"], why: "The name of a host, as it is.", fits: label("gitlab\\.com")),
         .init(kind: .sufficientElementDescription, states: ["stress.tag.lookalike", "card.git.tag__", "phase.approved.tag", "detail.serversetup.relay", "setup.step2"],
               why: "The message and the name of a tag, and a command, as they are.", fits: label("Denied\\.|“v1\\.4\\.0”|curl .*/get\\.sh .*")),
     ]
