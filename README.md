@@ -42,18 +42,30 @@ that. No answer means no signature.
 
 ## How it works
 
-```mermaid
-flowchart TB
-  A[Coding agent] -->|ssh or git| B[Relay on your server]
-  B -->|request| C[Your iPhone or Mac]
-  C -->|signature| B
-```
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/flow-dark.svg">
+    <img alt="The agent asks the relay. The relay asks your iPhone or Mac. The signature goes back the same way." src="docs/images/flow-light.svg" width="480">
+  </picture>
+</p>
 
 The relay is a small program on the computer where your agent runs. It answers as the `ssh-agent`, so `ssh` and
 `git` work as usual. It holds no key that can sign a login or a commit. Those keys are in the Secure Enclave of your
 device, or on your YubiKey.
 
 You host the relay. There is no Agent Sign account.
+
+Compared with a key in `ssh-agent`, Agent Sign adds about 20 milliseconds to a commit. Your network, and the time that
+you take to read, come on top.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/commit-time-dark.svg">
+    <img alt="Time of one git commit: 10 ms with no signature, 21 ms with a key in ssh-agent, 42 ms with Agent Sign" src="docs/images/commit-time-light.svg" width="480">
+  </picture>
+</p>
+
+Measure it yourself with `e2e/run.sh measure`. It needs Docker and Go.
 
 ## Start
 
