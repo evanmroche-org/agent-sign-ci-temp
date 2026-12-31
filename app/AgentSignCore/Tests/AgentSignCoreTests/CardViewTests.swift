@@ -384,7 +384,8 @@ final class CardViewTests: XCTestCase {
 
     /// The compiler keeps a claim off the surface. This asks the compiler.
     func testAClaimDoesNotCompileAsACheckedRow() throws {
-        let build = Bundle(for: Self.self).bundleURL.deletingLastPathComponent()
+        // The real path, as the build wrote it into its modules: the compiler takes a module from one path only.
+        let build = Bundle(for: Self.self).bundleURL.deletingLastPathComponent().resolvingSymlinksInPath()
         let modules = build.appendingPathComponent("Modules")
         guard FileManager.default.fileExists(atPath: modules.path) else { throw XCTSkip("no modules beside the tests") }
         // One run of the compiler for all lines: each run loads SwiftUI again.
@@ -397,9 +398,11 @@ final class CardViewTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: file) }
         let p = Process(), out = Pipe()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/xcrun")
-        p.arguments = ["swiftc", "-typecheck", "-swift-version", "5", "-I", modules.path, "-target", "x86_64-apple-macos14.0", file.path]
+        p.arguments = ["swiftc", "-typecheck", "-swift-version", "5", "-I", modules.path, "-target", "x86_64-apple-macosx14.0",
+                       // The build of the tests has SwiftUI ready there. The compiler takes it only with the C flags of that build.
+                       "-module-cache-path", build.appendingPathComponent("ModuleCache").path, "-Xcc", "-fPIC", "-Xcc", "-g", file.path]
         #if arch(arm64)
-        p.arguments?[7] = "arm64-apple-macos14.0"
+        p.arguments?[7] = "arm64-apple-macosx14.0"
         #endif
         p.standardError = out
         try p.run()
