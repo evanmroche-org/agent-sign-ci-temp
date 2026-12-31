@@ -233,6 +233,17 @@ final class DeskWindowTests: XCTestCase {
         XCTAssertFalse(press("f"), "no search")
     }
 
+    /// Since macOS 27, AppKit moves the focus with Tab only while the app has the keyboard. The tests run in the
+    /// background, so this does that step. It gets only a Tab that the page and the window did not use.
+    private final class LastResponder: NSResponder {
+        override func keyDown(with event: NSEvent) {
+            if event.keyCode == 48 { event.window?.selectNextKeyView(nil) } else { super.keyDown(with: event) }
+        }
+    }
+
+    /// The window does not keep it alive.
+    private static let lastResponder = LastResponder()
+
     /// Tab goes from the sidebar to the first row. The arrows go on, and Space and Return open a row.
     func testTheKeysInAList() async throws {
         _ = NSApplication.shared
@@ -241,6 +252,7 @@ final class DeskWindowTests: XCTestCase {
         c.prepare()
         c.navigation.go(.history)
         let w = try XCTUnwrap(c.window)
+        w.nextResponder = Self.lastResponder
         w.setFrameOrigin(NSPoint(x: -20_000, y: -20_000))
         w.makeKeyAndOrderFront(nil)
         defer { w.orderOut(nil) }
@@ -276,6 +288,7 @@ final class DeskWindowTests: XCTestCase {
         c.prepare()
         c.navigation.go(.updates)
         let w = try XCTUnwrap(c.window)
+        w.nextResponder = Self.lastResponder
         w.setFrameOrigin(NSPoint(x: -20_000, y: -20_000))
         w.makeKeyAndOrderFront(nil)
         defer { w.orderOut(nil) }
