@@ -5,6 +5,9 @@ The newest changes are at the top. A release is a signed commit on `main` with t
 release gets fixes.
 
 ## Next release
+- **A guide for Claude Code and Codex.** [docs/agents.md](docs/agents.md) has the settings of each agent and of its sandbox.
+- **A first install with no build.** The README and the guides start with the iPhone app from the App Store and the
+  download of the relay.
 
 ## 1.1.0, 2026-12-31
 - **Banners without an Apple key.** A relay with no Apple key can send banners through the push service of the app's
