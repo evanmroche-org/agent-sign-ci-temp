@@ -599,6 +599,40 @@ final class DeskCardControllerTests: XCTestCase {
         XCTAssertEqual(answers, [])
     }
 
+    /// The sheet stays in front of its own card, also after a click on the card. It never covers the card of the next
+    /// request.
+    func testTheTrustSheetIsInFrontOfItsOwnCardOnly() throws {
+        let screen = CGRect(x: 0, y: 0, width: 1280, height: 800)
+        for fades in [false, true] {
+            let c = make(login())
+            var asks = card(login())
+            asks.trust = { _ in self.login(.trusted("db-02")) }
+            c.ask(asks)
+            let w = DeskCardWindow(c, screen: screen)
+            w.open()
+            defer { w.close() }
+            c.actions.trust()
+            let sheet = try XCTUnwrap(w.trustPanel)
+            defer { _ = w.trust("db-02") { _ in self.login(.trusted("db-02")) } }
+            // A click that the test sends does not change the order. This does the same as a real one.
+            w.panel.orderFrontRegardless()
+            XCTAssertEqual(frontToBack([w.panel, sheet]), [sheet, w.panel], "fades: \(fades)")
+            w.close(fades: fades)
+            XCTAssertTrue(sheet.isVisible, "fades: \(fades)")
+            let next = DeskCardWindow(make(commit()), screen: screen)
+            next.open(follows: fades)
+            defer { next.close() }
+            XCTAssertEqual(frontToBack([sheet, next.panel]), [next.panel, sheet], "fades: \(fades)")
+        }
+    }
+
+    /// Those of `panels` that are on the screen, in the order that the owner sees.
+    private func frontToBack(_ panels: [NSPanel]) -> [NSPanel] {
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        let all = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] ?? []
+        return all.compactMap { w in panels.first { $0.windowNumber == w[kCGWindowNumber as String] as? Int } }
+    }
+
     /// The panel gets the keyboard and keeps it, and the field of the PIN has the focus.
     func testThePINFieldTakesTheKeyboard() {
         let c = make(commit(), .pin(.first)), w = DeskCardWindow(c, screen: CGRect(x: 0, y: 0, width: 1280, height: 800))

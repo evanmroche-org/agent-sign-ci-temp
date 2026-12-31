@@ -12,6 +12,8 @@ release gets fixes.
   logins at once. The default stays 3. Remove the setting before a rollback. The default rate limit still allows one
   user only 10 requests in 10 minutes, so raise `rate.max` too when you need more.
   - All users together now have at most 14 open requests. This total is new. It also counts with the default setting.
+- **Trust a host key on the Mac.** The window **Trust this host key** stays in front of its card. A click on the card no
+  longer covers it.
 
 ## 1.1.0, 2026-12-31
 - **Banners without an Apple key.** A relay with no Apple key can send banners through the push service of the app's
