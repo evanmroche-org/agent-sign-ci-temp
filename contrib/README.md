@@ -61,6 +61,15 @@ the time only when the line ends with a pinned CA fingerprint. A client can put 
 log, such as a certificate key ID on a failed login. These rules keep such text from a longer
 window.
 
+<p align="center">
+  <picture>
+    <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="../docs/images/access-window-narrow-dark.png">
+    <source media="(max-width: 600px)" srcset="../docs/images/access-window-narrow-light.png">
+    <source media="(prefers-color-scheme: dark)" srcset="../docs/images/access-window-dark.png">
+    <img alt="After 1 hour, the server refuses new logins. The session cap ends open sessions. Without it, they can stay open." src="../docs/images/access-window-light.png" width="720">
+  </picture>
+</p>
+
 | Connection from the relay machine | Ends |
 |-----------------------------------|------|
 | With a certificate for a chosen time | At the certificate's end time |

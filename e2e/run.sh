@@ -8,6 +8,7 @@
 #   e2e/run.sh test    start a new set, run the Go phone (e2e/phone) against it, remove the set.
 #                      Names, network, and port are free ones, so it can run next to other sets.
 #   e2e/run.sh test-all    the same for each user of AGENT_SIGN_E2E_USER below, at the same time.
+#   e2e/run.sh measure the same as test, but it prints how long a signed commit takes (TestMeasure).
 #   e2e/run.sh up      build and start a set for the Swift phone on the Mac (LinuxE2ETests in
 #                      app/AgentSignCore), which wants the defaults below. It replaces that set.
 #   e2e/run.sh down    remove the containers, the network, and the images
@@ -23,12 +24,14 @@ set -euo pipefail
 umask 022
 cd "$(dirname "$0")"
 mode=${1:-up}
-case "$mode" in up|down|test|test-all) ;; *) echo "usage: e2e/run.sh [up|down|test|test-all]" >&2; exit 2 ;; esac
+case "$mode" in up|down|test|test-all|measure) ;; *) echo "usage: e2e/run.sh [up|down|test|test-all|measure]" >&2; exit 2 ;; esac
 PREFIX=${AGENT_SIGN_E2E_PREFIX:-agentsign}
 SUBNET=${AGENT_SIGN_E2E_SUBNET:-10.77.0}
 PORT=${AGENT_SIGN_E2E_PORT:-17443}
 SSH_USER=${AGENT_SIGN_E2E_USER:-root}
 case "$SSH_USER" in root|deploy) ;; *) echo "AGENT_SIGN_E2E_USER must be root or deploy" >&2; exit 2 ;; esac
+run=TestE2E
+if [ "$mode" = measure ]; then mode=test run=TestMeasure; fi
 if [ "$mode" = test ]; then
   PREFIX=agentsign-ci-$$-$RANDOM
   PORT=   # Docker picks a free one
@@ -118,6 +121,8 @@ cp "$bin/agent-sign" "$bin/agent-sign-git" "$bin/fakeapns" "$build/vm/"
 # The relay machine: the relay, the unlock helper, and the host stanza pointed at the server.
 install -m 0755 start-vm fake-updater ../contrib/vm/agent-sign-unlock ../contrib/vm/agent-sign-lock "$build/vm/"
 install -m 0644 Dockerfile.vm config.json "$build/vm/"
+# More requests than the relay allows by default.
+[ "$run" != TestMeasure ] || sed -i 's/"max": 20/"max": 1000/' "$build/vm/config.json"
 install -m 0644 ../contrib/vm/unlock.conf.example "$build/vm/unlock.conf"
 sed -e "s/^\([[:space:]]*\)HostName .*/\1HostName $SERVER_IP/" -e "s/^\([[:space:]]*\)User .*/\1User $SSH_USER/" ../contrib/vm/50-agent-sign.conf > "$build/vm/50-agent-sign.conf"
 # The server: the cap, set for this relay machine.
@@ -151,7 +156,7 @@ if [ "$mode" = up ]; then keep=1; exit 0; fi
 
 export AGENT_SIGN_E2E_PREFIX=$PREFIX AGENT_SIGN_E2E_SUBNET=$SUBNET AGENT_SIGN_E2E_URL=http://$address
 export AGENT_SIGN_E2E_USER=$SSH_USER
-if ! (cd phone && "$bin/phone.test" -test.v -test.run '^TestE2E$' -test.timeout 10m); then
+if ! (cd phone && "$bin/phone.test" -test.v -test.run "^$run\$" -test.timeout 10m); then
   echo "== the relay's log" >&2; docker logs "$PREFIX-build-vm" >&2 || true
   echo "== sshd's log" >&2; docker exec "$PREFIX-server" cat /var/log/sshd.log >&2 || true
   exit 1
