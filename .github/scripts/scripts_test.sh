@@ -44,6 +44,15 @@ printf '#!/bin/sh\necho PASS\n' > a_test.sh
 printf '#!/bin/sh\necho "SKIP: not here"\n' > b_test.sh
 chmod +x ./*_test.sh
 want 0 "1 passed, 1 with skips" "shell-tests.sh counts skips" "$here/shell-tests.sh"
+want 0 "1 passed, 0 with skips" "shell-tests.sh runs the first part" "$here/shell-tests.sh" 1/2
+want 0 "0 passed, 1 with skips" "shell-tests.sh runs the last part" "$here/shell-tests.sh" 2/2
+want 1 "found no tests" "shell-tests.sh refuses a part with no test" "$here/shell-tests.sh" 3/3
+for i in 1 2 3 4 5; do cp a_test.sh "c${i}_test.sh"; done
+# shellcheck disable=SC2329 # want calls it
+union() { for p in 1/3 2/3 3/3; do "$here/shell-tests.sh" $p 2>/dev/null || return; done | sed -n 's/^=== \(.*\)_test.sh .*/\1/p' | sort | tr -d '\n'; }
+want 0 abc1c2c3c4c5 "the parts of shell-tests.sh have each test once" union
+rm c?_test.sh
+for p in 3/2 0/2 1 ''; do want 1 "is not a part" "shell-tests.sh refuses the part '$p'" "$here/shell-tests.sh" "$p"; done
 printf '#!/bin/sh\necho "the reason"; exit 3\n' > a_test.sh
 want 1 "the reason" "shell-tests.sh prints a failure" "$here/shell-tests.sh"
 # Each test waits for the other one, so this works only when they run at the same time.
@@ -84,7 +93,18 @@ if command -v go >/dev/null; then
   printf 'module example.com/m\n\ngo 1.18\n' > m/go.mod
   printf 'package m\nimport "testing"\nfunc FuzzOne(f *testing.F) { f.Fuzz(func(t *testing.T, b []byte) {}) }\nfunc FuzzOneMore(f *testing.F) { f.Fuzz(func(t *testing.T, b []byte) { t.Fatal("found") }) }\n' > m/m_test.go
   HOME=$home want 1 "FAIL: FuzzOneMore." "fuzz.sh runs each test and names the one that fails" "$here/fuzz.sh" 1x
+  HOME=$home want 0 "FuzzOne (1x)" "fuzz.sh runs the first part" "$here/fuzz.sh" 1x 1/2
+  HOME=$home want 1 "FAIL: FuzzOneMore." "fuzz.sh runs the last part" "$here/fuzz.sh" 1x 2/2
+  HOME=$home want 1 "only 2 Fuzz tests" "fuzz.sh refuses a part with no test" "$here/fuzz.sh" 1x 3/3
+  # Each test is in one part only, also in uneven parts.
+  printf 'package m\nimport "testing"\n' > m/m_test.go
+  for i in 1 2 3 4 5 6 7; do echo "func Fuzz$i(f *testing.F) { f.Fuzz(func(t *testing.T, b []byte) {}) }" >> m/m_test.go; done
+  # shellcheck disable=SC2329 # want calls it
+  union() { for p in 1/3 2/3 3/3; do HOME=$home "$here/fuzz.sh" 1x $p || return; done | sed -n 's/^=== .* Fuzz\([0-9]\) .*/\1/p' | tr -d '\n'; }
+  want 0 1234567 "the parts of fuzz.sh have each test once" union
+  for p in 3/2 0/2 1 ''; do HOME=$home want 1 "is not a part" "fuzz.sh refuses the part '$p'" "$here/fuzz.sh" 1x "$p"; done
 fi
+
 
 repo
 ssh-keygen -q -t ed25519 -N '' -C '' -f "$T/key"
