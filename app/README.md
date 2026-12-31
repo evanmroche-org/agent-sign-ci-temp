@@ -592,6 +592,7 @@ Approve. To add a sample, make a subclass of `SampleSet` in a file of its own: n
 | `agent-sign-desk gallery desk.ready` | Shows one sample on the screen (debug build) |
 | `app/build.sh ui` | Tests the iPhone samples in the simulator: pictures, buttons, and the accessibility audit |
 | `app/ui/simulator.sh <name>` | Makes a new simulator that does not start many services of iOS. CI uses it for the UI tests |
+| `app/ui/part.sh <products folder> <part>` | Runs one part of the UI tests from a finished build. CI uses it. The parts are in `ci.yml` |
 
 The checks fail for a wrong Approve or Deny button, for an empty picture, and for a long text whose end is
 not on the picture. They do not say that a screen looks good: open the pictures.

@@ -89,6 +89,7 @@ jobs:
       containers: ${{ steps.files.outputs.containers }}
       macos: ${{ steps.files.outputs.macos }}
       apps: ${{ steps.files.outputs.apps }}
+      shell-mac: ${{ steps.files.outputs.shell-mac }}
       ui: ${{ steps.files.outputs.ui }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -323,7 +324,7 @@ jobs:
           grep -E "RelayIntegrationTests testGitSignatureEndToEnd.* passed" "$RUNNER_TEMP/swift.log"
 
   apps:
-    # The Mac app and the iPhone app as people get them, and the shell tests on a Mac.
+    # The Mac app and the iPhone app as people get them.
     needs: [landed, changes]
     if: ${{ !cancelled() && needs.landed.outputs.tested != 'true' && needs.changes.outputs.apps != 'same' }}
     runs-on: macos-26
@@ -335,15 +336,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: relay/go.mod
-          cache: false
-      - name: Shell tests
-        run: .github/scripts/shell-tests.sh
       - name: Install XcodeGen
-        # From here on, each step runs after a failure too, so one run shows every failure.
-        if: ${{ !cancelled() }}
         run: |
           cd "$RUNNER_TEMP"
           curl -fsSL --retry 3 -o xcodegen.zip "https://github.com/yonaskolb/XcodeGen/releases/download/$XCODEGEN_VERSION/xcodegen.zip"
@@ -369,6 +362,25 @@ jobs:
           mkdir "$RUNNER_TEMP/desk-home"
           AGENT_SIGN_DESK_HOME="$RUNNER_TEMP/desk-home" "$app/Contents/MacOS/agent-sign-desk" list
           app/ui/check.sh no-samples "$app"
+
+  shell-mac:
+    # The shell tests with the tools of macOS.
+    needs: [landed, changes]
+    if: ${{ !cancelled() && needs.landed.outputs.tested != 'true' && needs.changes.outputs.shell-mac != 'same' }}
+    runs-on: macos-26
+    timeout-minutes: 45
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: relay/go.mod
+          cache: false
+      - name: Shell tests
+        run: .github/scripts/shell-tests.sh
 
   ui-build:
     # Builds the iPhone app for the simulator with its UI tests, once for all parts of the job "ui".
@@ -458,7 +470,7 @@ jobs:
 
   check:
     if: always()
-    needs: [landed, changes, go, fuzz, shell, e2e, containers, macos, apps, ui-build, ui]
+    needs: [landed, changes, go, fuzz, shell, e2e, containers, macos, apps, shell-mac, ui-build, ui]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}

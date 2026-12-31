@@ -11,7 +11,7 @@
 set -euo pipefail
 base=${1:?usage: jobs-to-run.sh <base>}
 cd "$(git rev-parse --show-toplevel)"
-jobs="go fuzz shell e2e containers macos apps ui"
+jobs="go fuzz shell e2e containers macos apps shell-mac ui"
 tries=${AGENT_SIGN_CI_RUNS:-15} # the most earlier runs to look at. They take some seconds together.
 
 # reads <job> <path>: true when the job can read this file.
@@ -35,10 +35,10 @@ reads() {
       case "$2" in app/*|contrib/tests/*|relay/deploy/*|install.sh|allowed_signers) return 1 ;; esac ;;
     containers)
       case "$2" in app/*|e2e/*|install.sh|allowed_signers) return 1 ;; esac ;;
-    shell)
+    shell|shell-mac)
       case "$2" in
-        # Tests of the CI scripts read these two.
-        app/AgentSignCore/Package.swift|app/AgentSignCore/Sources/AgentSignCore/Samples/SampleState.swift) return 0 ;;
+        # Tests read these: which part runs each UI test, the targets, and the samples.
+        app/UITests/*|app/AgentSignCore/Package.swift|app/AgentSignCore/Sources/AgentSignCore/Samples/SampleState.swift) return 0 ;;
         app/*.swift) return 1 ;;
       esac ;;
     macos)
@@ -138,7 +138,7 @@ look() {
   # "ui" is one job for each part. They count together, with their build.
   passed=$(jq -r --argjson parts "$parts" '[.jobs[]?] as $all
     | def ok(f): [$all[] | select(.name | f)] | length > 0 and all(.[]; .conclusion == "success");
-    [("go", "fuzz", "shell", "e2e", "containers", "macos", "apps") as $j | select(ok(. == $j)) | $j]
+    [("go", "fuzz", "shell", "e2e", "containers", "macos", "apps", "shell-mac") as $j | select(ok(. == $j)) | $j]
     + (if ok(. == "ui-build") and ok(startswith("ui ("))
         and ([$all[] | select(.name | startswith("ui ("))] | length) == $parts then ["ui"] else [] end) | join(" ")' <"$t/jobs") || return 0
   [ -n "$passed" ] || return 0

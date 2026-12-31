@@ -80,7 +80,7 @@ grep -qxF '        .target(name: "AgentSignCore"),' "$root/app/AgentSignCore/Pac
 ! grep -nE 'AgentSignDeskUI|agent-sign-desk|AgentSignCore/Tests|\.\./[a-z]' <(grep -v '^ *#' "$root/app/project.yml") || fail "app/project.yml uses a file on the list in jobs-to-run.sh"
 
 # Every job. run <what> <the jobs that run> <file>...: changes the files.
-jobs="go fuzz shell e2e containers macos apps ui"
+jobs="go fuzz shell e2e containers macos apps shell-mac ui"
 list() { "$here/jobs-to-run.sh" "$base" 2>/dev/null | sed -n 's/=changed$//p' | tr '\n' ' ' | sed 's/ $//'; }
 run() {
   local what=$1 want=$2 got f
@@ -89,34 +89,35 @@ run() {
   git add -A
   git commit -qm change
   got=$(list)
-  [ "$("$here/jobs-to-run.sh" "$base" 2>/dev/null | wc -l | tr -d ' ')" = 8 ] || fail "$what: not one line for each job"
+  [ "$("$here/jobs-to-run.sh" "$base" 2>/dev/null | wc -l | tr -d ' ')" = 9 ] || fail "$what: not one line for each job"
   git reset -q --hard "$base"
   [ "$got" = "$want" ] || fail "$what: these jobs run: '$got', want '$want'"
 }
 run "the guides and pictures" "" README.md CHANGELOG.md docs/operations.md docs/images/a.png docs/brand/logo.svg relay/README.md LICENSE
-run "a guide in a new place" "go fuzz shell e2e containers macos apps" relay/internal/README.md
+run "a guide in a new place" "go fuzz shell e2e containers macos apps shell-mac" relay/internal/README.md
 run "the guide of the gateway" containers relay/deploy/gateway/README.md
-run "the relay" "go fuzz shell e2e containers macos apps" relay/internal/server/server.go
-run "the updater of the relay" "shell containers macos apps" relay/deploy/agent-sign-update
-run "a test of the updater" "shell containers apps" relay/deploy/tests/update_test.sh
-run "the example settings" "go fuzz shell containers macos apps" relay/deploy/config.example.json
-run "the version" "shell containers macos apps ui" relay/deploy/version.sh
-run "the phone of the end-to-end test" "go fuzz shell e2e" e2e/phone/main.go
-run "the unlock helper" "shell e2e containers apps" contrib/vm/agent-sign-unlock
-run "a test of the unlock helper" "shell containers apps" contrib/tests/containers.sh
+run "the relay" "go fuzz shell e2e containers macos apps shell-mac" relay/internal/server/server.go
+run "the updater of the relay" "shell containers macos apps shell-mac" relay/deploy/agent-sign-update
+run "a test of the updater" "shell containers apps shell-mac" relay/deploy/tests/update_test.sh
+run "the example settings" "go fuzz shell containers macos apps shell-mac" relay/deploy/config.example.json
+run "the version" "shell containers macos apps shell-mac ui" relay/deploy/version.sh
+run "the phone of the end-to-end test" "go fuzz shell e2e shell-mac" e2e/phone/main.go
+run "the unlock helper" "shell e2e containers apps shell-mac" contrib/vm/agent-sign-unlock
+run "a test of the unlock helper" "shell containers apps shell-mac" contrib/tests/containers.sh
 run "a screen of the iPhone" "macos apps ui" app/App/HomeView.swift
-run "the list of the samples" "shell macos apps ui" app/AgentSignCore/Sources/AgentSignCore/Samples/SampleState.swift
+run "the list of the samples" "shell macos apps shell-mac ui" app/AgentSignCore/Sources/AgentSignCore/Samples/SampleState.swift
+run "a UI test" "shell macos apps shell-mac ui" app/UITests/GalleryUITests.swift
 run "a Swift test" macos app/AgentSignCore/Tests/AgentSignCoreTests/CardViewTests.swift
-run "the lines of the guides" "shell macos" app/AgentSignCore/Tests/GuideLines.txt
-run "the build of the app" "shell macos apps ui" app/build.sh
-run "install.sh" "shell macos apps" install.sh
+run "the lines of the guides" "shell macos shell-mac" app/AgentSignCore/Tests/GuideLines.txt
+run "the build of the app" "shell macos apps shell-mac ui" app/build.sh
+run "install.sh" "shell macos apps shell-mac" install.sh
 run "a new folder" "$jobs" new/file
 run "a script beside the pictures" "$jobs" docs/images/make.sh
 run "the workflow" "$jobs" .github/workflows/ci.yml
 run "a script of the CI" "$jobs" .github/scripts/fuzz.sh
 
 # Each job has its own line in ci.yml, with its own answer, and no job has the answer of another one.
-for job in go fuzz shell e2e containers macos apps; do
+for job in go fuzz shell e2e containers macos apps shell-mac; do
   grep -qF "needs.changes.outputs.$job != 'same' }}" < <(sed -n "/^  $job:\$/,/^    runs-on:/p" "$root/.github/workflows/ci.yml") ||
     fail "the job $job does not look at its own answer"
 done
@@ -170,11 +171,11 @@ before() {
   jq -n --arg n "tree-$tested" '{artifacts: ([{name: $n, expired: false}, {name: "ui-products", expired: false}] | '"${4:-.}"')}' >"$T/gh/kept"
   # shellcheck disable=SC2086
   jq -n '{jobs: ([$ARGS.positional[] | {name: ., status: "completed", conclusion: "success"}] | '"${5:-.}"')}' \
-    --args landed changes go fuzz shell e2e containers macos apps ui-build "ui (a)" "ui (b)" >"$T/gh/jobs"
+    --args landed changes go fuzz shell e2e containers macos apps shell-mac ui-build "ui (a)" "ui (b)" >"$T/gh/jobs"
   got=$(list)
   [ "$got" = "$1" ] || fail "an earlier run, $2: these jobs run: '$got', want '$1'"
 }
-none="go fuzz shell e2e containers macos apps ui"
+none="go fuzz shell e2e containers macos apps shell-mac ui"
 before "macos apps ui" "with the same relay"
 before "go macos apps ui" "where a job failed" . . 'map(if .name == "go" then .conclusion = "failure" else . end)'
 before "fuzz macos apps ui" "where a job was cancelled" . . 'map(if .name == "fuzz" then .conclusion = "cancelled" else . end)'

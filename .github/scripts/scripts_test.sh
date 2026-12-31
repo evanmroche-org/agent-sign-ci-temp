@@ -247,8 +247,8 @@ if command -v jq >/dev/null; then
   want 0 true "check: the weekly run" check false '.landed.result = "skipped" | .changes.result = "skipped"'
   want 1 false "check: no UI tests, and no reason" check false ".changes.outputs.ui = \"changed\" | $ui"
   want 1 false "check: no UI tests, and changes failed" check false ".changes.result = \"failure\" | .changes.outputs.ui = \"same\" | $ui"
-  want 0 true "check: a pull request with no change for any job" check false ".landed.result = \"skipped\" | .changes.outputs = ([\"go\", \"fuzz\", \"shell\", \"e2e\", \"containers\", \"macos\", \"apps\", \"ui\"] | map({key: ., value: \"same\"}) | from_entries) | $skip"
-  want 1 false "check: one job is absent with no reason" check false ".changes.outputs = ([\"go\", \"fuzz\", \"shell\", \"e2e\", \"containers\", \"apps\", \"ui\"] | map({key: ., value: \"same\"}) | from_entries) | $skip"
+  want 0 true "check: a pull request with no change for any job" check false ".landed.result = \"skipped\" | .changes.outputs = ([\"go\", \"fuzz\", \"shell\", \"e2e\", \"containers\", \"macos\", \"apps\", \"shell-mac\", \"ui\"] | map({key: ., value: \"same\"}) | from_entries) | $skip"
+  want 1 false "check: one job is absent with no reason" check false ".changes.outputs = ([\"go\", \"fuzz\", \"shell\", \"e2e\", \"containers\", \"apps\", \"shell-mac\", \"ui\"] | map({key: ., value: \"same\"}) | from_entries) | $skip"
   want 1 false "check: a job with the same files failed" check false '.changes.outputs.go = "same" | .go.result = "failure"'
   want 1 false "check: another job is absent" check false '.changes.outputs.ui = "same" | .macos.result = "skipped"'
   want 1 false "check: a landing with no tested run, and no jobs" check true ".landed.outputs.tested = \"false\" | $skip"
@@ -266,7 +266,7 @@ while IFS= read -r group; do
 done < <(sed -nE 's/^ +([a-z]+\.)[a-z0-9.]+ (iphone|both) .*/\1/p' "$here/../../app/AgentSignCore/Sources/AgentSignCore/Samples/SampleState.swift" | sort -u)
 want 0 "" "the job ui has every group of screens, without:$missing" [ -z "$missing" ]
 # The states of "motion." are recordings, and a part with no still screen fails.
-want 1 "" "no part of the job ui has only recordings" grep -E '^ +- "(rest,)?motion\."$' <<<"$parts"
+want 1 "" "no part of the job ui has only recordings" grep -E '^ +- "((rest|[A-Za-z]+/test[A-Za-z]+),)*motion\.(,[A-Za-z]+/test[A-Za-z]+)*"$' <<<"$parts"
 
 # CONTRIBUTING.md waits for the job "check" on these branches, and they have no pull request.
 want 0 "" "a push of a release branch starts the CI" \
