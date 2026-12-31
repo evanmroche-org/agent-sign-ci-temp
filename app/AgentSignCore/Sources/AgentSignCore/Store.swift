@@ -395,6 +395,11 @@ public enum Store {
 
     /// The owner said yes to the push service for a relay.
     static var wantsService: Bool { bannerChoices(.gateway).values.contains(true) }
+    /// An answer of a parent came, and the app did not do yet what it says. The value: a parent had agreed before it.
+    static var hadParent: Bool? {
+        get { Self.get("hadParent", Bool.self) }
+        set { if let newValue { set("hadParent", newValue) } else { defaults?.removeObject(forKey: "hadParent") } }
+    }
     /// A parent agreed, and the app did not look yet who is here.
     static var parentAnswered: Bool {
         get { Self.get("parentAnswered", Bool.self) ?? false }

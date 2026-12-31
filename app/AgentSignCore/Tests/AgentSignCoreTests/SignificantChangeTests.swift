@@ -18,6 +18,7 @@ final class SignificantChangeTests: XCTestCase {
     private var parent: AsyncStream<SignificantChange.Answer>.Continuation?
     /// The notice opens, whatever `window` says.
     private var noticeWorks = false
+    private var isEnded = false
     private var needsHang = false, ageHangs = false, ignoresCancel = false
 
     override func setUp() async throws { Store.testDefaults = UserDefaults(suiteName: suite) }
@@ -42,7 +43,11 @@ final class SignificantChangeTests: XCTestCase {
                 try await self.open("notice")
             }, askParent: { try await self.open("ask") },
             answers: { self.calls.append("listen"); return AsyncStream { self.parent = $0 } },
-            isShowing: { self.isShowing }, wait: { for _ in 0..<5 { await Task.yield() } }))
+            isShowing: { self.isShowing }, wait: {
+                // The app ended, so nothing comes after this.
+                if self.isEnded { try? await Task.sleep(for: .seconds(3600)) }
+                for _ in 0..<5 { await Task.yield() }
+            }))
     }
 
     private func answer(_ isYes: Bool, _ question: String = PhoneText.changeDescription) async {
@@ -469,13 +474,107 @@ final class SignificantChangeTests: XCTestCase {
         }
     }
 
+    /// iOS starts the app for the answer, and ends it before the app did what the answer says.
+    func testAnAnswerCountsWhenTheAppEndsAtOnce() async {
+        needs = .success([.parent])
+        for isYes in [false, true] {
+            Store.setDone(.parent, !isYes)
+            Store.setBanners(!isYes, "a", by: .gateway)
+            isEnded = true
+            let first = change()
+            first?.listen()
+            await answer(isYes)
+            XCTAssertEqual(Store.banners("a", by: .gateway), !isYes, "it ended before")
+            isEnded = false
+            let next = change()
+            next?.listen()
+            // iOS can give it again, or not.
+            if isYes { await answer(isYes) } else { await turns() }
+            if !isYes { XCTAssertNil(Store.banners("a", by: .gateway), "the tickets go before the needs") }
+            await look(next)
+            XCTAssertEqual(next?.gate, isYes ? .open : .parent)
+            XCTAssertNil(Store.banners("a", by: .gateway), "a yes brings the question again")
+            XCTAssertNil(Store.hadParent)
+        }
+    }
+
+    func testAYesDuringTheQuestionCounts() async {
+        (needs, isAdult) = (.success([.parent, .adultNotice]), .success(false))
+        Store.setDone(.parent, true)
+        let c = change()
+        await look(c)
+        await answer(false)
+        XCTAssertEqual(c?.gate, .parent)
+        isStuck = true
+        c?.askParent { self.failedAsks += 1 }
+        await start(c)
+        await answer(true)
+        isStuck = false
+        await turns()
+        await look(c)
+        XCTAssertEqual(calls.last, "age")
+        XCTAssertEqual(c?.gate, .open)
+        XCTAssertEqual(failedAsks, 0)
+    }
+
+    /// The answers are about a child. This person needs no parent, or is an adult.
+    func testAnswersForAChildChangeNothingForAnAdult() async {
+        Store.setBanners(false, "a", by: .gateway)
+        let c = change()
+        c?.listen()
+        await answer(true)
+        await look(c)
+        XCTAssertEqual(c?.gate, .open)
+        XCTAssertEqual(Store.banners("a", by: .gateway), false, "the question does not come again")
+        // iOS names only the parent, but this iPhone had an adult.
+        Store.setDone(.parent, false)
+        Store.setDone(.adult, true)
+        Store.setBanners(true, "a", by: .gateway)
+        needs = .success([.parent])
+        let next = change()
+        await look(next, isFree: false)
+        await answer(false)
+        XCTAssertEqual(Store.banners("a", by: .gateway), true, "the age range decides")
+        await look(next)
+        XCTAssertEqual(next?.gate, .open)
+    }
+
+    func testANoTakesBackTheQuestionForTheAge() async {
+        needs = .success([.parent, .adultNotice])
+        let c = change()
+        await look(c)
+        await answer(true)
+        await answer(false)
+        calls = []
+        await look(change())
+        XCTAssertEqual(calls, ["needs", "listen"])
+    }
+
+    /// The age range said adult, the notice failed, and then iOS asks a parent after all.
+    func testAQuestionThatIOSTakesIsAboutAChild() async {
+        (needs, isAdult) = (.success([.parent, .adultNotice]), .success(nil))
+        let c = change()
+        c?.prepare { _ in }
+        await look(c)
+        (isAdult, window) = (.success(true), .failure(SignificantChange.NoParentNeeded()))
+        c?.askParent {}
+        await look(c)
+        XCTAssertEqual(c?.gate, .parent, "the notice did not open")
+        (isAdult, window) = (.success(false), .success(()))
+        c?.askParent {}
+        await look(c)
+        await answer(true)
+        await look(c)
+        XCTAssertEqual(c?.gate, .open)
+    }
+
     /// The gate is open only after the step for this person.
     private func checkGate(_ c: SignificantChange?, _ all: Set<Need>, adult: Bool?, _ story: String) {
         guard c?.gate == .open else { return }
         let isRight: Bool
         if all.contains(.parent), adult != true { isRight = Store.isDone(.parent) }
         else if all.contains(.adultNotice) { isRight = Store.isDone(.notice) }
-        else { isRight = all.isEmpty || Store.isDone(.parent) || Store.isDone(.adult) }
+        else { isRight = all.isEmpty || Store.isDone(.parent) || calls.contains("age") }
         if !isRight { XCTFail("open too early: \(all), adult: \(String(describing: adult)), \(story)") }
     }
 
@@ -485,11 +584,11 @@ final class SignificantChangeTests: XCTestCase {
         (window, noticeWorks) = (.success(()), true)
         for all in [[.adultNotice], [.parent], [.parent, .adultNotice]] as [Set<Need>] {
             for age in [true, false, nil] as [Bool?] {
-                for hasParent in [false, true] {
+                for before in [[], [.parent], [.adult]] as [[SignificantChange.Step]] {
                     for order in 0..<64 {
                         Store.testDefaults?.removePersistentDomain(forName: suite)
-                        Store.setDone(.parent, hasParent)
-                        (needs, isAdult) = (.success(all), .success(age))
+                        for s in before { Store.setDone(s, true) }
+                        (needs, isAdult, calls) = (.success(all), .success(age), [])
                         let c = change(), events = [order / 16, order / 4 % 4, order % 4]
                         c?.listen()
                         for e in events {
@@ -499,7 +598,7 @@ final class SignificantChangeTests: XCTestCase {
                             default: parent?.yield(.init(question: PhoneText.changeDescription, isYes: e == 1))
                             }
                             for _ in 0..<25 { await Task.yield() }
-                            checkGate(c, all, adult: age, "a parent agreed before: \(hasParent), then \(events.map { names[$0] })")
+                            checkGate(c, all, adult: age, "done before: \(before), then \(events.map { names[$0] })")
                         }
                     }
                 }

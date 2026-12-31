@@ -80,8 +80,8 @@ public final class SignificantChange: ObservableObject {
     private var needs: Set<Need>?
     /// What the age range said since the start. Nil: not asked, or no clear answer from a person who can be an adult.
     private var isAdultHere: Bool?
-    /// An answer of a parent came before the needs. The value: a parent had agreed before it.
-    private var hadParent: Bool?
+    /// An answer came before the needs, and a newer one can follow at once.
+    private var waitsForNewest = false
     private let asks: Asks
     /// The owner wants banners, and waits for the gate.
     private var onReady: ((Bool) -> Void)?
@@ -117,9 +117,9 @@ public final class SignificantChange: ObservableObject {
         case .ask:
             guard hold(true) else { return }
             run(release) { try await self.sendQuestion() } failed: {
-                self.work = .idle
+                self.asked()
                 // Canceled: iOS gave no answer in time. The question can be on its way.
-                if !Task.isCancelled { self.onFailedAsk() }
+                if !Task.isCancelled, self.gate == .parent { self.onFailedAsk() }
             }
         case .busy, .idle: return
         }
@@ -232,8 +232,10 @@ public final class SignificantChange: ObservableObject {
     private func sendQuestion() async throws {
         do {
             try mayOpenWindow()
+            // iOS says now if it asks a parent for this person.
+            if isAdultHere == true { isAdultHere = nil }
             try await asks.askParent()
-            work = .idle
+            asked()
         } catch is NoParentNeeded {
             try mayOpenWindow()
             guard try await asks.isAdult() == true else { throw NoParentNeeded() }
@@ -245,10 +247,18 @@ public final class SignificantChange: ObservableObject {
         }
     }
 
+    /// The call is over. The yes can have come before that.
+    private func asked() {
+        work = .idle
+        if gate == .parent, Store.isDone(.parent) { settle() }
+    }
+
     /// The newest answer wins, so this never stops. The app calls it at each start: for an answer, iOS starts the app in
     /// the background, where nothing calls `look`.
     public func listen() {
         guard answers == nil else { return }
+        // The app ended before it did what an answer says.
+        if needs == nil, Store.hadParent != nil { waitForNewest() }
         let all = asks.answers()
         answers = Task { [weak self] in
             for await a in all where a.question == PhoneText.changeDescription { self?.took(a.isYes) }
@@ -257,20 +267,17 @@ public final class SignificantChange: ObservableObject {
 
     private func took(_ isYes: Bool) {
         let had = Store.isDone(.parent)
-        Store.setDone(.parent, isYes)
         guard let needs else {
-            // iOS can give more than one answer at the start. Only the newest one counts.
-            guard hadParent == nil else { return }
-            hadParent = had
-            Task {
-                await asks.wait()
-                tookEarly()
-            }
-            return
+            // First, because iOS can end the app at any time in the background.
+            if Store.hadParent == nil { Store.hadParent = had }
+            Store.setDone(.parent, isYes)
+            return waitForNewest()
         }
+        Store.setDone(.parent, isYes)
+        if !isYes { Store.parentAnswered = false }
         // The answer is about a child. It changes nothing for a person who needs no parent.
         guard needs.contains(.parent), isAdultHere != true else { return }
-        let isChild = isAdultHere == false || !needsNotice
+        let isChild = isAdultHere == false || !needsNotice && !Store.isDone(.adult)
         if isYes {
             if !had { askAgain() }
             // An adult can be here, who must see the notice. Then the age range decides.
@@ -280,16 +287,33 @@ public final class SignificantChange: ObservableObject {
         }
     }
 
-    /// The answers from before the needs. A yes opens nothing. After a no, the tickets go at once, because the needs can come
-    /// much later: iOS can start the app in the background for the answer.
+    /// iOS can give more than one answer at the start. Only the newest one counts.
+    private func waitForNewest() {
+        guard !waitsForNewest else { return }
+        waitsForNewest = true
+        Task {
+            await asks.wait()
+            waitsForNewest = false
+            tookEarly()
+        }
+    }
+
+    /// The answers from before the needs. A yes waits for the needs. After a no, the tickets go at once, because the needs can
+    /// come much later: iOS can start the app in the background for the answer.
     private func tookEarly() {
-        guard let had = hadParent else { return }
-        hadParent = nil
-        let isYes = Store.isDone(.parent)
-        if isYes, !had { askAgain() }
-        guard !isYes, had, needs?.contains(.parent) != false else { return }
-        Store.forgetYesToService()
-        gate = .parent
+        guard let had = Store.hadParent else { return }
+        if Store.isDone(.parent) {
+            guard let needs else { return }
+            if !had, needs.contains(.parent) { askAgain() }
+        } else {
+            Store.parentAnswered = false
+            if had, needs?.contains(.parent) != false {
+                Store.forgetYesToService()
+                gate = .parent
+            }
+        }
+        // Last, so that the next start does it again when the app ends before this.
+        Store.hadParent = nil
     }
 
     /// The parent only allows the service. The owner still answers for each relay.
