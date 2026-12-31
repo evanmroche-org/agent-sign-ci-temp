@@ -1,0 +1,162 @@
+# Only for the branch ci-perf/ui-1, and never on main. The report ui-experiment.md has the plan.
+name: ui-experiment
+on:
+  push:
+    branches: [ci-perf/ui-1]
+permissions:
+  contents: read
+concurrency:
+  group: ui-experiment
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+env:
+  XCODEGEN_VERSION: 2.49.1
+  XCODEGEN_SHA256: 85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b
+  DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+  # The three builds. Give the full SHA of each commit after a rebase.
+  BASE: 4f1331f4013865a9ebe4d4505ae7ba1fff2b4a3b
+  SPIN: 513c76eb6dae2ed921ab8ad27e2cce1f24b04cb8
+  HEAD: 396ae2578b34341c428bfde46a8d504cf3a8a012
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Install XcodeGen
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o xcodegen.zip "https://github.com/yonaskolb/XcodeGen/releases/download/$XCODEGEN_VERSION/xcodegen.zip"
+          echo "$XCODEGEN_SHA256  xcodegen.zip" | shasum -a 256 -c
+          unzip -q xcodegen.zip
+          echo "$PWD/xcodegen/bin" >> "$GITHUB_PATH"
+      - name: Build the three forms
+        run: |
+          cat >"$RUNNER_TEMP/patch.py" <<'PATCH'
+          # Only for the experiment, the same in each form: one log line for each audit, and planted faults on selftest.controls.
+          import sys
+          def put(path, anchor, text):
+              s = open(path).read()
+              if s.count(anchor) != 1: sys.exit(f"{path}: {s.count(anchor)} places for {anchor!r}")
+              open(path, "w").write(s.replace(anchor, text + anchor))
+          put("app/UITests/GalleryUITests.swift", "                return found\n            } catch {",
+              '                print("audited: \\(name) types \\(checks(state).rawValue) findings \\(found.count)")\n')
+          put("app/AgentSignCore/Sources/AgentSignCore/Samples/SelfTestSamples.swift", '                Text("Scroll view").textRole(.pageTitle)\n', '''\
+                          Text(verbatim: "PLANTED fixed font").font(.system(size: 17))
+                          Text(verbatim: "PLANTED stops growing").font(.body).dynamicTypeSize(...DynamicTypeSize.xLarge)
+                          Text(verbatim: "PLANTED is cut in each size, because it has no room for its words").font(.body).frame(width: 90, height: 20)
+                          Text(verbatim: "PLANTED is cut only in large sizes").font(.body).frame(width: 320, height: 26)
+                          Text(verbatim: "PLANTED gray on gray").foregroundStyle(Color(white: 0.8))
+          ''')
+          PATCH
+          mkdir "$RUNNER_TEMP/forms"
+          for form in BASE SPIN HEAD; do
+            git checkout -q --force --detach "${!form}"
+            python3 -I "$RUNNER_TEMP/patch.py"
+            app/build.sh ui-build ARCHS=arm64 | tail -n 5
+            tar -czf "$RUNNER_TEMP/forms/$form.tgz" -C app/build/dd/Build/Products .
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: forms
+          path: ${{ runner.temp }}/forms
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+
+  measure:
+    needs: build
+    runs-on: macos-26
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        what: [apart, boot-old-first, boot-new-first, full-1, full-2, full-3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: forms
+          path: ${{ runner.temp }}/forms
+      - name: Measure
+        env:
+          WHAT: ${{ matrix.what }}
+        run: |
+          git checkout -q --force --detach "$HEAD"
+          cd "$RUNNER_TEMP"
+          mkdir logs old
+          for form in BASE SPIN HEAD; do mkdir "$form"; tar -xzf "forms/$form.tgz" -C "$form"; done
+          repo=$GITHUB_WORKSPACE every=AgentSignUITests/GalleryUITests/testEverySample
+          for f in simulator.sh simulator-services-off.txt; do git -C "$repo" show "$BASE:app/ui/$f" >"old/$f"; done
+          chmod +x old/simulator.sh
+          export AGENT_SIGN_SIMULATOR=ui-1
+
+          # run <change> <round> <form> <samples> [xcodebuild arguments]. The form SHORT is HEAD with the shorter audit wait.
+          # A test that fails is a result too, so it does not end the job.
+          run() {
+            local log="logs/$WHAT-$1-$2-$3.log" build=$3 start=$SECONDS code=0
+            unset TEST_RUNNER_GALLERY_AUDIT_WAIT
+            [ "$3" != SHORT ] || { build=HEAD; export TEST_RUNNER_GALLERY_AUDIT_WAIT=short; }
+            GALLERY_ONLY=$4 "$repo/app/build.sh" ui-test "$RUNNER_TEMP/$build" "${@:5}" >"$log" 2>&1 || code=$?
+            echo "run $WHAT $1 round $2 form $3 exit $code seconds $((SECONDS - start)) load $(sysctl -n vm.loadavg)" | tee -a logs/summary-"$WHAT".txt
+            rm -rf ~/Library/Developer/Xcode/DerivedData
+          }
+          # rounds <change> <old form> <new form> <samples> [arguments]: old, new, old, new.
+          rounds() {
+            local n form
+            for n in 1 2; do for form in "$2" "$3"; do run "$1" "$n" "$form" "${@:4}"; done; done
+          }
+          # boot <round> <old|new>: a new simulator, up to the end of one sample and one notification.
+          boot() {
+            local start=$SECONDS script=$repo/app/ui/simulator.sh ready data code=0
+            [ "$2" = new ] || script=$RUNNER_TEMP/old/simulator.sh
+            "$script" ui-1 2>&1 | while IFS= read -r line; do echo "$(date +%T) $line"; done >"logs/$WHAT-$1-$2-boot.log" || code=$?
+            ready=$((SECONDS - start))
+            echo "boot $WHAT round $1 form $2 exit $code seconds $ready" | tee -a logs/summary-"$WHAT".txt
+            data=$(xcrun simctl list devices -j | jq -r '.devices[][] | select(.name == "ui-1") | .dataPath')
+            { ls "$data" "$data/Library/Preferences"; plutil -p "$data/Library/Preferences/com.apple.migration.plist"; } >"logs/$WHAT-$1-$2-data.txt" 2>&1 || true
+            run "after-boot-$2" "$1" HEAD card.login.trusted,home.waiting3 "-only-testing:$every" -only-testing:AgentSignUITests/NotificationUITests/testAccess
+            xcrun simctl shutdown ui-1 || true
+            xcrun simctl delete ui-1
+          }
+
+          case "$WHAT" in
+            boot-old-first) boot 1 old; boot 1 new; boot 2 old; boot 2 new; exit ;;
+            boot-new-first) boot 1 new; boot 1 old; boot 2 new; boot 2 old; exit ;;
+          esac
+          # The old boot, so that this job measures nothing of the new one.
+          old/simulator.sh ui-1 | tail -n 3
+          run warm-up 0 BASE home.waiting3 "-only-testing:$every"
+          case "$WHAT" in
+            apart)
+              rounds spinner BASE SPIN setup.step1.working,setup.agent,pair.nokeys,sheet.pair.working,detail.relay.removing,phase.loading,phase.sending,phase.approved,home.waiting3 \
+                "-only-testing:$every" -only-testing:AgentSignUITests/GalleryUITests/testTheButtonsStayInTheRoom \
+                -only-testing:AgentSignUITests/GalleryUITests/testNoGapUnderTheResultWithoutButtons
+              rounds gone SPIN HEAD detail.banners.change,detail.settings.removeall,detail.about,detail.relay.remove "-only-testing:$every"
+              rounds notification SPIN HEAD home.waiting3 -only-testing:AgentSignUITests/NotificationUITests
+              ;;
+            full-*)
+              case "$WHAT" in
+                full-1) ids=card.,demo.,install.,selftest.,pair.,icons. ;;
+                full-2) ids=phase.,banner.,refused.,setup.,home.,fit. ;;
+                full-3) ids=sheet.,detail.,stress. ;;
+              esac
+              for n in 1 2; do for form in BASE HEAD; do run full "$n" "$form" "$ids" "-only-testing:$every"; done; done
+              ;;
+          esac
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: logs-${{ matrix.what }}
+          path: ${{ runner.temp }}/logs
+          if-no-files-found: error
+          retention-days: 7
