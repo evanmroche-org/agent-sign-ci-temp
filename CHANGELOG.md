@@ -60,6 +60,8 @@ This release fixes the findings of a security review. Update every part. The upd
   program, `agent-sign-git-setup` names the file and exits 1.
 - **The session cap finds each login and its age.** Some sessions got a wrong time limit, also in some containers.
   Install the cap again. It now needs `getconf`.
+- **An unlock works after a killed connection.** `agent-sign-unlock` removes the control socket that is left.
+  Install the helper again.
 
 ## 1.1.0, 2026-12-31
 - **Banners without an Apple key.** A relay with no Apple key can send banners through the push service of the app's

@@ -165,6 +165,36 @@ has "it stops the timer" "$(cat "$T/stopped")" "stop agent-sign-autolock-server.
 rm -f "$ctl"
 printf '#!/bin/sh\nexit 0\n' | stub systemctl
 
+echo "== the socket of a master that was killed"
+socket() { find "$T/run/$uid" -type s | wc -l; }
+kill_master() { unlock >/dev/null; pkill -KILL -f "ssh.*$T/ssh_config|ssh: $T/run"; sleep 0.5; asked >/dev/null; eq "unlock: the old socket is there" "$(masters) $(socket)" "0 1"; }
+kill_master; before=$(logins)
+out=$(unlock); rc=$?
+eq "unlock: exit status" "$rc" 0
+has "unlock: opens a window" "$out" "^Unlocked until"
+eq "unlock: the phone was asked once" "$(asked)" 1
+eq "unlock: one connection" "$(($(logins) - before))" 1
+eq "unlock: ssh server works" "$(on_server echo hi)" hi
+has "unlock: lock closes it" "$(lock)" "^Closed"
+sleep 0.5
+eq "unlock: no ssh and no socket is left" "$(masters) $(socket)" "0 0"
+
+echo "== a live master keeps its socket"
+unlock >/dev/null; asked >/dev/null
+has "a second unlock" "$(unlock)" "^Already unlocked"
+eq "the socket is there" "$(socket)" 1
+# A master that does not answer in time. ssh -O check fails then, but not because nobody listens.
+printf '#!/bin/bash\n[[ " $* " != *" -O "* ]] || { echo "mux_client_hello_exchange: read timed out" >&2; echo "ssh: connect to host server port 22: Connection refused" >&2; exit 255; }\nexec /usr/bin/ssh "$@"\n' | stub ssh
+out=$(unlock); rc=$?
+eq "no answer: exit status" "$rc" 1
+has "no answer: says so" "$out" "does not answer: .*timed out|Connection refused"
+lock >/dev/null
+eq "no answer: the socket is there" "$(socket)" 1
+eq "the phone was not asked" "$(asked)" ""
+rm "$T/stub/ssh"
+eq "ssh server still works" "$(on_server echo hi)" hi
+lock >/dev/null
+
 echo "== something else opens a master during the approval"
 before=$(logins)
 rm -f "$T/timers"

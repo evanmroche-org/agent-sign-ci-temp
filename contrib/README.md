@@ -164,6 +164,8 @@ The file holds one fingerprint. A login with another login key, for example from
 - `agent-sign-unlock` needs `flock` (package `util-linux`), and the folder of the control socket. When
   the folder does not exist, it stops before a device is asked.
 - Two unlocks at the same time: the second one waits, then prints `Already unlocked`.
+- A master that was killed leaves its control socket. The next unlock removes it before a device is asked. The
+  socket of a live master stays.
 - With no systemd user manager (no `systemd-run --user`), `agent-sign-unlock` says so and opens the
   master all the same. The master then stays open while it is busy, and the server's cap ends it.
 - The `server` stanza allows only the certificate: no key file, no password, no other agent, no
