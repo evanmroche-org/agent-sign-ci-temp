@@ -469,6 +469,31 @@ request_in_check() {
   echo "ok: a request during a check"
 }
 
+# A build that fills the disk of the updater. The next check must get as far as the build again.
+full_disk() {
+  short_waits
+  in_c 'mkdir -p -m 700 /var/lib/private && mount -t tmpfs -o size=24m,mode=700 tmpfs /var/lib/private'
+  N=$(commit "Agent Sign release: needs much space")
+  for round in 1 2; do
+    if in_c 'agent-sign-update now' >/dev/null 2>&1; then fail "round $round: a build with no space passed"; fi
+    eq "$(in_c 'journalctl --no-pager -o cat -u agent-sign-update | grep -c "^update: build "' || true)" "$round" "builds after round $round"
+    eq "$(in_c 'find /var/lib/private/agent-sign-update -mindepth 1')" "" "files after round $round"
+  done
+  in_c 'journalctl --no-pager -o cat -u agent-sign-update | grep -q "No space left on device"' || fail "the disk was not full"
+  eq "$(installed)" "$A" installed; eq "$(answers)" "pending 0" relay
+  echo "ok: a build that fills the disk"
+  # A second start during a build joins it, and removes nothing.
+  in_c 'mount -o remount,size=2g /var/lib/private && systemctl start --no-block agent-sign-update'
+  up=
+  for _ in $(seq 300); do if in_c '[ -d /var/lib/private/agent-sign-update/work/go-cache ]'; then up=1; break; fi; sleep 0.1; done
+  [ -n "$up" ] || fail "no build"
+  in_c 'systemctl start agent-sign-update' || fail "the update with a second start"
+  eq "$(installed)" "$N" "installed after a second start"
+  eq "$(in_c 'journalctl --no-pager -o cat -u agent-sign-update | grep -c "^update: build "' || true)" 3 "builds after a second start"
+  echo "ok: a second start during a build"
+  in_c 'umount -l /var/lib/private'
+}
+
 # At the end of each scenario: whatever happened before, nothing stays.
 uninstall() {
   in_c 'agent-sign-update disable' >/dev/null; json_has '"mode":"off"'
@@ -499,7 +524,7 @@ scenario() {
   "${docker[@]}" rm -f "$name" >/dev/null
   echo "PASS in $SECONDS s"
 }
-scenarios=${*:-releases crash stopped disabled killed power_loss repair sandbox_key requests many_requests request_in_check}
+scenarios=${*:-releases crash stopped disabled killed power_loss repair sandbox_key requests many_requests request_in_check full_disk}
 for s in $scenarios; do
   [ "$s" = releases ] || { mkdir "$tmp/$s"; cp -R "$tmp/releases/work" "$tmp/releases/repo.git" "$tmp/$s/"; }
 done

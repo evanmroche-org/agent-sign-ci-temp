@@ -43,6 +43,7 @@ This release fixes the findings of a security review. Update every part. The upd
 - **Before the click.** With **Check for updates automatically** off, the Mac app builds nothing before your click. The switch
   for the installs says what runs before the click.
 - **A check that cannot work.** When `ssh-keygen` fails, the check ends with an error.
+- **A full disk.** A build that fills the disk of the server no longer blocks the next checks for updates.
 
 ### Helpers and guides
 

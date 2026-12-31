@@ -757,10 +757,17 @@ recover_install() {
   restore "${wanted:-1}" || true
 }
 
+# clean_build: removes the files of a build. They can fill the disk, and then no later check can fetch. The build user
+# owns this folder and could put a link in it: rm removes a link, and does not follow it. When rm fails, the step
+# goes on. The file "failed" stays for "finish".
+clean_build() { rm -rf "$state/work" "$state/stage.tmp" "$state/stage" || log "could not remove all files of the build"; }
+
 # --- recover: runs as root before each check. "finish" does not run after a power loss.
 cmd_recover() {
   need_root
-  rm -rf "$etc/result" "$src" "$src.new" "$state/stage" "$state/failed" "$lib"/stage.??????
+  # First, because a roll back needs space on the disk. No build runs now: a second start joins the service.
+  clean_build
+  rm -rf "$etc/result" "$src" "$src.new" "$state/failed" "$lib"/stage.??????
   if ! recover_install; then clean_new; return 0; fi
   [ ! -e "$etc/installing" ] || fail "could not roll back an interrupted install. The next check tries again."
 }
@@ -928,6 +935,8 @@ $failed}"
 # --- finish: runs as root at the end of each check, also after a failure or a stop.
 cmd_finish() {
   need_root
+  # First, because the steps below write to the disk.
+  clean_build
   text=$(cat "$etc/result" 2>/dev/null || true)
   result=ok
   [ "${SERVICE_RESULT:-success}" = success ] || result=failed
@@ -954,7 +963,7 @@ cmd_finish() {
   if [ "$result" = failed ] && [ -n "$target" ]; then write "$etc/last-failure" "$target $text"; fi
   # A check that had to wait for the relay is not a good one, so that "status" warns after a day.
   [ "$result" = failed ] || [ -e "$etc/waits-since" ] || write "$etc/last-good" "$t"
-  rm -rf "$etc/result" "$etc/checked-signers" "$src" "$src.new" "$state/stage" "$state/failed" "$lib"/stage.??????
+  rm -rf "$etc/result" "$etc/checked-signers" "$src" "$src.new" "$state/failed" "$lib"/stage.??????
   clean_new
   sandbox_clean || true
 }

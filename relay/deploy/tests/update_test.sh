@@ -639,6 +639,24 @@ test_failed_build() {
   n=$(commit good "Agent Sign release: repaired"); check; eq "$(installed)" "$n" installed
 }
 
+# The files of a failed or killed build can fill the disk, so they go at the end of the run, or before the next fetch.
+test_files_of_a_failed_build() {
+  local n s=$R/var/lib/agent-sign-update how
+  touch "$T/work/relay/broken"
+  n=$(commit good "Agent Sign release: broken")
+  check; eq $rc 1 rc; has "the build of $n failed"
+  eq "$(ls -A "$s")" "" "files left by a failed build"
+  # The build user can put links in its folder. The files behind them stay.
+  mkdir "$T/keep"; echo keep > "$T/keep/file"
+  for how in finish recover; do
+    mkdir -p "$s/work/go"
+    ln -s "$T/keep" "$s/work/go/link"; ln -s "$T/keep" "$s/stage.tmp"; ln -s "$T/keep" "$s/stage"
+    SERVICE_RESULT=signal upd $how > "$T/out" 2>&1 || fail "$how"
+    eq "$(ls -A "$s")" "" "files left by $how"
+    eq "$(cat "$T/keep/file")" keep "$how: the file behind the links"
+  done
+}
+
 test_rollback_of_a_bad_relay() {
   local n
   echo "# new" >> "$T/work/relay/deploy/agent-sign.service"

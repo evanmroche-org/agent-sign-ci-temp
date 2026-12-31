@@ -374,6 +374,9 @@ relay, an update swaps the files and does not start it.
 | The install, when systemd failed or the relay was down before | 3 tries, then one each day |
 | The new relay did not stay up, and the old one worked | The commit is skipped until a newer release |
 
+At the end of each check, also after a failure, the updater removes the source and the files of the build. So a build that
+fills the disk does not stop the next check.
+
 `sudo agent-sign-update status` shows the state, and `sudo journalctl -u agent-sign-update` has one
 `update:` line for each step. After 24 hours with no good check, `status` prints a warning.
 
