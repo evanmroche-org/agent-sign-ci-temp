@@ -230,7 +230,7 @@ func (s *Server) removeLocked(gone []*Device) error {
 		}
 	}
 	err := s.applyLocked(next)
-	s.devices = next
+	s.setDevicesLocked(next)
 	for _, d := range gone {
 		s.failDeviceLocked(d, "unpaired")
 		delete(s.pushes, d.Device)

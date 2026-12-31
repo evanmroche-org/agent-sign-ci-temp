@@ -150,10 +150,11 @@ Your address now waits for up to an hour. `fly apps restart <app>` ends the wait
   ```
 
   The proxy starts no stopped machine, because `auto_start_machines` is `false`. `fly scale count 0 --app <app>` removes
-  all machines in one step. The secret wins over the same name in `[env]`, so the next start or deploy stays off.
+  all machines in one step. The secret wins over the same name in `[env]`, so the next deploy stays
+  off. Do not start a machine by hand before that: only a deploy is sure to read the secret.
 - **Send pushes again:** run `fly secrets unset GATEWAY_OFF --stage --app <app>`, make sure that `fly.toml` has `"0"`, and
-  deploy with the command of step 6. A deploy does not start a stopped machine, and the count includes it. So run
-  `fly machine start <machine ID> --app <app>`, and check that `https://<host>/healthz` answers `ok`.
+  deploy with the command of step 6. A deploy does not start a stopped machine, and the count includes it. If the
+  machine is stopped, run `fly machine start <machine ID> --app <app>`. Then check that `https://<host>/healthz` answers `ok`.
 - **Stop pushes with a clear answer to the relays:** set `GATEWAY_OFF` to `"1"` in `fly.toml`, and deploy again. The machine must
   run, so start a stopped one.
 - **Open calls:** the service refuses a call above 200 open ones at once. Keep `hard_limit` in `fly.toml` well above

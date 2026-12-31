@@ -569,19 +569,50 @@ func TestGatewaySilentWithoutTicket(t *testing.T) {
 	if p := strings.Join(h.s.Problems(), "\n"); strings.Contains(p, "does not answer since") {
 		t.Fatalf("with no banners: %q", p)
 	}
+	// A new ticket starts with no fault.
+	p, _ := h.pushAs(phone)
+	h.postToken(phone, 200, ticketJSON(g.ticket(p.PushKey), time.Now().Add(pushwire.TicketLife).Unix()))
+	if p := h.s.Problems(); len(p) != 0 {
+		t.Fatalf("with a new ticket: %q", p)
+	}
 }
 
-func TestGatewayExpiredDuringTry(t *testing.T) {
-	h, phone, g, _ := gatewayPhone(t)
-	ctx, cancel := context.WithCancelCause(context.Background())
-	g.script(func(http.ResponseWriter, []byte) { cancel(errPushExpired); time.Sleep(50 * time.Millisecond) })
-	d := h.s.devices[0]
-	h.s.pushThrough(ctx, pushTo{device: phone.name, tk: d.tkRaw, id: "x"}, time.Now().Unix()+60)
-	if p, _ := h.pushAs(phone); p.Error != "push service: no answer before the request expired" {
-		t.Fatalf("error %q", p.Error)
-	}
-	if p := strings.Join(h.s.Problems(), "\n"); strings.Contains(p, "does not answer since") {
-		t.Fatalf("problems %q", p)
+// The request ends while a try is open.
+func TestGatewayEndsDuringTry(t *testing.T) {
+	const none, off = "push service: no answer before the request expired", "push service: status 503: it sends no pushes now"
+	for name, c := range map[string]struct {
+		cause  error
+		before bool // the try before got an answer
+		want   string
+	}{
+		"expired":                  {errPushExpired, false, none},
+		"expired, after an answer": {errPushExpired, true, off},
+		"answered by a phone":      {errPushEnded, false, ""},
+	} {
+		h, phone, g, _ := gatewayPhone(t)
+		ctx, cancel := context.WithCancelCause(context.Background())
+		over := make(chan struct{})
+		answers := []func(http.ResponseWriter, []byte){func(http.ResponseWriter, []byte) { cancel(c.cause); <-over }}
+		if c.before {
+			answers = append([]func(http.ResponseWriter, []byte){refuses(503, "off")}, answers...)
+		}
+		g.script(answers...)
+		d := h.s.devices[0]
+		h.s.pushThrough(ctx, pushTo{device: phone.name, tk: d.tkRaw, id: "x"}, time.Now().Unix()+60)
+		close(over)
+		if p, _ := h.pushAs(phone); p.Error != c.want {
+			t.Errorf("%s: error %q", name, p.Error)
+		}
+		if p := strings.Join(h.s.Problems(), "\n"); strings.Contains(p, "does not answer since") {
+			t.Errorf("%s: problems %q", name, p)
+		}
+		if logs := h.logs.String(); strings.Contains(logs, "push service: ") != (c.want != "") {
+			t.Errorf("%s: log %q", name, logs)
+		}
+		// The request is over before the first try.
+		if err := h.s.gateway.send(ctx, d.PushSeed, d.Ticket, nil, 0); err == nil || err.Error() != none {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }
 

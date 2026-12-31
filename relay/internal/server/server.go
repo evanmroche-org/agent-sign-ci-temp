@@ -18,6 +18,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -248,10 +249,19 @@ func (s *Server) swappedLocked(old, nd *Device) []*Device {
 	return next
 }
 
+// setDevicesLocked makes next the current list. When the last ticket goes, no more calls go to the push service, so
+// its silence from before says nothing about a later ticket.
+func (s *Server) setDevicesLocked(next []*Device) {
+	s.devices = next
+	if s.gateway != nil && !slices.ContainsFunc(next, s.hasAddress) {
+		s.gateway.answered(true)
+	}
+}
+
 // publishLocked makes next, with nd in the place of old, the current list. The
 // same device keeps its presence report.
 func (s *Server) publishLocked(next []*Device, old, nd *Device) {
-	s.devices = next
+	s.setDevicesLocked(next)
 	if p, ok := s.presence[old]; ok {
 		s.presence[nd] = p
 		delete(s.presence, old)
