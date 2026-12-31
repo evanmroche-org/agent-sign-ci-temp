@@ -39,7 +39,7 @@ public struct KeyForm: View {
                 if let note { FieldNote(note) }
                 if let problem { FieldNote(problem, isError: true) }
             }
-            SheetButtons("Make key", isReady: result.name != nil, running: isRunning ? "Making the key" : nil, run: { start(result) }, cancel: cancel)
+            SheetButtons("Make", isReady: result.name != nil, running: isRunning ? "Making" : nil, run: { start(result) }, cancel: cancel)
         }
         .disabled(isRunning)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -89,7 +89,7 @@ public struct KeyForm: View {
                     HStack(spacing: Theme.Space.m) {
                         VStack(alignment: .leading, spacing: 1) {
                             Text(verbatim: k.shortLabel).textRole(.row)
-                            Text(verbatim: SetupModel.use(k)).textRole(.note)
+                            if let use = SetupModel.use(k) { Text(verbatim: use).textRole(.note) }
                         }
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)

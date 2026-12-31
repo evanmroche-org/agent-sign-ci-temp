@@ -11,8 +11,8 @@ final class RequestSamples: SampleSet {
             }
         }
         return [
-            Sample("card.sheet", ends: ["Approve commit", "home screen"]) { OverHome { RequestSheet(controller: StoreRequest.asked?.controller ?? SampleController.make(.commit)) } },
-            Sample("card.sheet.small", ends: ["Approve login"]) { SmallScreen { RequestSheet(controller: SampleController.make(.unknownHost), room: $0) } },
+            Sample("card.sheet", ends: ["Approve", "home screen"]) { OverHome { RequestSheet(controller: StoreRequest.asked?.controller ?? SampleController.make(.commit)) } },
+            Sample("card.sheet.small", ends: ["Approve"]) { SmallScreen { RequestSheet(controller: SampleController.make(.unknownHost), room: $0) } },
             Sample("refused.unpaired", ends: ["Open Agent Sign"]) {
                 NoRequestCard(isLocked: false) {}
                     .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))

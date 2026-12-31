@@ -42,7 +42,8 @@ final class CardTextTests: XCTestCase {
                 let t = CardText.refusal(why, relay: relay, w)
                 XCTAssertTrue(t.fact.hasPrefix("Refused: "), "\(why)")
                 XCTAssertNotEqual(t.fact, "Refused: \(why.technical)", "\(why)")
-                XCTAssertEqual(t.sentence?.last, ".", "\(why)")
+                // Only a damaged request leaves nothing more to say or to do.
+                if t.fact == "Refused: the request is damaged" { XCTAssertNil(t.sentence) } else { XCTAssertEqual(t.sentence?.last, ".", "\(why)") }
                 XCTAssertEqual(t.tone, .danger)
             }
         }
@@ -50,7 +51,7 @@ final class CardTextTests: XCTestCase {
                        Words(.danger, "Refused: the message does not match", "The text sent for you to read is not what would be signed."))
         XCTAssertEqual(CardText.refusal(.revoked(file: "~/.ssh/known_hosts"), relay: relay, .mac),
                        Words(.danger, "Refused: this Mac marks the host key as revoked",
-                             "A line in ~/.ssh/known_hosts says that this key must not be used."))
+                             "The mark is in ~/.ssh/known_hosts."))
         XCTAssertEqual(CardText.refusal(.unknownKey, relay: relay, .mac).fact, "Refused: this key is not on this Mac")
         XCTAssertEqual(CardText.refusal(.other("Something new"), relay: relay, .iPhone),
                        Words(.danger, "Refused: this app does not know the reason", "Update Agent Sign on this iPhone."))
@@ -178,9 +179,9 @@ final class CardTextTests: XCTestCase {
             (checks.login(user: "deploy", pins: [fp: "web-01"]), "Log in to web-01 as deploy", hold),
             (checks.git(checks.commit("Fix it\n")), "Sign commit “Fix it”", hold),
             (checks.git(checks.commit("")), "Sign commit with no message", hold),
-            (checks.cert(), "Let build-vm log in to your servers", "You pick the time. \(hold)"),
-            (checks.login(), "Unknown host: log in as root", "Agent Sign does not know the host key. \(hold)"),
-            (checks.login(user: "a b"), "Unknown host: log in with an unusual user name", "Agent Sign does not know the host key. \(hold)"),
+            (checks.cert(), "Let build-vm log in to your servers", hold),
+            (checks.login(), "Unknown host: log in as root", hold),
+            (checks.login(user: "a b"), "Unknown host: log in with an unusual user name", hold),
             (checks.login(pins: ["SHA256:x": "Server"]), "Different key: log in as root", "This is not the key you trust for Server. \(hold)"),
             (checks.login(pins: [fp: "web-01"]) { $0.binds = [bind] }, "Forwarded agent: web-01 as root", "Another machine may have asked. \(hold)"),
             (checks.git(checks.commit("Agent Sign release: 1.4.0\n")), "Release commit “1.4.0”", "It can update every part of Agent Sign. \(hold)"),
@@ -195,7 +196,7 @@ final class CardTextTests: XCTestCase {
         let v = checks.login()
         XCTAssertEqual(CardText.banner(v, ended: .elsewhere(.approve, on: "mac-desk")), .init("SSH login: approved on mac-desk", "Nothing to do.", quiet: true))
         XCTAssertEqual(CardText.banner(v, ended: .elsewhere(.deny, on: "mac-desk")), .init("SSH login: denied on mac-desk", "Nothing to do.", quiet: true))
-        XCTAssertEqual(CardText.banner(v, ended: .expired), .init("SSH login: expired", "Nobody answered. Nothing was signed.", quiet: true))
+        XCTAssertEqual(CardText.banner(v, ended: .expired), .init("SSH login: expired", "Nobody answered.", quiet: true))
         for b in [CardText.Banner.unpaired, .empty, .over] { XCTAssertTrue(b.quiet, b.body) }
         for b in [CardText.Banner.raw, .noFetch(relay: "r"), .timeout(relay: "r")] { XCTAssertFalse(b.quiet, b.body) }
     }

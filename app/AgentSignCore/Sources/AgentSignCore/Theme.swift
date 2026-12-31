@@ -151,7 +151,6 @@ public enum Theme {
         /// The column for the labels of facts on the card, and the gap after it.
         public static let labelColumn: CGFloat = 78, labelGap: CGFloat = 10
         public static let claimRule: CGFloat = 3, claimGap: CGFloat = 12
-        public static let headerToAct: CGFloat = 10
         public static let blockGap: CGFloat = 14
         public static let groupHeaderGap: CGFloat = 6
         public static let buttonGap: CGFloat = 10

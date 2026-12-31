@@ -380,7 +380,7 @@ A pairing code stays usable after a `409`, and nothing changes.
 - `device`: the paired device that holds the key.
 - `caller` comes from `SO_PEERCRED` and `/proc`. The relay reads it one time, when the client connects to the
   agent socket. All requests of that connection have the same `caller`. `chain` is the
-  `comm` names of the process and up to 8 parents. The card shows `user` in the row **From**, and the rest
+  `comm` names of the process and up to 8 parents. The card shows `user` in its first line, and the rest
   as reported details. See "The checks (the app)".
 - `binds`: every `session-bind@openssh.com` the client sent on this agent connection, in order.
   Empty for a git signature.
@@ -407,12 +407,12 @@ request, the command, the folder, the repo's remote, the host in the command, an
 devices. This is so in the history and the help too. A reported detail can raise the risk level. It never lowers the level, and it never removes a
 warning.
 
-The row **From** says who asks: `<user> on <relay>`. The details add `Signed with the key of <relay>`. It stands
-with what the device checked, for two reasons. The device verified the signature of the relay over the
+The first line of the card says who asks: `From <user> on <relay>`. It never scrolls away. The details have it as the row
+**From**, with `Signed with the key of <relay>`. It is a checked fact, for two reasons. The device verified the signature of the relay over the
 answer. And the relay reads the user from the kernel (`SO_PEERCRED`), so the program that asks cannot change
 it. A relay that someone took over can still send another user. The user stands there only as a plain name:
 `A-Z`, `a-z`, `0-9`, `.`, `_`, and `-`, at most 32 characters, with a `$` at the end or not. With any other
-name, the row has the relay alone, and the name is a reported detail.
+name, the line has the relay alone, and the name is a reported detail.
 
 The row **Agent** names the coding agent that asked. The app looks for one that it knows, anywhere in `chain`,
 which can have up to 32 names, and shows its usual name, for example `Claude Code`. Without a known agent, the
@@ -488,8 +488,9 @@ login, the host key in `data` must equal the whole certificate. The app does not
 the certificate, its names, or its dates. The details say so in a **Certificate** row.
 
 The card says `Log in to <host>`, and `as <user>` under it. The host always comes before the user, because
-the client chooses the user name. For a host with no pin, it says `Log in to an unknown host`. A trusted
-host has the row **Host**. The details show the fingerprint, the **User**, and the **Service**.
+the client chooses the user name. For a host with no pin, it says `Log in to an unknown host`. The
+title has the name of a host only when its key is trusted. The row **Host** shows when something about it is not usual,
+and always in the details. The details also show the fingerprint, the **User**, and the **Service**.
 
 These warn:
 
@@ -678,8 +679,8 @@ Only the signed answer of the relay says how a request ended. The clock of the d
   request is still open, the buttons come back after a new wait of 1 second. With no answer, the card says
   that the relay did not say how the request ended.
 - **Approved.** The card says it only after the relay answers with the state `approved`.
-- **Nothing was signed.** The card says it only when the relay says `denied` or `expired`, and this device
-  sent no signature for this request, also not in an earlier try.
+- **Denied and Expired.** They mean that nothing was signed. The card says them only when the relay says `denied` or
+  `expired`, and this device sent no signature for this request, also not in an earlier try.
 - **A denial that did not arrive.** The card says so, and offers Deny again.
 - **Signed, but not confirmed.** The device sent the signature, and the relay did not confirm it. With no reply,
   the card asks the relay again. When the relay refuses the signature, the card says so, and the owner can try

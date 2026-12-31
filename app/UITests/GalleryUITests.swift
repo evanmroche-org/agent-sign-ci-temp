@@ -77,7 +77,7 @@ final class GalleryUITests: XCTestCase {
         },
         .init(kind: .dynamicType, says: "partially", states: cards,
               why: "Theme.TextLimit: the header, the time, the pinned line and the band stop growing, so that Deny and Approve stay on the screen.",
-              fits: label("SSH login|SSH access|Git commit|Git tag|Request|build.vm|mac.mini|Demo|DEMO|Nothing here is real|[0-9]+ s left|[0-9]+ warnings|Closing does not deny.*")),
+              fits: label("(SSH login|SSH access|Git commit|Git tag|Request)((, | from ).*)?|build.vm|mac.mini|Demo|DEMO|Nothing here is real|[0-9]+ s left|[0-9]+ warnings|Closing does not deny.*")),
         .init(kind: .dynamicType, says: "partially",
               why: "The text over it grows and pushes it off the screen, so the audit cannot follow it to the last size.") { e, screen in
             guard let e else { return false }
@@ -85,27 +85,34 @@ final class GalleryUITests: XCTestCase {
         },
         .init(kind: .dynamicType, says: "partially", states: ["detail.about", "detail.settings", "detail.version", "detail.banners.change", "detail.relay.remove__"],
               why: "The same, for a text that the audit read from the picture.", fits: noElement),
+        .init(kind: .dynamicType, says: "partially", states: ["detail.relay", "detail.banners.", "detail.key."],
+              why: "The same, for the rows with a label and a value. Each run names other samples. Looked at in large, xxxLarge and accessibility5: each text grows.", fits: noElement),
 
         // Contrast. ContrastTests measures every color of the app on every surface that it stands on.
         .init(kind: .contrast, why: "A button that is off. WCAG 1.4.3 leaves it out, and a line beside it says what is missing.") { e, _ in
             guard let e else { return false }
             return e.elementType == .button && !e.isEnabled
         },
-        .init(kind: .contrast, approveIsOff: true, why: "The same: the text inside of Approve.") { e, _ in e.map { $0.label.hasPrefix("Approve ") } ?? true },
+        .init(kind: .contrast, approveIsOff: true, why: "The same: the text inside of Approve.") { e, _ in e.map { $0.label == "Approve" || $0.label.hasPrefix("Approve ") } ?? true },
         .init(kind: .contrast, why: "The switch of a warning. Its text has 13 to 1. The audit takes the gray track, which has 3.9 to 1, and a control needs 3.") { e, _ in
             e?.identifier.hasPrefix("card.switch.") == true
         },
         .init(kind: .textClipped, states: ["card.files.long", "card.files.hostile"],
               why: "A path takes as many lines as it needs. Looked at on the iPhone 17 at large, xxxLarge and accessibility5: each one is whole.", fits: noElement),
+        .init(kind: .textClipped, states: ["detail.version.testflight"],
+              why: "The label goes over its value when the text grows. Looked at in large, xxxLarge and accessibility5: it is whole.",
+              fits: label("Opens until about")),
+        .init(kind: .contrast, says: "nearly passed", states: ["detail.unexpected."], why: "The end of the screen cuts the link. A person scrolls to it.") { e, screen in
+            e.map { $0.label == "Show details" && $0.frame.maxY > screen.frame.maxY } ?? false
+        },
         .init(kind: .contrast, states: ["demo.card.unknown"], why: "The same: Try Approve.", fits: noElement),
-        .init(kind: .contrast, states: ["card.agent.", "card.login.", "card.git.", "card.files.", "stress.", "fit."],
+        .init(kind: .contrast, states: ["card.agent.", "card.login.", "card.git.", "card.files.", "card.sheet.small", "stress.", "fit."],
               why: "The footer of the card covers it. A person scrolls to it.", fits: underTheFooter),
         .init(kind: .contrast, states: ["card.files.long.open"], why: "The same: the last line of the list stands in the fade over the buttons.", fits: noElement),
         .init(kind: .contrast, states: ["card.sheet"], why: "The home screen under the sheet. Nobody can read it there.", fits: label("Waiting|Relays|Keys|Git commit")),
         .init(kind: .contrast, states: ["detail.about", "detail.key.end"], why: "Dark text on white. The row begins at the soft edge of the bar of iOS.") { e, _ in
             e.map { $0.frame.minY < 130 } ?? false
         },
-        .init(kind: .contrast, states: ["detail.version.testflight.required"], why: "Black on white, in a gray ring. The audit takes the ring for the text.", fits: label("2")),
         .init(kind: .contrast, states: ["sheet.scan"], why: "The title in the dark bar of iOS: white, 17 to 1 on the picture. The audit takes the color of the light look.",
               fits: label("Scan the code")),
         .init(kind: .contrast, states: ["sheet.newkey"], why: "Primary text on white, over 15 to 1 on the picture. The row begins at the soft edge of the bar of iOS.",
@@ -123,6 +130,7 @@ final class GalleryUITests: XCTestCase {
         .init(kind: .textClipped, states: ["sheet.paste", "sheet.trust."], why: "A field of one line. Its text scrolls.") { e, _ in e?.elementType == .textField },
 
         .init(kind: .elementDetection, states: alerts, why: "The page that shines through an alert of iOS.", fits: noElement),
+        .init(kind: .sufficientElementDescription, states: ["detail.hosts__"], why: "The name of a host, as it is.", fits: label("gitlab\\.com")),
         .init(kind: .sufficientElementDescription, states: ["stress.tag.lookalike", "card.git.tag__", "phase.approved.tag", "detail.serversetup.relay"],
               why: "The message and the name of a tag, and a command, as they are.", fits: label("Denied\\.|“v1\\.4\\.0”|relay/deploy/build\\.sh")),
     ]
@@ -325,8 +333,8 @@ final class GalleryUITests: XCTestCase {
     /// With no buttons, the card ends under its last text. It keeps no empty room for them.
     func testNoGapUnderTheResultWithoutButtons() throws {
         // The symbol goes lower than one line of text, and not lower than two.
-        let oneLine = ["phase.approved.login", "phase.sending", "phase.sending.deny", "phase.elsewhere.approved"]
-        let twoLines = ["phase.approved.git", "phase.waiting.faceid", "phase.timeup"]
+        let oneLine = ["phase.approved.login", "phase.sending", "phase.sending.deny", "phase.elsewhere.approved", "phase.approved.git"]
+        let twoLines = ["phase.waiting.faceid", "phase.timeup"]
         // This one has a link under its text.
         let states = oneLine + twoLines + ["phase.denied"]
         var gaps: [String: CGFloat] = [:]

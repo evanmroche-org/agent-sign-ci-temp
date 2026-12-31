@@ -4,15 +4,16 @@ import SwiftUI
 
 /// The words for a relay in the list and in its open row. Plain values in and out.
 extension DeskSnapshot.RelayInfo {
-    /// The mark and the second line of the row. `behind`: its version, when a newer release is out.
-    func state(_ time: ListTime, behind: String? = nil) -> (level: StatusMark.Level, text: String) {
-        if unpaired { return (.danger, "Does not know this Mac. Pair it again.") }
+    /// The mark and the second line of the row. Both nil: it is connected, and all is well.
+    /// `behind`: its version, when a newer release is out.
+    func state(_ time: ListTime, behind: String? = nil) -> (level: StatusMark.Level?, text: String?) {
+        // The button of the row is the next step.
+        if unpaired { return (.danger, "Does not know this Mac") }
         switch reachable {
         case nil: return (.checking, "Checking")
         case true?:
-            if keysStale { return (.notice, "Has an old key list. Agent Sign sends it again.") }
-            if let behind { return (.ok, "Connected. Version \(behind) is behind.") }
-            return (.ok, "Connected")
+            if keysStale { return (.notice, "Has an old key list") }
+            return (nil, behind.map { "Version \($0) is behind" })
         case false?:
             switch trouble {
             case .wrongSigner?: return (.danger, "The answer is not from \(name).")
@@ -23,16 +24,22 @@ extension DeskSnapshot.RelayInfo {
         }
     }
 
-    /// Our own words for the last error, and the text as it came.
+    /// For VoiceOver, which does not see that a mark is missing.
+    func spoken(_ state: (level: StatusMark.Level?, text: String?)) -> String {
+        [name, state.level == nil ? "Connected" : nil, state.text].compactMap { $0 }.joined(separator: ", ")
+    }
+
+    /// Our own words for the last error, and the text as it came. nil also when the row says it.
     var reason: (text: String, raw: String?)? {
-        guard reachable == false, let trouble else { return nil }
+        guard reachable == false, !unpaired, let trouble else { return nil }
         // The text as it came only where we have no words: two reasons would seem to disagree.
         if case .other = trouble { return (CardText.trouble(trouble, relay: name, .mac).fact, problem) }
         return (CardText.trouble(trouble, relay: name, .mac).fact, nil)
     }
 
-    var keyList: String {
-        guard keysStale else { return "Up to date" }
+    /// nil: it has the newest one.
+    var keyList: String? {
+        guard keysStale else { return nil }
         if let k = heldKey { return CardText.trouble(.keyHeld(k), relay: name, .mac).fact + " Agent Sign tries again every 5 minutes." }
         return "Not sent. Agent Sign tries again every 30 seconds."
     }
@@ -68,7 +75,7 @@ struct RelaysPage: View {
     var body: some View {
         DeskPage("Relays", rows: desk.relays.map { DeskNavigation.relayRow($0.rk) }) {
             if desk.relays.isEmpty {
-                EmptyPage(symbol: .relay, title: "No relays yet", button: "Pair a relay…", action: pair)
+                EmptyPage(title: "No relays yet", button: "Pair a relay…", action: pair)
             } else {
                 DeskGroup {
                     DeskRows(desk.relays) { DeskNavigation.relayRow($0.rk) } row: { r in
@@ -101,8 +108,10 @@ struct RelayVersion {
         isBehind = !FleetText.isDone(part) && fleet.target != nil && ReleaseVersion(part.version)?.commit != nil
     }
 
-    func state(_ time: ListTime) -> String {
-        if part.phase == .behind, let new = fleet.target?.release { return "Behind. The newest release is \(new)." }
+    /// nil: it has what the release has.
+    func state(_ time: ListTime) -> String? {
+        if part.state == .current { return nil }
+        if part.phase == .behind, let new = fleet.target?.release { return "The newest release is \(new)." }
         return FleetText.row(part, in: fleet, time).state
     }
 }
@@ -126,19 +135,24 @@ private struct RelayRow: View {
 
     var body: some View {
         let time = ListTime(now: now(), locale: locale, timeZone: timeZone)
-        let state = asking ? (.checking, "Checking") : relay.state(time, behind: version.flatMap { $0.isBehind ? $0.text : nil })
+        let state: (level: StatusMark.Level?, text: String?) = asking ? (.checking, "Checking") : relay.state(time, behind: version.flatMap { $0.isBehind ? $0.text : nil })
         OpenRow(DeskNavigation.relayRow(relay.rk), copies: address) { _ in
-            RowLabel(relay.name, state.1) { StatusMark(state.0) } trailing: {
+            RowLabel(relay.name, state.text) {
+                if let level = state.level { StatusMark(level) } else { RowSymbol(.relay) }
+            } trailing: {
                 if relay.unpaired { RowButton.Room(title: pairAgain) }
             }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(verbatim: relay.spoken(state)))
         } facts: {
             if let why = relay.reason { OpenFact("Reason", why.text, second: why.raw.map { CutText($0).shown }) }
             OpenFact("Address", address, second: relay.viaLocal && relay.reachable == true ? "Reached on this Mac, without the internet" : nil, copies: true)
             OpenFact("Relay ID", relay.rk, mono: true, copies: true)
-            lastAnswer
-            OpenFact("Key list", relay.keyList)
+            // Often the row says it already.
+            if state.text?.contains("Last answer") != true { lastAnswer }
+            if let keys = relay.keyList { OpenFact("Key list", keys) }
             // For a relay that is away, the last one that it told.
-            if let version { OpenFact("Version", version.text, second: version.state(time)) } else { OpenFact("Version", "Not known yet") }
+            if let version { OpenFact("Version", version.text, second: version.state(time)) }
             OpenButtons {
                 action
                 if let sent { Text(verbatim: sent).textRole(.note) }
@@ -223,7 +237,7 @@ struct RemoveRelaySheet: View {
         if let rest {
             DeskSheet("Remove \(relay.name)") { SheetEnd(rest, close: close) }
         } else {
-            DeskSheet("Remove \(relay.name)?", "To use it again, you pair it again on the server.") {
+            DeskSheet("Remove \(relay.name)?", "It can no longer ask this Mac for signatures. To use it again, pair it again.") {
                 if let problem { FieldNote(problem, isError: true) }
                 SheetButtons("Remove", isDestructive: true, running: isRunning ? "Removing" : nil, run: run, cancel: close)
             }

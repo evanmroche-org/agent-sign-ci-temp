@@ -33,10 +33,12 @@ struct KeyPage: View {
 
     var body: some View {
         PageList(title: page.title) {
-            Section {
-                StateRow(line: page.state)
-                if page.canReplace { ActionRow("Replace…") { act(.replace) } }
-                if page.canMake { ActionRow("Make the missing keys") { act(.make) } }
+            if page.state.tone != .ok {
+                Section {
+                    StateRow(line: page.state)
+                    if page.canReplace { ActionRow("Replace…") { act(.replace) } }
+                    if page.canMake { ActionRow("Make the missing keys") { act(.make) } }
+                }
             }
             if let key = page.publicKey {
                 Section {
@@ -45,17 +47,15 @@ struct KeyPage: View {
                         copies += 1
                     }
                     ShareLink(item: key) { ListRow(lead: .action(.share), title: "Share…") }
-                    if let f = page.fingerprint { FactLineRow(FactLine("Fingerprint", f, mono: true)) }
-                } header: {
-                    ListHeader("Public key")
-                } footer: {
-                    ListFooter(page.footer)
+                    // Nobody installs a key that does not work or is not protected.
+                    if page.state.tone == .ok {
+                        NavigationLink(value: Route.installKey(page.name)) { ListRow(lead: .mark(.plain), title: "Install the key") }
+                    }
                 }
             }
             Section {
                 ForEach(page.protection) { FactLineRow($0) }
-            } header: {
-                ListHeader("Protection")
+                if let f = page.fingerprint { FactLineRow(FactLine("Fingerprint", f, mono: true)) }
             }
             if page.publicKey != nil {
                 Section { ActionRow("Delete key…", isDestructive: true) { act(.delete) } }

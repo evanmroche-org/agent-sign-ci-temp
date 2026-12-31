@@ -42,19 +42,12 @@ struct RelayPage: View {
     var body: some View {
         PageList(title: page.name) {
             status
+            Section { ForEach(page.facts) { FactLineRow($0) } }
+            banners
             Section {
-                ForEach(page.facts) { FactLineRow($0) }
-            } header: {
-                ListHeader("Details")
+                NavigationLink(value: Route.requests(page.rk)) { ListRow(lead: .none, title: "Requests", trailing: "\(page.requestsToday) today") }
+                ActionRow("Send keys again") { act(.sendKeys) }.disabled(isRemoving)
             }
-            Section {
-                NavigationLink(value: Route.requests(page.rk)) {
-                    ListRow(lead: .symbol(.requests), title: page.requestsTitle, trailing: "\(page.requestsToday)")
-                }
-            } header: {
-                ListHeader("Requests today")
-            }
-            Section { ActionRow("Send keys again") { act(.sendKeys) } }.disabled(isRemoving)
             Section {
                 if isRemoving {
                     HStack(spacing: Theme.Space.s) {
@@ -62,7 +55,7 @@ struct RelayPage: View {
                         Text("Removing").textRole(.row, color: Theme.Ink.secondary)
                     }
                 } else {
-                    ActionRow("Remove \(page.name)…", isDestructive: true) { asks = .remove }
+                    ActionRow("Remove…", isDestructive: true) { asks = .remove }
                 }
             }
         }
@@ -73,18 +66,21 @@ struct RelayPage: View {
     private func asking(_ q: Question) -> Binding<Bool> { Binding(get: { asks == q }, set: { if !$0, asks == q { asks = nil } }) }
 
     @ViewBuilder private var status: some View {
-        Section {
-            // It takes up to 8 seconds, and the button is at the end of the page.
-            StateRow(line: isRemoving ? StateLine(.busy, "Removing") : page.connection)
-            StateRow(line: page.keyList)
-            if let v = page.version { StateRow(line: v) }
-            if page.hasTrouble, !isRemoving { ActionRow("Try again") { act(.tryAgain) } }
-        } footer: {
-            if let f = page.footer { ListFooter(f) }
+        if !page.exceptions.isEmpty {
+            Section {
+                ForEach(page.exceptions, id: \.title) { StateRow(line: $0) }
+                if page.hasTrouble, !isRemoving { ActionRow("Try again") { act(.tryAgain) } }
+            } footer: {
+                if let f = page.footer { ListFooter(f) }
+            }
         }
-        .disabled(isRemoving)
+    }
+
+    private var banners: some View {
         Section {
-            if page.hasBannerPage {
+            if page.bannersAreQuiet {
+                FactLineRow(FactLine(page.banners.title, page.banners.text ?? ""))
+            } else if page.hasBannerPage {
                 NavigationLink(value: Route.failingBanners(page.rk)) { StateRow(line: page.banners) }
             } else {
                 StateRow(line: page.banners)
@@ -126,10 +122,7 @@ struct FailingBannersPage: View {
         let steps = RelayPageModel.failingHelp(relay, byService: byService)
         PageList(title: "Banners", isInline: true) {
             BareSection {
-                VStack(alignment: .leading, spacing: Theme.Space.s) {
-                    NameText("The last banner did not go out").textRole(.act).accessibilityAddTraits(.isHeader)
-                    NameText("\(relay) could not send it. Requests still show in this app.").textRole(.value, color: Theme.Ink.secondary)
-                }
+                NameText("The last banner did not go out").textRole(.act).accessibilityAddTraits(.isHeader)
             }
             Section {
                 ForEach(Array(steps.enumerated()), id: \.offset) { n, s in
@@ -163,15 +156,20 @@ struct RelaysView: View {
 
     var body: some View {
         let home = model.home()
-        PageList(title: "Relays") {
+        PageList(title: "Banners") {
             Section {
                 ForEach(home.relays) { r in
                     if let page = model.relayPage(r.id, in: home) {
-                        NavigationLink(value: Route.relay(r.id)) { ListRow(lead: .mark(page.banners.tone), title: page.name, second: page.banners.text) }
+                        NavigationLink(value: Route.relay(r.id)) {
+                            if page.bannersAreQuiet {
+                                ListRow(lead: .symbol(.relay), title: page.name, trailing: page.banners.text)
+                            } else {
+                                // The title of a line in trouble can say what is wrong.
+                                ListRow(lead: .mark(page.banners.tone), title: page.name, second: page.banners.text ?? page.banners.title)
+                            }
+                        }
                     }
                 }
-            } header: {
-                ListHeader("Banners")
             }
         }
     }

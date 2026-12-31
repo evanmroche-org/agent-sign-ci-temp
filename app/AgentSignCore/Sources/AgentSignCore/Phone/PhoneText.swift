@@ -29,8 +29,6 @@ public enum PhoneText {
         }
     }
 
-    public static let whyBanners = "A request waits for 60 seconds only. A banner tells you at once."
-
     /// Under the title of the question about banners.
     public static func bannerOffer(_ o: BannerOffer, relay: String) -> Words {
         switch o {
@@ -53,7 +51,7 @@ public enum PhoneText {
     /// iOS gave an error, or the owner closed its window.
     public static let parentNotAsked = Words(.notice, "The question was not sent", "Banners stay off. To ask again, turn them on.")
     /// The owner wants banners. iOS did not say what a significant change needs, or its notice did not show.
-    public static let changeNotReady = Words(.notice, "iOS did not finish the check", "Try again in a minute. Everything else works.")
+    public static let changeNotReady = Words(.notice, "iOS did not finish the check", "Try again in a minute.")
     /// Apple shows it in its own window, to an adult here, or to a parent on another device. An answer counts only for this
     /// text.
     public static let changeDescription = "This update of Agent Sign can send banners through a push service that its publisher runs. The service sees the push address of the iPhone with the app, the network address of the server that asks, and the time. It cannot read the requests. It stays off until somebody turns it on in the app."

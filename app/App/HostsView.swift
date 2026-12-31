@@ -15,7 +15,7 @@ struct HostsPage: View {
             if !page.rows.isEmpty {
                 Section {
                     ForEach(page.rows) { row in
-                        NavigationLink(value: Route.host(row.name)) { ListRow(lead: .symbol(.trustedHost), title: row.name, second: row.second) }
+                        NavigationLink(value: Route.host(row.name)) { ListRow(lead: .none, title: row.name, trailing: row.count) }
                     }
                 }
             }
@@ -61,20 +61,20 @@ struct HostPage: View {
                 ForEach(page.keys) { k in
                     VStack(alignment: .leading, spacing: 2) {
                         MachineText(k.fingerprint).foregroundStyle(Theme.Ink.primary)
-                        NameText(k.text).textRole(.note)
+                        if let text = k.text { NameText(text).textRole(.note) }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
                     .contextMenu { Button("Copy") { UIPasteboard.general.string = k.fingerprint } }
-                    .speaks("Host key, \(k.fingerprint), \(k.text)")
+                    .speaks("Host key, \(k.fingerprint)" + (k.text.map { ", \($0)" } ?? ""))
                 }
             } header: {
                 ListHeader("Host keys")
             } footer: {
-                ListFooter(HostPageModel.footer.fact)
-            }
-            if let command = HostPageModel.footer.command {
-                BareSection(insets: EdgeInsets()) { CommandRow(command) }
+                VStack(alignment: .leading, spacing: Theme.Space.s) {
+                    ListFooter(HostPageModel.footer.fact)
+                    if let command = HostPageModel.footer.command { CommandRow(command) }
+                }
             }
             Section {
                 ActionRow("Rename…", action: rename)
@@ -160,12 +160,9 @@ struct RemoveHostForm: View {
 
     var body: some View {
         let all = page.keys.map(\.fingerprint)
-        FitSheet("Remove host") {
+        FitSheet("Remove \(page.name)?") {
             VStack(alignment: .leading, spacing: Theme.Space.l) {
-                VStack(alignment: .leading, spacing: Theme.Space.s) {
-                    NameText(page.removeQuestion.fact).textRole(.act).accessibilityAddTraits(.isHeader)
-                    if let s = page.removeQuestion.sentence { NameText(s).textRole(.value, color: Theme.Ink.secondary) }
-                }
+                NameText(HostPageModel.afterRemoval).textRole(.value, color: Theme.Ink.secondary)
                 VStack(spacing: 0) {
                     if all.count > 1 { choice(allTitle, nil, nil) }
                     ForEach(page.keys) { k in
@@ -191,7 +188,7 @@ struct RemoveHostForm: View {
                     NameText(title).textRole(.row)
                     if let key {
                         MachineText(key.fingerprint).foregroundStyle(Theme.Ink.primary)
-                        NameText(key.text).textRole(.note)
+                        if let text = key.text { NameText(text).textRole(.note) }
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

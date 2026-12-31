@@ -48,7 +48,7 @@ struct VersionsPage: View {
             if !page.relays.isEmpty {
                 Section {
                     ForEach(page.relays) { r in
-                        ListRow(lead: .mark(r.tone), title: r.name, second: r.second, trailing: r.version?.text).modifier(CopyVersion(text: r.whole))
+                        ListRow(lead: r.tone == .ok ? .symbol(.relay) : .mark(r.tone), title: r.name, second: r.second, trailing: r.version?.text).modifier(CopyVersion(text: r.whole))
                     }
                 } header: {
                     ListHeader("Relays")
@@ -57,7 +57,7 @@ struct VersionsPage: View {
             if !page.devices.isEmpty {
                 Section {
                     ForEach(page.devices) { d in
-                        ListRow(lead: .symbol(.mac), title: d.name.text, second: d.second, trailing: d.version?.text).modifier(CopyVersion(text: d.whole))
+                        ListRow(lead: .none, title: d.name.text, second: d.second, trailing: d.version?.text).modifier(CopyVersion(text: d.whole))
                     }
                 } header: {
                     ListHeader("Other devices")

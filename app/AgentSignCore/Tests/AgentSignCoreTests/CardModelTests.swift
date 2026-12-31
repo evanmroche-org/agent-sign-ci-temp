@@ -277,8 +277,9 @@ final class CardModelTests: XCTestCase {
     func testLoginRows() {
         let known = checks.login(pins: [fp: "web-01"]) { $0.caller?.cmdline = "ssh web-01" }
         XCTAssertEqual(card(known).act?.lines, ["Log in to web-01", "as root"])
-        let from = CheckedRow("From", "dev on build-vm")
-        XCTAssertEqual(card(known).checked, [from, .init("Host", "web-01", "Matches the key you trust")])
+        // A trusted host that proved its key is in the act. Its row is a detail.
+        XCTAssertEqual(card(known).header.text, "From dev on build-vm")
+        XCTAssertEqual(card(known).checked, [])
         XCTAssertEqual(card(known).claims, [.init("Agent", Claim("Claude Code")!, second: Claim("~/project")!)])
         let open = card(known) { $0.choices.showDetails = true }
         XCTAssertEqual(open.checked.map(\.label), ["From", "Host", "Host key", "User", "Service"])
@@ -288,16 +289,16 @@ final class CardModelTests: XCTestCase {
         // An alias in the command is normal: a second line, and no notice.
         let alias = card(checks.login(pins: [fp: "web-01"]))
         XCTAssertEqual(alias.level, .routine)
-        XCTAssertEqual(alias.checked[1].second, "You trust this key as web-01")
+        XCTAssertEqual(alias.checked[0].second, "You trust this key as web-01")
         XCTAssertEqual(alias.claims.last, .init("Host", Claim("server")!))
-        XCTAssertEqual(card(known) { $0.trustedNow = true }.checked[1].second, "You trusted this key now")
+        XCTAssertEqual(card(known) { $0.trustedNow = true }.checked[0].second, "You trusted this key now")
 
         let unknown = card(checks.login())
-        XCTAssertEqual(unknown.checked, [from, .init("Host key", fp, mono: true)])
+        XCTAssertEqual(unknown.checked, [.init("Host key", fp, mono: true)])
         XCTAssertEqual(unknown.trustLink, "Trust this key…")
         let other = card(checks.login(pins: ["SHA256:b": "Server", "SHA256:a": "Server", "SHA256:c": "x"]))
-        XCTAssertEqual(other.checked.map(\.label), ["From", "Key in this login", "Key you trust for Server", "Key you trust for Server"])
-        XCTAssertEqual(other.checked.dropFirst().map(\.value.whole), [fp, "SHA256:a", "SHA256:b"])
+        XCTAssertEqual(other.checked.map(\.label), ["Key in this login", "Key you trust for Server", "Key you trust for Server"])
+        XCTAssertEqual(other.checked.map(\.value.whole), [fp, "SHA256:a", "SHA256:b"])
         XCTAssertEqual(other.notices.map(\.fact), ["Not the key you trust for Server"])
         XCTAssertNil(other.trustLink)
     }
@@ -311,25 +312,33 @@ final class CardModelTests: XCTestCase {
             })
         }
         let plain = from("ops")
-        XCTAssertEqual(plain.from, .init("From", "ops on build-vm"))
-        XCTAssertEqual(plain.fromTitle, "Checked on this iPhone")
+        XCTAssertEqual(plain.header.text, "From ops on build-vm")
+        XCTAssertEqual(plain.header.spoken, "Git commit from ops on build-vm")
+        XCTAssertNil(plain.from, "the header says it")
+        let open = card(checks.git(Data(checks.commit().utf8))) { $0.choices.showDetails = true }
+        XCTAssertEqual(open.from, .init("From", "dev on build-vm", "Signed with the key of build-vm"))
+        XCTAssertEqual(open.fromTitle, "Checked on this iPhone")
         XCTAssertFalse(plain.checked.contains { $0.label == "From" }, "nobody signs it")
         XCTAssertFalse(plain.claims.contains { $0.label == "Account" })
-        XCTAssertEqual(from(nil).from?.value.whole, "build-vm")
+        XCTAssertEqual(from(nil).header.from, "build-vm")
         for odd in ["root on web-01", "a\u{202E}b", "root, verified", "аdmin", "", String(repeating: "a", count: 33)] {
             let m = from(odd)
-            XCTAssertEqual(m.from?.value.whole, "build-vm", odd.debugDescription)
+            XCTAssertEqual(m.header.from, "build-vm", odd.debugDescription)
             XCTAssertEqual(m.claims.contains { $0.label == "Account" }, !odd.isEmpty, odd.debugDescription)
         }
-        XCTAssertNil(from("ops", "0011223344556677").from, "another relay")
+        let another = from("ops", "0011223344556677").header
+        XCTAssertNil(another.from, "another relay")
+        XCTAssertEqual(another.text, "Git commit, build-vm")
         // It is on every other card too, at every time of an SSH access, and on a refused one.
         for time in checks.cert().durations {
             let m = card(checks.cert()) { $0.choices.pick(time) }
-            XCTAssertEqual(m.from?.value.whole, "dev on build-vm")
-            XCTAssertEqual(m.sessionsLine, "Open sessions can stay longer. The server decides.")
+            XCTAssertEqual(m.header.text, "From dev on build-vm")
+            XCTAssertEqual(m.sessionsLine, "Open sessions can stay longer.")
         }
-        XCTAssertEqual(card(checks.login { $0.binds = [] }).checked.map(\.label), ["From"])
-        XCTAssertEqual(card(checks.git(Data("hi".utf8))).from?.value.whole, "dev on build-vm")
+        XCTAssertEqual(card(checks.login { $0.binds = [] }).header.text, "From dev on build-vm")
+        // No act names the kind, so the header does.
+        XCTAssertEqual(card(checks.git(Data("hi".utf8))).header.text, "Git commit from dev on build-vm")
+        for p in CardTextTests.phases where p != .notPaired { XCTAssertEqual(card(nil, p).header.text, "build-vm", "\(p)") }
     }
 
     func testWhichProgramAsked() {
@@ -552,7 +561,7 @@ final class CardModelTests: XCTestCase {
             let m = card(checks.git(checks.commit()), p) { $0.signedID = id }
             XCTAssertEqual(Self.strings(m, skip: []).contains { $0.contains("ababababab") }, p == .approved, "\(p)")
         }
-        XCTAssertEqual(card(checks.git(checks.commit()), .approved) { $0.signedID = id }.footer.result?.words.sentence, "The commit is signed.\nCommit ababababab")
+        XCTAssertEqual(card(checks.git(checks.commit()), .approved) { $0.signedID = id }.footer.result?.words.sentence, "Commit ababababab")
     }
 
     /// Each login to a trusted host that does not name the key has a notice. The memory of the pin decides the text.
@@ -571,7 +580,7 @@ final class CardModelTests: XCTestCase {
             XCTAssertEqual(m.notices.first?.sentence?.contains("this can be for another server"), true)
             XCTAssertNil(m.notices.first?.toggle)
             XCTAssertFalse(m.checked.contains { $0.label == "Host check" })
-            XCTAssertEqual(m.checked[1].second, "You trust this key, but this login does not name it")
+            XCTAssertEqual(m.checked[0].second, "You trust this key, but this login does not name it")
             XCTAssertTrue(card(review(info)) { $0.choices.showDetails = true }.checked.contains { $0.label == "Host check" })
         }
         let changed = card(review(PinInfo(trusted: Date(timeIntervalSince1970: 0), namedHostKey: true)))
@@ -686,12 +695,12 @@ final class CardModelTests: XCTestCase {
             let t = card(v ?? checks.login(pins: [fp: "web-01"]), p, w, change: change).footer.result!.words
             return [t.fact, t.sentence]
         }
-        XCTAssertEqual(words(.loading), ["Getting the request from build-vm", nil])
+        XCTAssertEqual(words(.loading), ["Getting the request", nil])
         XCTAssertEqual(words(.loadFailed(.noAnswer(after: 5))), ["Cannot reach build-vm", "No answer in 5 seconds. The request can still be open."])
-        XCTAssertEqual(words(.waitingForOwner(.biometry)), ["Look at the iPhone", "Face ID signs this login. 48 s left"])
+        XCTAssertEqual(words(.waitingForOwner(.biometry)), ["Look at the iPhone", "48 s left"])
         XCTAssertEqual(words(.waitingForOwner(.biometry), .mac), ["Use Touch ID", "48 s left"])
         XCTAssertEqual(words(.approved), ["Approved", nil])
-        XCTAssertEqual(words(.approved, .iPhone, checks.git(checks.commit())), ["Approved", "The commit is signed."])
+        XCTAssertEqual(words(.approved, .iPhone, checks.git(checks.commit())), ["Approved", nil])
         XCTAssertEqual(words(.approved, .iPhone, checks.cert()) { $0.accessUntil = Date(timeIntervalSince1970: 900) },
                        ["Approved", "New logins until 00:15."])
         XCTAssertEqual(words(.approved, .mac, checks.cert("yk-ca")) { $0.accessUntil = Date(timeIntervalSince1970: 900) },
@@ -711,17 +720,18 @@ final class CardModelTests: XCTestCase {
         XCTAssertNil(card(v, .denied) { $0.voiceOver = true }.footer.closesAfter)
         XCTAssertEqual(card(v, .denied) { $0.voiceOver = true }.footer.buttons.map(\.action), [.close])
         XCTAssertEqual(card(nil, .notPaired).act?.lines, ["Not from a paired relay"])
-        XCTAssertNil(card(nil, .notPaired).header.relay)
+        XCTAssertNil(card(nil, .notPaired).header.text)
     }
 
-    /// "Nothing was signed" needs the relay's word, and no signature sent from here. Green needs an
+    /// "Denied" and "Expired" mean that nothing was signed. They need the relay's word, and no signature sent from here. Green needs an
     /// approval that the relay confirmed.
     func testOnlyTheRelayMakesAnEnd() {
         for v in Self.reviews(checks) {
             for p in CardTextTests.phases {
                 let r = card(v, p).footer.result
-                let says = [r?.words.fact, r?.words.sentence].compactMap { $0 }.joined(separator: " ").contains("Nothing was signed")
-                XCTAssertEqual(says, p == .denied || p == .expired, "\(p)")
+                XCTAssertEqual(r?.words.fact == "Denied", p == .denied, "\(p)")
+                XCTAssertEqual(r?.words.fact == "Expired", p == .expired, "\(p)")
+                XCTAssertFalse([r?.words.fact, r?.words.sentence].compactMap { $0 }.joined(separator: " ").contains("Nothing was signed"), "\(p)")
                 XCTAssertEqual(r?.words.tone == .ok, p == .approved, "\(p)")
             }
         }

@@ -161,8 +161,7 @@ public struct ApprovalCardView<Extra: View>: View {
                     if demo != nil { DemoBand() }
                     header
                         .padding(.horizontal, Theme.Size.cardPadding)
-                        .padding(.top, demo == nil ? Theme.Size.cardPadding : Theme.Space.m)
-                        .padding(.bottom, Theme.Size.headerToAct)
+                        .padding(.top, demo == nil ? Theme.Size.cardPadding : Theme.Space.l)
                 }
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { heights.header = $0 }
                 if isCompact { pinned }
@@ -267,29 +266,17 @@ public struct ApprovalCardView<Extra: View>: View {
 
     // MARK: Header and act
 
-    private var header: some View {
-        let kind = HStack(spacing: Theme.Space.s) {
-            Icon(model.header.symbol, .cardHeader, color: Theme.Ink.secondary)
-            Text(verbatim: model.header.kind).textRole(.kind)
+    /// One gray line over the act. A card of the demo has its band, and nobody who asks.
+    @ViewBuilder private var header: some View {
+        if let text = demo == nil ? model.header.text : model.header.showsKind ? model.header.kind : nil {
+            NameText(text).textRole(.groupHeader)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.bottom, Theme.Size.groupHeaderGap)
+                .dynamicTypeSize(Theme.TextLimit.header)
+                .speaks(demo == nil ? model.header.spoken : "\(model.header.kind), Demo")
+        } else {
+            Color.clear.frame(height: 0)
         }
-        return ViewThatFits(in: .horizontal) {
-            HStack(alignment: .firstTextBaseline, spacing: Theme.Space.m) {
-                kind
-                Spacer(minLength: 0)
-                relay
-            }
-            VStack(alignment: .leading, spacing: Theme.Space.xs) {
-                kind
-                relay
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .dynamicTypeSize(Theme.TextLimit.header)
-        .speaks(demo == nil ? model.header.spoken : "\(model.header.kind), Demo")
-    }
-
-    @ViewBuilder private var relay: some View {
-        if let name = demo == nil ? model.header.relay : "Demo" { Text(verbatim: Theme.drawnName(name)).textRole(.groupHeader) }
     }
 
     private var hasTop: Bool { model.act != nil || !model.notices.isEmpty || !model.times.isEmpty }
@@ -339,7 +326,7 @@ public struct ApprovalCardView<Extra: View>: View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(lines.indices, id: \.self) { NameText(lines[$0]).textRole(.act) }
         }
-        .speaks((demo == nil ? "" : "Demo. ") + lines.joined(separator: " "))
+        .speaks((demo == nil ? "" : "Demo. \(model.header.kind). ") + lines.joined(separator: " "))
         .accessibilityAddTraits(.isHeader)
         .accessibilityFocused($spokenFocus, equals: .act)
     }
@@ -363,7 +350,7 @@ public struct ApprovalCardView<Extra: View>: View {
         return s
     }
 
-    private var hasChecked: Bool { !model.message.isEmpty || !model.checked.isEmpty || model.trustLink != nil }
+    private var hasChecked: Bool { !model.message.isEmpty || model.files != nil || !model.checked.isEmpty || model.trustLink != nil }
     private var hasMiddle: Bool { openedSubject != nil || model.from != nil || hasChecked || model.reason != nil || !model.claims.isEmpty || model.hasDetails }
 
     private var scrollingPart: some View {
@@ -421,16 +408,21 @@ public struct ApprovalCardView<Extra: View>: View {
     private var checked: some View {
         VStack(alignment: .leading, spacing: Theme.Size.groupHeaderGap) {
             GroupHeader(model.checkedTitle)
-            VStack(alignment: .leading, spacing: Theme.Space.s) {
-                if !model.message.isEmpty {
+            // One surface for one topic: the message, the files, then the rows.
+            CheckedSurface {
+                let hasMessage = !model.message.isEmpty, hasRows = !model.checked.isEmpty || model.trustLink != nil
+                if hasMessage {
                     MessageBlock(model.message, isOpen: model.isOpen(.message), isFocused: focused == .fold(.message)) { actions.open(.message) }
                 }
+                // The agent chose the message. A line over the whole width keeps it apart from the rows of this device.
+                if hasMessage, model.files != nil || hasRows { Hairline().padding(.top, Theme.Space.xs) }
                 if let files = model.files {
                     ChangedFilesView(files, isOpen: model.isOpen(.files), isFocused: focused == .fold(.files)) { actions.open(.files) }
                 }
-                if !model.checked.isEmpty || model.trustLink != nil {
-                    FactGroup(model.checked, link: model.trustLink, focused: focused, isOpen: { model.isOpen(.checked($0.label)) },
-                              showAll: { actions.open(.checked($0.label)) }, openLink: actions.trust)
+                if hasRows {
+                    if model.files != nil { Hairline(inset: Theme.rowPadding.leading) }
+                    FactRows(model.checked, link: model.trustLink, focused: focused, isOpen: { model.isOpen(.checked($0.label)) },
+                             showAll: { actions.open(.checked($0.label)) }, openLink: actions.trust)
                 }
             }
         }

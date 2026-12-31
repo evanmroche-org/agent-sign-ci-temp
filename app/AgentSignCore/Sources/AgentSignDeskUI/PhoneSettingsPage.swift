@@ -30,38 +30,37 @@ struct PhoneSettings: View {
     var body: some View {
         Section {
             if phone.readable {
-                choice(true, "TestFlight", "This Mac sends each version to Apple. You install it on the iPhone.")
-                choice(false, "This Mac installs it with Xcode", "For developers. It needs the cable or the same Wi-Fi.")
+                choice(true, "TestFlight", "This Mac sends each version to Apple.")
+                choice(false, "Xcode", "Needs the cable or the same Wi-Fi.")
             } else {
-                PhoneRow(.notice, "This Mac cannot read how to update the iPhone", "Correct the file phone-delivery.json, or delete it.") {
+                PhoneRow(SettingText("iPhone app", problem: "This Mac cannot read phone-delivery.json. Correct the file, or delete it.")) {
                     Button("Show in Finder") { actions.showUpdateFile(.delivery) }
                 }
             }
         } header: {
-            Text("How the iPhone app gets there").textRole(.groupHeader)
+            if phone.readable { Text("Update the iPhone app with").textRole(.groupHeader) }
         } footer: {
             if phone.readable, phone.testFlight {
-                footer("Install the app from TestFlight over the one on the iPhone. Do not delete that one first: its keys go with it.")
+                footer("Install it over the old app. If you delete that app first, its keys are lost.")
             }
         }
         .onAppear { actions.readPhone() }
         .sheet(item: $sheets.open) { sheet($0) }
         if phone.readable, phone.testFlight {
             Section {
-                PhoneRow(phone.keyID == nil ? .off : .ok, "Upload key", phone.keyID.map { "Added, \($0)" } ?? "Not added") {
+                PhoneRow(SettingText("Upload key", phone.keyID)) {
                     if phone.keyID == nil {
-                        Button("Add upload key…") { sheets.open = .addKey }.buttonStyle(.borderedProminent).tint(Theme.Fill.accent)
+                        Button("Add…") { sheets.open = .addKey }.buttonStyle(.borderedProminent).tint(Theme.Fill.accent).accessibilityLabel("Add upload key")
                     } else {
                         Button { sheets.open = .removeKey } label: { Text("Remove…").foregroundStyle(Theme.Ink.danger) }
                     }
                 }
-                PhoneRow(phone.appNumber == nil ? .notice : .ok, "App",
-                         phone.appNumber.map { "Number \($0)" } ?? "Put Apple’s number for it as AGENT_SIGN_APPLE_ID in ~/.config/agent-sign/build.env.") {}
-                PhoneRow(signing.level, "Signing", signing.text) {}
-            } header: {
-                Text("App Store Connect").textRole(.groupHeader)
-            }
-            Section {
+                if let number = phone.appNumber {
+                    SettingValue("App number", number)
+                } else {
+                    SettingText("App number", problem: "Put Apple’s number for the app as AGENT_SIGN_APPLE_ID in ~/.config/agent-sign/build.env.")
+                }
+                if phone.signing == nil { SettingValue("Signing", "Checking") } else if let signing { SettingText("Signing", problem: signing) }
                 Toggle(isOn: Binding { phone.sendsAlone } set: { $0 ? (sheets.open = .sendAlone) : turnOff() }) {
                     way("Send without asking", needsKey).accessibilityHidden(true)
                 }
@@ -71,6 +70,8 @@ struct PhoneSettings: View {
                 // The system draws a switch that is off for good almost like one that works.
                 .opacity(phone.keyID == nil ? Theme.Opacity.notReady : 1)
                 if let problem { FieldNote(problem, isError: true) }
+            } header: {
+                Text("App Store Connect").textRole(.groupHeader)
             }
         } else if let problem {
             Section { FieldNote(problem, isError: true) }
@@ -79,12 +80,12 @@ struct PhoneSettings: View {
 
     private var needsKey: String? { phone.keyID == nil ? "Add an upload key first." : nil }
 
-    private var signing: (level: StatusMark.Level, text: String) {
+    /// What is wrong. Nil: nothing, or nobody looked yet.
+    private var signing: String? {
         switch phone.signing {
-        case nil: return (.checking, "Checking")
-        case .ready?: return (.ok, "Ready")
-        case .endsSoon(let d)?: return (.notice, "It ends on \(ListTime(now: now(), locale: locale, timeZone: timeZone).shortDay(d)). Renew the certificate or the profile on Apple’s developer site.")
-        case .missing?: return (.notice, "A certificate or a profile is missing or ended. Renew it on Apple’s developer site, and install it on this Mac.")
+        case nil, .ready?: return nil
+        case .endsSoon(let d)?: return "It ends on \(ListTime(now: now(), locale: locale, timeZone: timeZone).shortDay(d)). Renew the certificate or the profile on Apple’s developer site."
+        case .missing?: return "A certificate or a profile is missing or ended. Renew it on Apple’s developer site, and install it on this Mac."
         }
     }
 
@@ -120,21 +121,16 @@ struct PhoneSettings: View {
     }
 }
 
-/// A row with a mark, and a button at its end.
+/// A row with a button at its end.
 private struct PhoneRow<Trailing: View>: View {
-    private let level: StatusMark.Level
-    private let title: String
-    private let second: String
+    private let text: SettingText
     private let trailing: Trailing
 
-    init(_ level: StatusMark.Level, _ title: String, _ second: String, @ViewBuilder trailing: () -> Trailing) {
-        (self.level, self.title, self.second, self.trailing) = (level, title, second, trailing())
-    }
+    init(_ text: SettingText, @ViewBuilder trailing: () -> Trailing) { (self.text, self.trailing) = (text, trailing()) }
 
     var body: some View {
         HStack(spacing: Theme.Space.s) {
-            RowLabel(title, second) { StatusMark(level) }
-                .accessibilityElement(children: .combine)
+            text.frame(maxWidth: .infinity, alignment: .leading).accessibilityElement(children: .combine)
             trailing
         }
     }

@@ -17,14 +17,10 @@ public enum DemoExample: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    /// What is wrong with it.
-    public var second: String? {
-        switch self {
-        case .unknownHost: return "Unknown host key"
-        case .refused: return "The text does not match"
-        default: return nil
-        }
-    }
+    /// What is wrong with it, when the title does not say it.
+    public var second: String? { self == .refused ? "The text does not match" : nil }
+
+    public var isDanger: Bool { self == .unknownHost || self == .refused }
 
     public var symbol: Symbols {
         switch self {

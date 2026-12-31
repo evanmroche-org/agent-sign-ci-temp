@@ -39,7 +39,6 @@ public enum Symbols: String, CaseIterable, Sendable {
     case history = "clock.arrow.circlepath"
     case requests = "tray"
     case notifications = "bell"
-    case timeSensitive = "bell.badge"
     case update = "arrow.down.circle"
     case settings = "gearshape"
 

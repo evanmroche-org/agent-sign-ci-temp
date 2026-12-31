@@ -204,14 +204,6 @@ public struct HomeSnapshot: Equatable {
         }
     }
 
-    /// In place of the rows, when there are none. Nil: a relay does not answer, and the status says it.
-    public var waitingText: String? {
-        guard !waiting.contains(where: { $0.end == nil }), !relays.isEmpty else { return nil }
-        let asked = relays.filter { !$0.isChecked }.count
-        if asked > 0 { return "Asking \(asked) relay\(asked == 1 ? "" : "s")" }
-        return relays.contains { $0.trouble != nil } ? nil : "No requests waiting"
-    }
-
     public struct AccessRow: Equatable, Identifiable {
         public var rk, rid: String
         public var title, second, left: String
@@ -240,7 +232,8 @@ public struct HomeSnapshot: Equatable {
         public var id: String
         public var name: String
         public var tone: Tone
-        public var text: String
+        /// Only for trouble.
+        public var text: String?
     }
 
     public var relayRows: [RelayRow] {
@@ -250,11 +243,11 @@ public struct HomeSnapshot: Equatable {
         }
     }
 
-    private func relayText(_ r: RelayState) -> (Tone, String) {
+    private func relayText(_ r: RelayState) -> (Tone, String?) {
         if let t = r.trouble {
             switch t {
             case _ where t.isNoAnswer: return (.notice, "Cannot reach. " + lastAnswer(r))
-            case .unpaired: return (.danger, "Does not know this iPhone. Pair it again.")
+            case .unpaired: return (.danger, "Does not know this iPhone")
             case .wrongSigner: return (.danger, "The answer is not from \(r.relay.name).")
             case .relayIsNewer: return (.notice, "Runs a newer Agent Sign. Update this app.")
             case .relayIsOlder: return (.notice, "Needs an update")
@@ -263,9 +256,9 @@ public struct HomeSnapshot: Equatable {
                 return (w.tone, w.fact)
             }
         }
-        if !r.isChecked { return (.busy, "Checking") }
+        if !r.isChecked { return (.busy, nil) }
         if r.relay.keysStale == true { return (.notice, "Has an old key list") }
-        return (.ok, "Connected")
+        return (.ok, nil)
     }
 
     func lastAnswer(_ r: RelayState) -> String { r.lastAnswer.map { "Last answer \(time.moment($0))" } ?? "Never answered" }
@@ -307,7 +300,7 @@ public struct HomeSnapshot: Equatable {
     public var installText: String? {
         let n = openInstalls.count
         guard n > 0 else { return nil }
-        return n == 1 ? "1 key is not installed yet" : "\(n) keys are not installed yet"
+        return "\(n) not installed"
     }
 
     /// The keys that the owner still installs. The SSH access key is a choice.

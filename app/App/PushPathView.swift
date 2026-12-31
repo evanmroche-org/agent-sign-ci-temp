@@ -67,29 +67,3 @@ struct ParentFirstPage: View {
         }
     }
 }
-
-/// Every relay and its banners: why the app must stay open.
-struct BannersPage: View {
-    let home: HomeSnapshot
-
-    var body: some View {
-        List {
-            Section {
-                ForEach(home.relays) { r in
-                    let page = RelayPageModel(r, in: home)
-                    NavigationLink(value: Route.relay(r.id)) {
-                        ListRow(lead: .mark(page.banners.tone), title: page.name, second: Self.text(page.banners))
-                    }
-                }
-            } header: {
-                ListHeader("Banners")
-            }
-        }
-        .listStyle(.insetGrouped)
-        .navigationTitle("Relays")
-        .navigationBarTitleDisplayMode(.inline)
-    }
-
-    /// The title of a line in trouble says what is wrong. The others are only "Banners".
-    private static func text(_ l: StateLine) -> String { l.title == "Banners" ? l.text ?? "" : l.title }
-}

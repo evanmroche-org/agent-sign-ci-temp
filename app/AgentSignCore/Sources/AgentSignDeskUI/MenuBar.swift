@@ -211,7 +211,7 @@ final class MenuDrawer: NSObject {
     }
 }
 
-/// Every way to quit by hand: the menu, the settings, and Command-Q. A restart for an update does not ask.
+/// Every way to quit by hand: the menu, the settings when there is no icon, and Command-Q. A restart for an update does not ask.
 @MainActor
 public enum DeskQuit {
     static func alert() -> NSAlert {

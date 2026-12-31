@@ -171,16 +171,18 @@ struct ClaimsSection: View {
 /// One step that the owner does by hand: a number, what to do, the commands, and at most one button.
 struct StepRow: View {
     @Environment(\.dynamicTypeSize) private var size
-    @ScaledMetric(relativeTo: .headline) private var circle: CGFloat = 28
+    @ScaledMetric(relativeTo: .headline) private var column: CGFloat = Theme.Size.leadColumn
     let number: Int
     let step: HelpStep
     var button: String?
+    /// Neutral when the page has a main button of its own.
+    var look = SheetButton.Look.primary
     var action: () -> Void = {}
 
     var body: some View {
         let large = size.isAccessibilitySize
-        HStack(alignment: .firstTextBaseline, spacing: Theme.Space.m) {
-            if !large { mark }
+        HStack(alignment: .firstTextBaseline, spacing: Theme.Space.s) {
+            if !large { Text(verbatim: "\(number).").textRole(.button).frame(width: column, alignment: .leading).accessibilityHidden(true) }
             VStack(alignment: .leading, spacing: 2) {
                 NameText(large ? "\(number). \(step.title)" : step.title).textRole(.button)
                     .accessibilityLabel(Text(verbatim: "Step \(number). \(step.title)"))
@@ -190,7 +192,7 @@ struct StepRow: View {
                     CommandRow(c.line).padding(.top, c.lead == nil ? Theme.Space.s : Theme.Space.xs)
                 }
                 if !step.values.isEmpty { values.padding(.top, Theme.Space.s) }
-                if let button { SheetButton(button, action: action).padding(.top, Theme.Space.s) }
+                if let button { SheetButton(button, look, action: action).padding(.top, Theme.Space.s) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -210,14 +212,5 @@ struct StepRow: View {
                 .accessibilityElement(children: .combine)
             }
         }
-    }
-
-    /// The first one is filled: start here.
-    private var mark: some View {
-        Text(verbatim: "\(number)")
-            .textRole(.noticeTitle, color: number == 1 ? Theme.Fill.onStrong : Theme.Ink.primary)
-            .frame(width: circle, height: circle)
-            .background { if number == 1 { Circle().fill(Theme.Fill.strong) } else { Circle().strokeBorder(Theme.controlBorder, lineWidth: 1.5) } }
-            .accessibilityHidden(true)
     }
 }

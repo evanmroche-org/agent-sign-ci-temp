@@ -77,10 +77,17 @@ public extension Tone {
         case .plain, .gray, .busy: return Theme.Dot.idle
         }
     }
+
+    /// For the end of a request in the history: a color only for what went wrong.
+    var historyInk: Color {
+        switch self {
+        case .notice, .danger: return dot
+        case .ok, .plain, .gray, .busy: return Theme.Ink.secondary
+        }
+    }
 }
 
-/// One line of the history: the symbol says how it ended. Green is only for an approval on this
-/// device, and red only for a refusal.
+/// One line of the history: the symbol says how it ended. Only a refusal and a fault have a color.
 public struct HistoryRow: View {
     private let entry: HistoryEntry
     private let time: String
@@ -107,7 +114,7 @@ public struct HistoryRow: View {
 
     private var symbol: RowSymbol {
         switch entry.content {
-        case .request(let r): return RowSymbol(CardText.symbol(r.result), color: CardText.tone(r.result).dot)
+        case .request(let r): return RowSymbol(CardText.symbol(r.result), color: CardText.tone(r.result).historyInk)
         case .event(let e, _): return RowSymbol(CardText.symbol(e))
         case .oldLine: return RowSymbol(.history)
         }

@@ -193,7 +193,7 @@ final class DemoTests: XCTestCase {
             XCTAssertNil(p.frame("card.trust"), name)
             XCTAssertEqual(p.frame("demo.try") != nil, hasTry, name)
             if case .over = phase { XCTAssertNotNil(p.frame("demo.next"), name) }
-            XCTAssertTrue(p.elements.contains { $0.label.hasSuffix(", Demo") }, name)
+            XCTAssertTrue(p.elements.contains { $0.label.hasSuffix(", Demo") || $0.label.hasPrefix("Demo. ") }, name)
             for e in p.elements { XCTAssertFalse(e.label.contains("Approved") || e.label.contains("Signed"), "\(name): \(e.label)") }
             XCTAssertFalse(try hasGreen(XCTUnwrap(p.picture)), name)
         }

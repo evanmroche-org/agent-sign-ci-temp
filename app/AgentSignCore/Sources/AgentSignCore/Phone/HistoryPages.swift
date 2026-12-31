@@ -14,7 +14,7 @@ public struct HistoryPageModel {
     public let entries: [HistoryEntry]
 
     public static let empty = Words(.plain, "No requests yet")
-    public static let oldTitle = "Before this version"
+    public static let oldTitle = "Earlier"
 
     /// `rk`: only the requests of this relay.
     public init(_ all: [HistoryEntry], rk: String? = nil, time: ListTime) {
@@ -50,7 +50,7 @@ public struct EntryPageModel {
     public let tone: Tone
     public let symbol: Symbols
     public let result: String
-    /// The full time, and what it means.
+    /// The full time.
     public let second: String
     /// Why it was refused or ended, in our own words.
     public let reason: String?
@@ -69,9 +69,12 @@ public struct EntryPageModel {
         act = r.done
         tone = CardText.tone(r.result)
         symbol = CardText.symbol(r.result)
-        result = CardText.result(r.result)
-        second = "\(time.exact(e.date))." + (Self.signedNothing(r.result) ? " Nothing was signed." : "")
-        reason = r.reason.map(ShownText.oneLine)
+        let why = r.reason.map(ShownText.oneLine), word = CardText.result(r.result)
+        // The reason of a refusal begins with the result.
+        let isWhole = why?.hasPrefix(word) == true
+        result = isWhole ? why ?? word : word
+        reason = isWhole ? nil : why
+        second = time.exact(e.date)
         signed = r.signedRow
         // In a commit or a tag, the rows are what the owner signs, so who asked has a group of its own.
         let title = r.checkedTitle, whoAsked = CardText.checkedTitle(.unknown, words), from = r.from.map { [CheckedRow($0.label, $0.value.whole)] } ?? []
@@ -82,14 +85,6 @@ public struct EntryPageModel {
         relay = r.relay
         rk = r.rk
         unknownHostKey = r.unknownHostKey.flatMap { trusted.contains($0) ? nil : $0 }
-    }
-
-    /// Only where the relay said how it ended, or where this device refused.
-    static func signedNothing(_ r: HistoryEntry.Result) -> Bool {
-        switch r {
-        case .denied, .deniedOn, .expired, .refused: return true
-        default: return false
-        }
     }
 }
 

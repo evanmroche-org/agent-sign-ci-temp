@@ -39,7 +39,7 @@ final class DeskWindowTests: XCTestCase {
         s.relays[1].reachable = false
         XCTAssertEqual(title(), "Cannot reach your relays")
         s.relays[1].unpaired = true
-        XCTAssertEqual(title(), "Pair lab-vm again")
+        XCTAssertEqual(title(), "lab-vm no longer knows this Mac")
         s.keys = [.init(name: "mac-git", fingerprint: "", isEnclave: true, dead: true)]
         XCTAssertEqual(title(), "The Mac keys no longer work")
         s.unreadableFile = "/tmp/desk/keys.json"
@@ -64,6 +64,10 @@ final class DeskWindowTests: XCTestCase {
         let left = p(false, false, false, false, [.keys, .relay, .sample, .agent])
         XCTAssertNil(left.current)
         XCTAssertFalse(left.isReady)
+        let later = [p(false, false, false), p(false, true, false), p(true, false, false), p(true, true, false), p(true, true, false, true)].map(\.end)
+        XCTAssertEqual(later.map(\.title), ["This Mac still needs a key and a relay", "This Mac still needs a key", "This Mac still needs a relay",
+                                            "This Mac is ready", "This Mac is ready"])
+        XCTAssertEqual(later.map(\.text), [nil, nil, nil, "No request comes before you connect your agent.", nil])
         XCTAssertEqual(states(p(true, false, false, false, [.keys])), [.done, .now, .later, .later], "a key that came later counts")
     }
 
@@ -125,10 +129,10 @@ final class DeskWindowTests: XCTestCase {
         try await Task.sleep(nanoseconds: 500_000_000)
         try atTop(w)
         // The same page in the window of the pictures, which gets its size in other steps.
-        for s in SampleRegistry.all where ["desk.waiting", "desk.keys", "desk.relay.trouble", "update.extremes"].contains(s.id) {
+        for s in SampleRegistry.all where ["desk.waiting", "desk.history", "desk.keys", "desk.relay.trouble", "update.extremes"].contains(s.id) {
             let shot = WindowShot(s, dark: false, contrast: false)
             _ = await shot.picture()
-            try atTop(shot.window, s.id, scrolls: s.id == "desk.waiting")
+            try atTop(shot.window, s.id, scrolls: s.id == "desk.history")
             shot.close()
         }
     }
@@ -161,17 +165,22 @@ final class DeskWindowTests: XCTestCase {
         XCTAssertEqual(status().lines, [], "nothing is missing")
         XCTAssertEqual(status { $0.keys = [yk]; $0.yubiKey.count = 1 }.lines, [])
         XCTAssertEqual(status { $0.keys = [yk] }.lines, ["YubiKey not plugged in"])
-        XCTAssertEqual(status { $0.relays[0].reachable = false }.lines, ["1 of 2 relays connected"])
+        XCTAssertEqual(status { $0.relays[0].reachable = false }.lines, [], "the title names it")
+        XCTAssertEqual(status { for i in 0..<2 { $0.relays[i].reachable = false } }.lines, [], "the title says all")
+        func add(_ s: inout DeskSnapshot) { s.relays.append(.init(name: "old-vm", url: "https://old-vm.example.com", rk: "rk3", reachable: true)) }
+        XCTAssertEqual(status { add(&$0); for i in 0..<2 { $0.relays[i].reachable = false } }.lines, ["1 of 3 relays connected"], "the title names only one")
+        XCTAssertEqual(status { $0.relays[0].reachable = false; $0.relays[1].reachable = false; $0.relays[1].unpaired = true }.lines, ["0 of 2 relays connected"])
+        XCTAssertEqual(status { $0.relays[0].reachable = false; $0.keys[0].dead = true }.lines, ["1 of 2 relays connected"], "the title is about the keys")
         XCTAssertEqual(status { $0.relays[0].reachable = false; $0.relays.removeLast() }.lines, [], "the title says it")
         XCTAssertEqual(status { $0.polled = false; $0.keys = [yk] }.lines, [], "nothing is known yet")
     }
 
     func testTheLastAnswer() {
         func text(_ last: Date?) -> String? { status { $0.relays[0].reachable = false; $0.relays[0].lastAnswer = last }.text }
-        XCTAssertEqual(text(now - 29 * 60), "Last answer 09:12. Is Tailscale or the VPN on? Is build-vm awake?")
-        XCTAssertEqual(text(now - 86_400), "Last answer yesterday, 09:41. Is Tailscale or the VPN on? Is build-vm awake?")
-        XCTAssertEqual(text(now - 3 * 86_400), "Last answer 12 Jan 2027, 09:41. Is Tailscale or the VPN on? Is build-vm awake?")
-        XCTAssertEqual(text(nil), "Is Tailscale or the VPN on? Is build-vm awake?")
+        XCTAssertEqual(text(now - 29 * 60), "Last answer 09:12. Is it awake? Is Tailscale or the VPN on?")
+        XCTAssertEqual(text(now - 86_400), "Last answer yesterday, 09:41. Is it awake? Is Tailscale or the VPN on?")
+        XCTAssertEqual(text(now - 3 * 86_400), "Last answer 12 Jan 2027, 09:41. Is it awake? Is Tailscale or the VPN on?")
+        XCTAssertEqual(text(nil), "Is it awake? Is Tailscale or the VPN on?")
     }
 
     // MARK: Going to a place
@@ -196,14 +205,13 @@ final class DeskWindowTests: XCTestCase {
         XCTAssertTrue(n.wantsPairing)
     }
 
+    /// Only what needs the owner has a number.
     func testTheCounts() {
         let s = desk { s in
             s.hosts = [.init(fingerprint: "a", name: "web"), .init(fingerprint: "b", name: "web"), .init(fingerprint: "c", name: "db")]
             s.fleet.parts = [PartSnapshot(id: "1", name: "a", kind: .relay, state: .current, phase: .current)]
         }
-        XCTAssertEqual(DeskTab.allCases.map { $0.count(s) }, [nil, nil, 2, 1, 2, nil], "one host can have two keys")
-        XCTAssertNil(DeskTab.relays.count(desk { $0.relays = []; $0.unreadableFile = "/x/relays.json" }), "0 would say that they are gone")
-        XCTAssertEqual(DeskTab.keys.count(desk { $0.unreadableFile = "/x/relays.json" }), 1)
+        XCTAssertEqual(DeskTab.allCases.map { $0.count(s) }, [nil, nil, nil, nil, nil, nil])
         XCTAssertEqual(DeskTab.updates.count(desk { $0.fleet.parts = [PartSnapshot(id: "1", name: "a", kind: .relay, state: .needsYou, phase: .off)] }), 1)
     }
 

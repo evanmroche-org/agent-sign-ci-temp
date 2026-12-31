@@ -14,8 +14,8 @@ public final class DemoController: ObservableObject {
         var words: Words {
             switch self {
             case .ended: return Words(.gray, "Demo ended. Nothing was signed.")
-            case .denied: return Words(.gray, "Denied in the demo. Nothing was sent.")
-            case .expired: return Words(.gray, "The time is over", "A real request ends in the same way.")
+            case .denied: return Words(.gray, "Denied")
+            case .expired: return Words(.gray, "Expired")
             }
         }
 

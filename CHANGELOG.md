@@ -5,6 +5,15 @@ The newest changes are at the top. A release is a signed commit on `main` with t
 release gets fixes.
 
 ## Next release
+- **Fewer words on every screen.** Both apps show a state only when something needs you. "Connected", "Up to date", and the
+  green marks on healthy rows are gone.
+  - **The card:** its first line says who asks. A commit has one box. The button is **Approve**.
+  - **A login to a trusted host:** the title has the name of the host, and only when you trust its key. The row **Host** is in
+    the details. It shows by itself when something about the host is not usual.
+  - **The setup:** one checklist, with one command and one main button for each step.
+  - **Agent Sign Desk:** the sidebar has a number only for updates. **Quit** is in the settings only when the menu bar icon
+    is off. The switch for the sound is only in the settings.
+  - **One blue** for buttons, links, and switches.
 - **A guide for Claude Code and Codex.** [docs/agents.md](docs/agents.md) has the settings of each agent and of its sandbox.
 - **A first install with no build.** The README and the guides start with the iPhone app from the App Store and the
   download of the relay.

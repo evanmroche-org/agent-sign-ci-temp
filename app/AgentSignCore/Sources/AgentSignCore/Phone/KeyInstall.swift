@@ -13,7 +13,6 @@ public struct KeyInstall: Equatable, Identifiable {
     public var steps: [HelpStep]
     /// What goes to the computer: the command, or the key alone.
     public var share: String
-    public var shareTitle: String
     /// The page with the settings of GitHub, for the first step.
     public var gitHub: URL?
     public var id: String { key.raw }
@@ -37,14 +36,13 @@ public struct KeyInstall: Equatable, Identifiable {
         switch key.kind {
         case .git?:
             place = "On GitHub"
-            why = "Until this is done, GitHub shows the commits that you sign with this key as Unverified."
+            why = "Until you install it, GitHub shows commits with this key as Unverified."
             steps = [
                 HelpStep("Open GitHub on your computer", "Go to Settings, SSH and GPG keys, New SSH key."),
                 HelpStep("Set Key type to Signing Key"),
                 HelpStep("Paste this key and save it", nil, .init(line)),
             ]
             share = line
-            shareTitle = "Send the key to your computer"
             gitHub = URL(string: "https://github.com/settings/ssh/new")
         case .sshCA?:
             var page = ServerSetup(relay: relay, accessKey: line).page(.access)
@@ -53,13 +51,12 @@ public struct KeyInstall: Equatable, Identifiable {
                 page.steps[i].commands.append(.init("echo CA_KEY=\(key.raw) >> /etc/agent-sign/unlock.conf", "Use this key:"))
             }
             place = "Only for access without asking each time"
-            why = "\(relay ?? "Your server") can then log in to another server for a time that you pick. Normal logins do not need this key."
+            why = "\(relay ?? "Your server") can then log in to another server for a time that you pick. Normal logins do not need it."
             steps = page.steps
             share = page.script
-            shareTitle = "Send these steps to your computer"
         case .login?, nil:
             place = "On each server that your agent logs in to"
-            why = "Until this is done, logins with this key fail."
+            why = "Until you install it, logins with this key fail."
             // The new line in front: the file may end in the middle of a line.
             let add = "mkdir -p ~/.ssh && printf '\\n%s\\n' '\(line)' >> ~/.ssh/authorized_keys && chmod 700 ~/.ssh && chmod 600 ~/.ssh/authorized_keys"
             steps = [
@@ -68,7 +65,6 @@ public struct KeyInstall: Equatable, Identifiable {
                 HelpStep("Do the same on each other server"),
             ]
             share = add
-            shareTitle = "Send the command to your computer"
         }
     }
 }
@@ -81,7 +77,7 @@ public extension [KeyInstall] {
     /// The line over the list of the last setup screen. Nil: no key is left.
     var left: String? {
         guard !open.isEmpty else { return nil }
-        return "Now install your new \(open.count == 1 ? "key" : "keys"). " + KeyInstall.untilThen(open.map(\.key), installed: filter(\.isDone).map(\.key))
+        return "Install your new \(open.count == 1 ? "key" : "keys"). " + KeyInstall.untilThen(open.map(\.key), installed: filter(\.isDone).map(\.key))
     }
 
     private var open: [KeyInstall] { filter { !$0.isDone && !$0.isOptional } }

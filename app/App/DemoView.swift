@@ -51,16 +51,9 @@ struct DemoPage: View {
             NavigationStack {
                 List {
                     Section {
-                        NameText("See how requests look. The demo has no keys. It signs nothing and sends nothing.")
-                            .textRole(.row, color: Theme.Ink.secondary)
-                            .listRowBackground(Color.clear)
-                            // At the edge, the round corner of the row would cut the text.
-                            .listRowInsets(EdgeInsets(top: 0, leading: Theme.Space.xs, bottom: 0, trailing: Theme.Space.xs))
-                    }
-                    Section {
                         ForEach(DemoExample.allCases) { e in
                             Button { open(e) } label: {
-                                ListRow(lead: e.second == nil ? .symbol(e.symbol) : .mark(.danger), title: e.title, second: e.second, opens: true)
+                                ListRow(lead: e.isDanger ? .mark(.danger) : .symbol(e.symbol), title: e.title, second: e.second, opens: true)
                             }
                             .accessibilityElement(children: .combine)
                             .accessibilityIdentifier("demo.\(e.id)")
@@ -93,7 +86,7 @@ struct DemoPage: View {
     @ViewBuilder private var bannerFooter: some View {
         if banner == .notAsked || banner == .off {
             VStack(alignment: .leading, spacing: 0) {
-                NameText("Notifications are off, so no banner can show.").textRole(.note)
+                NameText("Notifications are off.").textRole(.note)
                 Button(action: banner == .off ? openSettings : allow) {
                     Text(verbatim: banner == .off ? CardText.turnOnInSettings : "Allow notifications")
                         .textRole(.value, color: Theme.Ink.link).fontWeight(.medium).frame(minHeight: Theme.Size.hitArea)

@@ -75,14 +75,14 @@ final class WindowSamples: SampleSet {
                     .init(id: "r2", relay: "lab-vm", act: "Sign commit “Fix the pod timer drift”", expires: Sample.now.addingTimeInterval(51), kind: .commit),
                 ]
             },
-            page("desk.oneoffline", ends: ["build-vm awake?"]) { s in
+            page("desk.oneoffline", ends: ["the VPN on?"]) { s in
                 s.relays[0].reachable = false
                 s.relays[0].lastAnswer = Sample.now.addingTimeInterval(-29 * 60)
             },
             page("desk.alloffline", ends: ["the VPN on?"]) { s in
                 for i in s.relays.indices { s.relays[i].reachable = false }
             },
-            page("desk.unpaired", ends: ["knows this Mac."]) { s in
+            page("desk.unpaired", ends: ["knows this Mac"]) { s in
                 s.relays[1].reachable = false
                 s.relays[1].unpaired = true
             },
@@ -108,7 +108,7 @@ final class WindowSamples: SampleSet {
             s.keys = ["mac-login", "mac-git"].map { .init(name: $0, fingerprint: "SHA256:x", isEnclave: true) }
         }
         func setup(_ id: String, skips: [SetupProgress.Step] = [], tried: Bool = false, ends: [String], _ change: @escaping (inout DeskSnapshot) -> Void) -> Sample {
-            var on = [DeskSettings.setupKey: true, DeskSettings.setupTriedKey: tried, DeskSettings.soundKey: true]
+            var on = [DeskSettings.setupKey: true, DeskSettings.setupTriedKey: tried]
             for s in skips { on[DeskSettings.setupSkipKey(s)] = true }
             return page(id, on: on, ends: ends, change)
         }
@@ -131,8 +131,8 @@ final class WindowSamples: SampleSet {
                 first(&s)
                 s.yubiKey = .init(count: 1, serial: "12345678", hasYkman: true, used: [])
             },
-            setup("desk.setup.relay", ends: ["Install it first...", "link that it shows.", last], macKeys),
-            setup("desk.setup.try", ends: ["for a request"]) { s in
+            setup("desk.setup.relay", ends: ["link that it shows:", "Install the relay...", last], macKeys),
+            setup("desk.setup.try", ends: ["Show a sample request"]) { s in
                 macKeys(&s)
                 s.relays = [DeskSnapshot.sampleReady.relays[0]]
             },
@@ -144,7 +144,7 @@ final class WindowSamples: SampleSet {
                 macKeys(&s)
                 s.relays = [DeskSnapshot.sampleReady.relays[0]]
             },
-            setup("desk.setup.done", tried: true, ends: ["close this window."]) { s in
+            setup("desk.setup.done", tried: true, ends: ["Done"]) { s in
                 macKeys(&s)
                 s.relays = [DeskSnapshot.sampleReady.relays[0]]
                 s.history = [.sample(60, "Sign commit “Test”", .approved)]

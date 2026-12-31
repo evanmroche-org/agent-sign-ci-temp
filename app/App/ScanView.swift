@@ -106,7 +106,6 @@ struct ScanPage<Camera: View>: View {
         VStack(spacing: Theme.Space.s) {
             Icon(.camera, .empty, color: Theme.Ink.secondary).padding(.bottom, Theme.Space.s)
             NameText("The camera is off").textRole(.status).accessibilityAddTraits(.isHeader)
-            NameText("Turn it on, or paste the link.").textRole(.value, color: Theme.Ink.secondary)
         }
         .multilineTextAlignment(.center)
         .padding(.horizontal, Theme.Space.xl)
@@ -121,18 +120,19 @@ struct ScanPage<Camera: View>: View {
                     pasteButton
                 }
             } else {
-                VStack(alignment: large ? .leading : .center, spacing: Theme.Space.xs) {
+                VStack(alignment: .leading, spacing: Theme.Space.s) {
                     if let problem {
                         HStack(alignment: .firstTextBaseline, spacing: Theme.Space.s) {
                             Icon(.notice, .text)
                             NameText(problem)
                         }
                         .textRole(.noticeTitle, color: Theme.Ink.warning)
+                    } else {
+                        FieldNote("On your server, run:")
                     }
-                    if problem == nil || !large { NameText("Point the camera at the code on your server’s screen.").textRole(.row) }
+                    CommandRow("sudo agent-sign pair")
                 }
-                .multilineTextAlignment(large ? .leading : .center)
-                .frame(maxWidth: .infinity, alignment: large ? .leading : .center)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 pasteButton
             }
         }
@@ -141,9 +141,7 @@ struct ScanPage<Camera: View>: View {
         .background(Theme.cardPage)
     }
 
-    private var large: Bool { size.isAccessibilitySize }
-
-    private var pasteButton: some View { SheetButton("Paste a link instead", .neutral, action: paste) }
+    private var pasteButton: some View { SheetButton("Paste a link", .neutral, action: paste) }
 }
 
 /// Four corners around the middle square.

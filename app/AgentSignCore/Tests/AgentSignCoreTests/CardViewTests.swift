@@ -352,7 +352,7 @@ final class CardViewTests: XCTestCase {
 
     func testTheOrderOfVoiceOver() throws {
         let d = draw(checks.login())
-        let order = ["SSH login, build-vm", "Log in to an unknown host as root", "Unknown host key. ", "I expect a new host", "From, dev on build-vm", "Host key, ", "Trust this key…",
+        let order = ["SSH login from dev on build-vm", "Log in to an unknown host as root", "Unknown host key. ", "I expect a new host", "Host key, ", "Trust this key…",
                      "Reported details", "Reported: Agent, Claude Code, ~/project", "Reported: Host, server", "Show details", "48 seconds left", "Deny", "Approve login"]
         var from = 0
         for text in order {

@@ -3,10 +3,11 @@ import SwiftUI
 
 // The parts of a sheet with a form, on both devices.
 
-/// A text field with its label over it.
+/// A text field with its label over it, or only spoken when the title of the sheet already says it.
 public struct FormField: View {
     @FocusState private var isFocused: Bool
     private let label: String
+    private let showsLabel: Bool
     @Binding private var text: String
     private let mono: Bool
     private let isSecret: Bool
@@ -17,11 +18,12 @@ public struct FormField: View {
 
     /// `isSecret`: for a PIN. It shows dots. `prompt`: gray in the empty field.
     /// `isPlain`: only letters of ASCII make sense in it.
-    public init(_ label: String, text: Binding<String>, mono: Bool = false, isSecret: Bool = false, prompt: String = "", startsFocused: Bool = false,
+    /// `showsLabel`: false when the title over the field says the same.
+    public init(_ label: String, showsLabel: Bool = true, text: Binding<String>, mono: Bool = false, isSecret: Bool = false, prompt: String = "", startsFocused: Bool = false,
                 isPlain: Bool = false, identifier: String = "") {
         (self.startsFocused, self.isPlain, self.identifier) = (startsFocused, isPlain, identifier)
         self.prompt = prompt
-        self.label = label
+        (self.label, self.showsLabel) = (label, showsLabel)
         _text = text
         self.mono = mono
         self.isSecret = isSecret
@@ -30,7 +32,7 @@ public struct FormField: View {
     public var body: some View {
         let shape = RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous)
         VStack(alignment: .leading, spacing: Theme.Size.groupHeaderGap) {
-            NameText(label).textRole(.note).accessibilityHidden(true)
+            if showsLabel { NameText(label).textRole(.note).accessibilityHidden(true) }
             field
                 .textFieldStyle(.plain)
                 .textRole(.row, mono: mono)
@@ -94,16 +96,14 @@ public struct SheetButton: View {
 
     @Environment(\.increasedContrast) private var more
     private let title: String
-    private let symbol: Symbols?
     private let look: Look
     private let isReady: Bool
     private let isRunning: Bool
     private let action: () -> Void
 
     /// `isRunning`: a spinner stands before the title, and the button does nothing.
-    public init(_ title: String, symbol: Symbols? = nil, _ look: Look = .primary, isReady: Bool = true, isRunning: Bool = false, action: @escaping () -> Void) {
+    public init(_ title: String, _ look: Look = .primary, isReady: Bool = true, isRunning: Bool = false, action: @escaping () -> Void) {
         self.title = title
-        self.symbol = symbol
         self.look = look
         self.isReady = isReady
         self.isRunning = isRunning
@@ -114,7 +114,7 @@ public struct SheetButton: View {
         let shape = RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous)
         Button(action: action) {
             HStack(spacing: Theme.Space.s) {
-                if isRunning { ProgressView().tint(ink) } else if let symbol { Icon(symbol, .button) }
+                if isRunning { ProgressView().tint(ink) }
                 NameText(title).multilineTextAlignment(.center)
             }
             .textRole(.button, color: ink)
