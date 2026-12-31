@@ -6,6 +6,9 @@ release gets fixes.
 
 ## Next release
 
+- **Logins at the Mac.** While you use the Mac, the relay lists its login keys first. So `ssh` asks the Mac before the
+  iPhone when the server accepts both. Away from the Mac, the order is by name, as before.
+
 ## 1.0.1, 2026-12-30
 
 - The iPhone key that can sign a release is new. The YubiKey is the same. The new key counts after this release.

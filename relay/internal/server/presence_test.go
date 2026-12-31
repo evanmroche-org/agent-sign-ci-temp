@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"io"
 	"net"
+	"strings"
 	"testing"
 	"time"
 
@@ -205,4 +206,70 @@ func TestPresenceIgnoresUnknownNames(t *testing.T) {
 			t.Fatalf("stored %v", p.keys)
 		}
 	}
+}
+
+// checkOrder compares the whole list, so every key is there exactly once. The comment of a key
+// is "<device>-<key name>", and the devices of these tests have no "-" in their names.
+func (h *harness) checkOrder(what, want string) {
+	h.t.Helper()
+	names := listNames(h.t, h)
+	for i, c := range names {
+		_, names[i], _ = strings.Cut(c, "-")
+	}
+	if got := strings.Join(names, " "); got != want {
+		h.t.Errorf("%s:\n got %s\nwant %s", what, got, want)
+	}
+}
+
+func (h *harness) mustReport(d *signer, body string) {
+	h.t.Helper()
+	if st, b := h.presenceAs(d, body); st != 200 {
+		h.t.Fatalf("report: %d %s", st, b)
+	}
+}
+
+// ssh offers the keys in the order of the list. So the login keys at an active device come first.
+func TestIdentitiesOrderByPresence(t *testing.T) {
+	h := newHarness(t, nil)
+	phone := newSigner(t, "iphone", "git", "login", "ssh-ca")
+	mac := newSigner(t, "mac", "mac-git", "mac-login", "yk-ca", "yk-git", "yk-login")
+	h.mustPair(phone)
+	h.mustPair(mac)
+	base := time.Now()
+	now := base
+	h.s.Now = func() time.Time { return now }
+	const all = `"keys":["yk-login","yk-git","yk-ca","mac-login","mac-git"]}`
+	const byName = "git login mac-git mac-login ssh-ca yk-ca yk-git yk-login"
+	const macFirst = "mac-login yk-git yk-login git login mac-git ssh-ca yk-ca"
+	h.checkOrder("no report", byName)
+
+	h.mustReport(mac, `{"active":true,`+all)
+	h.checkOrder("active", macFirst)
+	now = base.Add(20 * time.Second)
+	h.checkOrder("20s", macFirst)
+	now = base.Add(21 * time.Second)
+	h.checkOrder("stale", byName)
+
+	h.mustReport(mac, `{"active":false,`+all)
+	h.checkOrder("not active", byName)
+
+	h.mustReport(mac, `{"active":true,"keys":["mac-git","mac-login"]}`)
+	h.checkOrder("the YubiKey is out", "mac-login git login mac-git ssh-ca yk-ca yk-git yk-login")
+
+	// Two active devices make one group, sorted by name.
+	other := newSigner(t, "other", "mac-git-2", "mac-login-2")
+	h.mustPair(other)
+	h.mustReport(mac, `{"active":true,`+all)
+	h.mustReport(other, `{"active":true,"keys":["mac-git-2","mac-login-2"]}`)
+	h.checkOrder("two active", "mac-login mac-login-2 yk-git yk-login git login mac-git mac-git-2 ssh-ca yk-ca")
+}
+
+// A label does not change what a key signs. A name that the design does not have stays in the rest.
+func TestIdentitiesOrderByKeyName(t *testing.T) {
+	h := newHarness(t, nil)
+	h.mustPair(newSigner(t, "iphone", "git-oss", "login", "login-work"))
+	mac := newSigner(t, "mac", "mac-git-login", "mac-git-oss", "mac-login-home-2", "mac-login-work", "mac-login-", "mac-login--x", "mac-logins", "yk-login-2")
+	h.mustPair(mac)
+	h.mustReport(mac, `{"active":true,"keys":["mac-git-login","mac-git-oss","mac-login-home-2","mac-login-work","mac-login-","mac-login--x","mac-logins","yk-login-2"]}`)
+	h.checkOrder("labels", "mac-login-home-2 mac-login-work git-oss login login-work mac-git-login mac-git-oss mac-login- mac-login--x mac-logins yk-login-2")
 }

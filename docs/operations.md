@@ -512,6 +512,16 @@ the places in this table, so these are the places to change when a key is lost o
 | `ssh-ca`, `ssh-ca-<label>`, `yk-ca` | The `cert-authority` line in `authorized_keys`. The fingerprint in `/etc/agent-sign/ca.fp`. |
 | Any `yk-` key | Look in all of these places. One YubiKey key can sign both logins and commits. |
 
+`ssh` offers every key of the relay, and the first one that the server accepts logs in. On GitHub, that key also picks the
+account. When a host must get one certain key, put its public key from `ssh-add -L` in a file. Then name that file in
+`~/.ssh/config`:
+
+```
+Host github.com
+  IdentitiesOnly yes
+  IdentityFile ~/.ssh/github-work.pub
+```
+
 For this repo, the updaters hold a pinned copy of `allowed_signers`. It is in
 `/etc/agent-sign/update/allowed_signers` on a Linux relay, and in
 `~/.config/agent-sign/desk/allowed_signers` on the Mac.

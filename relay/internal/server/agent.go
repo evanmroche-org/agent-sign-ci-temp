@@ -375,17 +375,32 @@ func (s *Server) handleAgentMsg(st *agentConn, msg []byte) []byte {
 	return failure
 }
 
-// identities lists every key of every paired device, sorted by name, or
-// none when no device is paired. Key names are unique across devices.
+// loginKeyRE matches the names of the keys that can sign a login ("Key names" in
+// the design). A YubiKey key has no label, and yk-git signs logins too.
+var loginKeyRE = regexp.MustCompile(`^((mac-)?login(-[a-z0-9]+)*|yk-login|yk-git)$`)
+
+// identities lists every key of every paired device, or none when no device is
+// paired. ssh offers the keys in this order, and a server allows only a few. So
+// only the login keys that the owner can use at an active device come first.
+// Each group is sorted by name. Key names are unique across devices.
 func (s *Server) identities() []byte {
+	var keys, rest []pairedKey
 	s.mu.Lock()
-	ds := s.devices
-	s.mu.Unlock()
-	var keys []pairedKey
-	for _, d := range ds {
-		keys = append(keys, d.keys...)
+	now := s.Now()
+	for _, d := range s.devices {
+		for _, k := range d.keys {
+			if loginKeyRE.MatchString(k.name) && s.activeLocked(d, k.name, now) {
+				keys = append(keys, k)
+			} else {
+				rest = append(rest, k)
+			}
+		}
 	}
-	sort.Slice(keys, func(i, j int) bool { return keys[i].name < keys[j].name })
+	for _, g := range [][]pairedKey{keys, rest} {
+		sort.Slice(g, func(i, j int) bool { return g[i].name < g[j].name })
+	}
+	s.mu.Unlock()
+	keys = append(keys, rest...)
 	out := sshwire.AppendUint32([]byte{agentIdentitiesAnswer}, uint32(len(keys)))
 	for _, k := range keys {
 		out = sshwire.AppendString(out, k.blob)

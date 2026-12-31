@@ -751,7 +751,7 @@ state per connection.
 
 | Message | Answer |
 |---------|--------|
-| `REQUEST_IDENTITIES` | Every paired key, sorted by name, with the comment from its line. A stored comment that breaks the rule in "Relay identity and pairing" shows as `key-<name>`. None if not paired. |
+| `REQUEST_IDENTITIES` | Every paired key, with the comment from its line. "Requests" in "Several signer devices" has the order. A stored comment that breaks the rule in "Relay identity and pairing" shows as `key-<name>`. None if not paired. |
 | `SIGN_REQUEST` for a paired key | Waits for the device (`timeout_seconds`), then the signature or `FAILURE` |
 | `SIGN_REQUEST` for another key | `FAILURE` |
 | extension `session-bind@openssh.com` | The relay verifies the bind signature, stores the bind on the connection, `SUCCESS`. A bad bind: `FAILURE`. |
@@ -1193,7 +1193,16 @@ device that holds the requested key.
 
 ### Requests
 
-- `REQUEST_IDENTITIES` lists every key of every device, sorted by name.
+- `REQUEST_IDENTITIES` lists every key of every device. The login keys that a fresh active presence report
+  lists come first, then all other keys. Each group is sorted by name. With no such report, the whole list is
+  sorted by name. See "Picking the signer by presence".
+  - The login keys are `login`, `mac-login`, their forms with a label, `yk-login`, and `yk-git`. `mac-git` and
+    `yk-ca` cannot sign a login, so they stay in the second group. A server allows only a few keys for each
+    connection.
+  - `ssh` offers the keys in this order. So a login asks the Mac first while the owner is at it.
+  - A login goes to one device only. Just after the owner leaves the Mac, it can wait there for
+    `timeout_seconds` before `ssh` tries the next key. Lock the Mac to avoid that.
+  - Anyone who can list the keys can see from the order if the Mac is in use.
 - A sign or certificate request belongs to the device that holds its key. The push goes to that
   device only.
 - The phone authentication headers name no device: the relay finds the device by the transport
@@ -1248,7 +1257,8 @@ device that holds the requested key.
 ## Picking the signer by presence
 
 The desk tells each relay whether the owner is at the Mac. The relay uses this to choose which devices
-it asks, and when each one gets its push. See "Signing with whichever device answers first".
+it asks, and when each one gets its push. See "Signing with whichever device answers first". It also lists
+the login keys of the active device first. See "Requests" in "Several signer devices".
 
 ### Presence
 
