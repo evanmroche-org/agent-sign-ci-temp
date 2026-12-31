@@ -78,6 +78,10 @@ public final class SignificantChange: ObservableObject {
     private var work = Work.new(looks: 0)
     /// Nil: iOS did not say them since the start.
     private var needs: Set<Need>?
+    /// What the age range said since the start. Nil: not asked, or no clear answer from a person who can be an adult.
+    private var isAdultHere: Bool?
+    /// An answer of a parent came before the needs. The value: a parent had agreed before it.
+    private var hadParent: Bool?
     private let asks: Asks
     /// The owner wants banners, and waits for the gate.
     private var onReady: ((Bool) -> Void)?
@@ -123,7 +127,7 @@ public final class SignificantChange: ObservableObject {
 
     /// The owner wants banners while the gate waits. `then`: true when the gate does not wait any more.
     public func prepare(then: @escaping (Bool) -> Void) {
-        guard gate == .wait else { return then(true) }
+        guard gate == .wait || needs == nil else { return then(true) }
         guard !isStuck else { return then(false) }
         onReady = then
         switch work {
@@ -136,9 +140,9 @@ public final class SignificantChange: ObservableObject {
     /// The owner wants to send the question to a parent. It opens at the next look with a free screen.
     /// `failed`: iOS did not send it.
     public func askParent(failed: @escaping () -> Void) {
-        guard gate == .parent else { return }
-        guard !isStuck else { return failed() }
-        if case .new = work { return failed() }
+        guard gate != .open else { return }
+        // The page can be older than the gate.
+        guard gate == .parent, needs != nil, !isStuck else { return failed() }
         guard case .idle = work else { return }
         onFailedAsk = failed
         work = .ask
@@ -175,9 +179,10 @@ public final class SignificantChange: ObservableObject {
 
     private func settle() {
         guard let needs else { return }
+        tookEarly()
         guard needs.contains(.parent) else {
             if needs.isEmpty || Store.isDone(.notice) { return open() }
-            return work = .window
+            return (gate, work) = (.wait, .window)
         }
         listen()
         // With both needs, the person here can be an adult, who must see the notice.
@@ -187,16 +192,19 @@ public final class SignificantChange: ObservableObject {
         guard needs.contains(.adultNotice) || Store.isDone(.adult) else { return parentFirst() }
         // An answer from before the needs does not say who is here now.
         gate = .wait
-        // After the yes of a parent, somebody waits for the question about the service, until a no to it.
-        work = onReady != nil || Store.wantsService || Store.isDone(.parent) && !Store.refusesService ? .window : .idle
+        // After a new yes of a parent, somebody waits for the question about the service.
+        work = onReady != nil || Store.wantsService || Store.parentAnswered ? .window : .idle
     }
 
     private func openWindows() async throws {
         if needs?.contains(.parent) == true {
             try mayOpenWindow()
             let isAdult = try await asks.isAdult()
+            // Once for each answer of a parent, not at each start.
+            Store.parentAnswered = false
             // This iPhone had an adult, and iOS says that it can be one now. The relays keep their tickets until the age is clear.
             if isAdult == nil, Store.isDone(.adult), needsNotice { throw CancellationError() }
+            isAdultHere = isAdult == true
             guard isAdult == true else { return Store.isDone(.parent) ? open() : parentFirst() }
             Store.setDone(.adult, true)
         }
@@ -229,6 +237,7 @@ public final class SignificantChange: ObservableObject {
         } catch is NoParentNeeded {
             try mayOpenWindow()
             guard try await asks.isAdult() == true else { throw NoParentNeeded() }
+            isAdultHere = true
             Store.setDone(.adult, true)
             try await showNotice()
             Store.askAgainAboutService()
@@ -249,20 +258,44 @@ public final class SignificantChange: ObservableObject {
     private func took(_ isYes: Bool) {
         let had = Store.isDone(.parent)
         Store.setDone(.parent, isYes)
-        if isYes {
-            // The parent only allows the service. The owner still answers for each relay.
-            if !had { Store.askAgainAboutService() }
-            // Before iOS said the needs, or while the app does not know who is here, a yes alone opens nothing.
-            if needs != nil, gate == .parent { return open() }
-            if case .idle = work, gate == .wait { settle() }
-        } else if let needs {
-            // For a person who needs no parent, it changes nothing.
-            if needs.contains(.parent) { parentFirst() }
-        } else if had {
-            // The service was on because of this parent. The needs can come much later, so the tickets go now.
-            Store.forgetYesToService()
-            gate = .parent
+        guard let needs else {
+            // iOS can give more than one answer at the start. Only the newest one counts.
+            guard hadParent == nil else { return }
+            hadParent = had
+            Task {
+                await asks.wait()
+                tookEarly()
+            }
+            return
         }
+        // The answer is about a child. It changes nothing for a person who needs no parent.
+        guard needs.contains(.parent), isAdultHere != true else { return }
+        let isChild = isAdultHere == false || !needsNotice
+        if isYes {
+            if !had { askAgain() }
+            // An adult can be here, who must see the notice. Then the age range decides.
+            if isChild { open() } else if case .idle = work { settle() }
+        } else if isChild || had {
+            parentFirst()
+        }
+    }
+
+    /// The answers from before the needs. A yes opens nothing. After a no, the tickets go at once, because the needs can come
+    /// much later: iOS can start the app in the background for the answer.
+    private func tookEarly() {
+        guard let had = hadParent else { return }
+        hadParent = nil
+        let isYes = Store.isDone(.parent)
+        if isYes, !had { askAgain() }
+        guard !isYes, had, needs?.contains(.parent) != false else { return }
+        Store.forgetYesToService()
+        gate = .parent
+    }
+
+    /// The parent only allows the service. The owner still answers for each relay.
+    private func askAgain() {
+        Store.askAgainAboutService()
+        Store.parentAnswered = true
     }
 
     private func parentFirst() {
@@ -284,7 +317,7 @@ public final class SignificantChange: ObservableObject {
     private func tellOwner() {
         let then = onReady
         onReady = nil
-        then?(gate != .wait)
+        then?(gate != .wait && needs != nil)
     }
 
     // MARK: The screen

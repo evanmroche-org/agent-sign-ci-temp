@@ -761,10 +761,12 @@ change. iOS 26.4 is the first one that says it.
   relays. The question about the service says that a parent or guardian must agree first. The owner sends the question
   with the window of Apple. When iOS says that no parent can be asked, the age range must say that this is an adult.
 - **The answer of a parent.** The newest one wins, and only for the same text. The app listens from each start, because iOS
-  can start it in the background for the answer. A yes that comes before the needs opens nothing by itself. After a yes, the app asks the owner about
+  can start it in the background for the answer. Before the needs, only the newest answer counts, and a yes
+  opens nothing by itself. When an adult can be here, the age range comes before a yes counts. The answers change nothing
+  for a person who is an adult, or who needs no parent. After a yes, the app asks the owner about
   the service again. After a no, the tickets go, and the owner can ask again.
-- **iOS wants both.** Only the age range says which one. The app asks for it when the owner wants banners, or when a relay
-  has a yes to the service. It drops the range at once. With no clear answer, the person counts as a minor. When this iPhone
+- **iOS wants both.** Only the age range says which one. The app asks for it when the owner wants banners, when a relay
+  has a yes to the service, or one time after a new yes of a parent. It drops the range at once. With no clear answer, the person counts as a minor. When this iPhone
   did the check for an adult before, the gate waits in place of that, and the relays keep their tickets. An adult always
   gets the notice, also when a parent agreed on this iPhone before.
 - **An error, or no answer in 10 seconds.** The app reads the needs again after about one minute. A notice that failed

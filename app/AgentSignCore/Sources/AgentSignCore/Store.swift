@@ -395,8 +395,11 @@ public enum Store {
 
     /// The owner said yes to the push service for a relay.
     static var wantsService: Bool { bannerChoices(.gateway).values.contains(true) }
-    /// The owner said no to the push service for a relay.
-    static var refusesService: Bool { bannerChoices(.gateway).values.contains(false) }
+    /// A parent agreed, and the app did not look yet who is here.
+    static var parentAnswered: Bool {
+        get { Self.get("parentAnswered", Bool.self) ?? false }
+        set { if newValue != parentAnswered { set("parentAnswered", newValue) } }
+    }
     /// Forgets each no to the push service, so that its question comes again.
     static func askAgainAboutService() { pushLock.withLock { set(choicesKey(.gateway), bannerChoices(.gateway).filter(\.value)) } }
     /// Forgets each yes to the push service. The next sync takes the ticket off the relay.
