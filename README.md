@@ -47,7 +47,7 @@ that. No answer means no signature.
     <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/images/flow-narrow-dark.png">
     <source media="(max-width: 600px)" srcset="docs/images/flow-narrow-light.png">
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/flow-dark.png">
-    <img alt="The agent asks the relay with the ssh-agent protocol. The relay asks your iPhone over HTTPS. After you approve, an ECDSA P-256 signature goes back to the agent." src="docs/images/flow-light.png" width="832">
+    <img alt="The agent asks the relay with the ssh-agent protocol. The relay asks your iPhone over HTTPS. After you approve, the iPhone sends an ECDSA P-256 signature to the relay. The relay checks it and passes it on to the agent." src="docs/images/flow-light.png" width="832">
   </picture>
 </p>
 
@@ -64,26 +64,27 @@ that. No answer means no signature.
      the Git tree objects to list the changed files.
 4. **You approve, and the key signs.** On the iPhone, it is a P-256 key in the Secure Enclave. Each signature needs Face
    ID, and a new Face ID enrolment ends the key. A Mac uses its own Secure Enclave, or a YubiKey.
-5. **The agent gets only the signature.** After a denial, or 60 seconds with no answer, it gets `SSH_AGENT_FAILURE`.
+5. **The signature goes back the same way.** Your device sends it to the relay. The relay verifies it, and returns it to
+   the agent on the socket. The agent never gets the key. After a denial, or 60 seconds with no answer, it gets `SSH_AGENT_FAILURE`.
 
 The relay has no key that can sign a login or a commit. You host it, and there is no Agent Sign account.
 [The design](docs/design.md) has the full protocol.
 
 ## One approval, or one for each login
 
-You choose. A busy agent can log in to a server many times in an hour. Approve each login, or allow access once for a
-chosen time.
+You choose. A busy agent can run `ssh` many times in an hour. Approve each login, or allow access once for a chosen
+time.
 
 <p align="center">
   <picture>
     <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/images/questions-narrow-dark.png">
     <source media="(max-width: 600px)" srcset="docs/images/questions-narrow-light.png">
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/questions-dark.png">
-    <img alt="An example hour with 40 logins: 40 questions when you approve each login, 1 question when you allow access for 1 hour" src="docs/images/questions-light.png" width="720">
+    <img alt="An example hour with 40 ssh commands: 40 questions when you approve each login, 1 question when you allow access for 1 hour" src="docs/images/questions-light.png" width="720">
   </picture>
 </p>
 
-This is an example hour. Each dot is one login, and an orange dot asks you.
+This is an example hour. Each dot is one `ssh` command, and an orange dot asks you.
 [SSH access for a chosen time](contrib/README.md) needs a setup on the relay machine and on the other server.
 
 ## Start
