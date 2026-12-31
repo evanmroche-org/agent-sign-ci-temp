@@ -1,6 +1,6 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/brand/header-dark.png">
-  <img alt="Agent Sign" src="docs/brand/header-light.png" width="800">
+  <img alt="Agent Sign. Your agent asks. You decide." src="docs/brand/header-light.png" width="800">
 </picture>
 
 # Agent Sign
@@ -9,10 +9,7 @@ A coding agent on your server wants to log in with SSH, or to sign a git commit.
 first, on your iPhone or your Mac. You read a short card and approve it with Face ID, Touch ID, or a
 YubiKey. The keys never leave your device.
 
-<p>
-  <img alt="The card of a git commit on the iPhone" src="docs/images/card-iphone.png" width="300">
-  <img alt="The card of an SSH login on the Mac" src="docs/images/card-mac.png" width="420">
-</p>
+<img alt="The iPhone app shows a Git commit, and the Mac app shows an SSH login. Each card has Deny and Approve." src="docs/images/hero.png" width="800">
 
 ## How it works
 

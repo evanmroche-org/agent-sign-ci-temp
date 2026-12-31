@@ -6,6 +6,9 @@ release gets fixes.
 
 ## Next release
 
+- **New look of the icon.** The mark has more space around it. On iOS 26 and macOS 26 the icon has layers, with its own
+  dark, clear, and tinted looks. The tile in both apps has the same mark.
+
 ## 1.0.1, 2026-12-30
 
 - The iPhone key that can sign a release is new. The YubiKey is the same. The new key counts after this release.

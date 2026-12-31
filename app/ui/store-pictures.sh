@@ -1,20 +1,20 @@
 #!/bin/bash
 # Takes the raw pictures for the App Store from the simulator build (app/build.sh sim), with agent-device.
-#   app/ui/store-pictures.sh <folder>
+#   app/ui/store-pictures.sh <folder> [light|dark]
 # $AGENT_DEVICE is the agent-device command of a simulator that has the app. The pictures have the size of its
-# screen, the light look, 9:41, and a full battery. All data is invented.
+# screen, 9:41, and a full battery. The store pages use the dark look. All data is invented.
 set -euo pipefail
 
-out=${1:?store-pictures.sh needs a folder}
+out=${1:?store-pictures.sh needs a folder} look=${2:-dark}
 device=${AGENT_DEVICE:-agent-device}
 app=${AGENT_SIGN_BUNDLE_ID:-com.example.agentsign}
 mkdir -p "$out"
-"$device" settings appearance light >/dev/null
+"$device" settings appearance "$look" >/dev/null
 
 # take <name> <sample> [request of StoreSamples.swift]
 take() {
   local args=() a
-  for a in -gallery "$2" ${3:+-gallery-request "$3"} -AppleLanguages "(en)" -AppleLocale en_US; do args+=(--launch-args "$a"); done
+  for a in -gallery "$2" -gallery-look "$look" ${3:+-gallery-request "$3"} -AppleLanguages "(en)" -AppleLocale en_US; do args+=(--launch-args "$a"); done
   "$device" open "$app" --relaunch --no-snapshot "${args[@]}" >/dev/null
   # The gallery waits until the picture stays the same, and the buttons work after one second.
   sleep 5
