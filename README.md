@@ -33,8 +33,8 @@
 - **Git commits and tags.** You see the message, the author, and the changed files. Your device checks that this is
   exactly what it signs.
 - **SSH logins.** You see the user and the key of the host. Your device warns you when it does not know that key.
-- **SSH access for a chosen time.** You allow new logins for 15 minutes, 1 hour, 4 hours, or 8 hours, with no question
-  for each one. This needs [a setup on the relay machine and on the other server](contrib/README.md).
+- **SSH access for a chosen time.** You allow new logins for 15 minutes, 1 hour, 4 hours, or 8 hours, with one
+  approval.
 - **Reported details.** Your device cannot check this text. It comes from the server, so it stands apart.
 
 You approve with Face ID, Touch ID, or a YubiKey. On a Mac, a key can also accept your login password, if you choose
@@ -57,20 +57,22 @@ device, or on your YubiKey.
 
 You host the relay. There is no Agent Sign account.
 
-Compared with a key in `ssh-agent`, Agent Sign adds about 20 milliseconds to a commit. Your network, and the time that
-you take to read, come on top.
+## One approval, or one for each login
+
+You choose. A busy agent can log in to a server many times in an hour. Approve each login, or allow access once for a
+chosen time.
 
 <p align="center">
   <picture>
-    <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/images/commit-time-narrow-dark.png">
-    <source media="(max-width: 600px)" srcset="docs/images/commit-time-narrow-light.png">
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/commit-time-dark.png">
-    <img alt="540 measured commits. The median is 10 ms unsigned, 21 ms with ssh-agent, and 42 ms with Agent Sign." src="docs/images/commit-time-light.png" width="720">
+    <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/images/questions-narrow-dark.png">
+    <source media="(max-width: 600px)" srcset="docs/images/questions-narrow-light.png">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/questions-dark.png">
+    <img alt="An example hour with 40 logins: 40 questions when you approve each login, 1 question when you allow access for 1 hour" src="docs/images/questions-light.png" width="720">
   </picture>
 </p>
 
-Each dot is one commit, 540 in total. A test phone on the same machine approved at once. Measure it yourself with
-`e2e/run.sh measure`.
+This is an example hour. Each dot is one login, and an orange dot asks you.
+[SSH access for a chosen time](contrib/README.md) needs a setup on the relay machine and on the other server.
 
 ## Start
 
@@ -145,6 +147,19 @@ remove those first. One approved login can run any command that its user can run
 
 Agent Sign is a personal project. It runs daily for one person, on one iPhone and one Mac. Read the code and
 [the state of the reviews](SECURITY.md#reviews) before you give it real access. Answers to issues can take some time.
+
+## Speed
+
+Agent Sign adds about 20 milliseconds to a signed commit, before your network and the time that you take to read.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/commit-time-dark.png">
+    <img alt="Median time of a commit: 10 ms unsigned, 21 ms with ssh-agent, 42 ms with Agent Sign" src="docs/images/commit-time-light.png" width="440">
+  </picture>
+</p>
+
+Medians of 540 commits. A test phone on the same machine approved at once. Measure it with `e2e/run.sh measure`.
 
 ## More
 
