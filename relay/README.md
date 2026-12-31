@@ -141,6 +141,10 @@ The setup needs git 2.34 or later. `user.signingkey` names a file with the publi
 `~/.local/state/agent-sign/git-setup.pub`. An older setup has the key itself there, and git 2.34 cannot sign
 with that. Run the setup again to correct it. With `--env`, make the file with the shell lines again.
 
+When a file that your global git config includes sets one of these settings to another value, that value can win.
+The setup then names the setting and the file, and exits 1. Remove the setting there, and run the setup again.
+The setup sees an `includeIf` for one folder only when you run it in that folder.
+
 - `--undo` puts back the settings from before the setup. They are in
   `~/.local/state/agent-sign/git-setup.saved`.
 - `--env` prints shell lines that set the same for one process tree only.

@@ -1021,6 +1021,7 @@ Start with `sudo agent-sign health` and `sudo journalctl -u agent-sign -n 50`.
 | `No access to the relay socket` | The user is not in the group `agent-sign`, or did not log in again. Restart the service that runs the agent. |
 | `No relay socket at ...` | The relay does not run on this machine |
 | `lists no git key` | Pair a device that has a git key: the iPhone, or the Mac. On the Mac, make a key on the page **Keys** first. |
+| `has another value in <file>, and that value wins` | Your global git config includes that file. Remove the setting there. Then run `agent-sign-git-setup` again. |
 | `not approved (denied, expired, or failed)` | Nobody approved it in time, or somebody denied it. Run the command again. |
 | Commits are signed, but not through Agent Sign | `gpg.format` is not `ssh`, or `SSH_AUTH_SOCK` points at another agent. On a Mac: `agent-sign-mac status`. |
 | `Refused: the message has hidden control characters` | The message has characters that do not show, or joined emoji. Remove them. |
