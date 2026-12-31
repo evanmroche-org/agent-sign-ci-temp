@@ -430,7 +430,7 @@ func (s *Server) handlePair(w http.ResponseWriter, r *http.Request, path string,
 		return
 	}
 	s.code = nil
-	s.devices = next
+	s.setDevicesLocked(next)
 	for _, d := range gone {
 		s.failDeviceLocked(d, "pairing changed")
 		delete(s.pushes, d.Device)

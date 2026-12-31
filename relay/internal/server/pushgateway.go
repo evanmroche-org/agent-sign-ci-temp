@@ -77,6 +77,7 @@ type gatewayError struct {
 	text  string
 	dead  bool // the ticket is of no use any more
 	again bool // another try can help
+	cut   bool // the request ended first, so the service had no chance to answer
 }
 
 func (e *gatewayError) Error() string        { return "push service: " + e.text }
@@ -90,14 +91,20 @@ func (g *gateway) send(ctx context.Context, seed, ticket, blob []byte, expires i
 		return err
 	}
 	key := ed25519.NewKeyFromSeed(seed)
+	last := &gatewayError{text: "no answer before the request expired"}
 	for try := 0; ; try++ {
-		if err := ctx.Err(); err != nil {
-			return fmt.Errorf("push service: not sent: %w", err)
+		if ctx.Err() != nil {
+			return last
 		}
 		err := g.try(ctx, key, body)
 		if err == nil {
 			return nil
 		}
+		if err.cut {
+			// What the try before said is the reason.
+			return last
+		}
+		last = err
 		if !err.again || try >= len(g.backoff) {
 			return err
 		}
@@ -126,14 +133,12 @@ func (g *gateway) try(ctx context.Context, key ed25519.PrivateKey, body []byte) 
 		b, err = io.ReadAll(io.LimitReader(resp.Body, gatewayAnswer))
 	}
 	if err != nil {
-		text := networkReason(err)
 		// When the request has ended, the error says nothing about the service.
-		if ctx.Err() == nil {
+		cut := ctx.Err() != nil
+		if !cut {
 			g.answered(false)
-		} else if errors.Is(context.Cause(ctx), errPushExpired) {
-			text = "no answer before the request expired"
 		}
-		return &gatewayError{text: text, again: true}
+		return &gatewayError{text: networkReason(err), again: true, cut: cut}
 	}
 	var a struct {
 		OK    *bool  `json:"ok"`
@@ -332,11 +337,12 @@ func (s *Server) pushThrough(ctx context.Context, p pushTo, expires int64) {
 		return
 	}
 	err = s.gateway.send(ctx, d.PushSeed, p.ticket, n.Blob, expires)
+	// An answer to the request stops the push. That says nothing about the service.
+	if err != nil && ctx.Err() != nil && !errors.Is(err, errTicketDead) && !errors.Is(context.Cause(ctx), errPushExpired) {
+		return
+	}
 	if err != nil {
 		s.Log.Printf("push id=%s device=%q: %v", p.id, p.device, err)
 	}
-	// An answer to the request stops the push. That says nothing about the service.
-	if err == nil || ctx.Err() == nil || errors.Is(err, errTicketDead) || errors.Is(context.Cause(ctx), errPushExpired) {
-		s.notePush(p, err)
-	}
+	s.notePush(p, err)
 }
