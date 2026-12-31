@@ -243,14 +243,14 @@ func TestSignAnyCountsOncePerUID(t *testing.T) {
 	h, phone, _ := pairTwo(t)
 	data := sshsigData([]byte("w"))
 	var chs []chan []byte
-	for i := 0; i < maxPendingPerUID; i++ {
+	for i := 0; i < defaultPending; i++ {
 		chs = append(chs, h.asyncSignAny("yk-git,git", data))
 	}
 	deadline := time.Now().Add(3 * time.Second)
-	for len(h.pendingAs(phone)) < maxPendingPerUID && time.Now().Before(deadline) {
+	for len(h.pendingAs(phone)) < defaultPending && time.Now().Before(deadline) {
 		time.Sleep(10 * time.Millisecond)
 	}
-	if n := len(h.pendingAs(phone)); n != maxPendingPerUID {
+	if n := len(h.pendingAs(phone)); n != defaultPending {
 		t.Fatalf("pending on the phone: %d", n)
 	}
 	// One more is refused: three groups of two count as three.

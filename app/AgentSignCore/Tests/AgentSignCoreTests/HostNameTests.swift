@@ -5,12 +5,18 @@ final class HostNameTests: XCTestCase {
     func testNamesThatLookAlike() {
         for (a, b) in [("web-01", "web-0l"), ("prod", "pr0d"), ("PROD.", "pr0d"), ("corn", "com"), ("vvork", "work"), ("host-i", "host-1"),
                        ("server", "servers"), ("server", "sever"), ("server", "servar"), ("server", "sevrer"), ("db-01", "db-1"),
-                       ("prod", "pr0dd"), ("db-01", "db-10"), ("prod", "prad")] {
+                       ("prod", "pr0dd"), ("db-01", "db-10"), ("prod", "prad"),
+                       ("node12", "node21"), ("node1", "nodel"), ("node1", "node1l"), ("node", "node1"),
+                       ("db-01", "db-012"), ("db-0", "db-00"), ("node01", "node010"),
+                       ("node0", "nodeo"), ("node10", "node1o")] {
             XCTAssertTrue(HostName.looksLike(a, b), "\(a) \(b)")
             XCTAssertTrue(HostName.looksLike(b, a), "\(b) \(a)")
         }
         for (a, b) in [("db-01", "db-02"), ("db-10", "db-11"), ("web", "wed"), ("server", "Server"), ("server", "server."), ("prod", "staging"),
-                       ("prod", "prodxy"), ("", "a"), ("web-01", "web-22")] {
+                       ("prod", "prodxy"), ("", "a"), ("web-01", "web-22"),
+                       ("node1", "node12"), ("node1", "node10"), ("node1.example.com", "node12.example.com"),
+                       ("node1.example.com", "node10.example.com"), ("node99", "node100"), ("NODE1.", "node12"),
+                       ("node0", "node10"), ("db-0", "db-10")] {
             XCTAssertFalse(HostName.looksLike(a, b), "\(a) \(b)")
             XCTAssertFalse(HostName.looksLike(b, a), "\(b) \(a)")
         }
@@ -36,6 +42,8 @@ final class HostNameTests: XCTestCase {
         XCTAssertEqual(HostName.choice("WEB-01", pins: pins), .second("web-01"))
         XCTAssertEqual(HostName.choice("web-0l", pins: pins), .near("web-01"))
         XCTAssertEqual(HostName.choice("web-02", pins: pins), .ok)
+        XCTAssertEqual(HostName.choice("node12", pins: ["a": "node1"]), .ok)
+        XCTAssertEqual(HostName.choice("node1.example.com", pins: ["a": "node10.example.com"]), .ok)
         XCTAssertFalse(HostName.choice("a/b", pins: pins).mayTrust)
         XCTAssertTrue(HostName.choice("web-0l", pins: pins).mayTrust)
     }

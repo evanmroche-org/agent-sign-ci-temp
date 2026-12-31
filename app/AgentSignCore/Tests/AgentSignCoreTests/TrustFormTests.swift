@@ -15,6 +15,13 @@ final class TrustFormTests: XCTestCase {
         XCTAssertEqual(key(knownAs: ["WEB-01."]).firstName, "")
     }
 
+    /// The next server of a row, such as node12 after node1, needs no warning.
+    func testANameWithALongerNumberIsFilledIn() {
+        let pins = ["SHA256:other": "node1.example.com"]
+        XCTAssertEqual(key(knownAs: ["node12.example.com"], pins: pins).firstName, "node12.example.com")
+        XCTAssertEqual(key(knownAs: ["node1"], pins: ["SHA256:other": "node10"]).firstName, "node1")
+    }
+
     /// The old name of this same key is no other key.
     func testItsOwnPinIsNoSecondKey() {
         XCTAssertEqual(key(knownAs: ["db-02"], pins: ["SHA256:abc": "db-02"]).firstName, "db-02")
