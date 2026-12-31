@@ -9,10 +9,7 @@ A coding agent on your server wants to log in with SSH, or to sign a git commit.
 first, on your iPhone or your Mac. You read a short card and approve it with Face ID, Touch ID, or a
 YubiKey. The keys never leave your device.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-dark.png">
-  <img alt="A MacBook and an iPhone show the same request: sign a Git commit, with Deny and Approve" src="docs/images/hero-light.png" width="800">
-</picture>
+<img alt="A MacBook and an iPhone show the same request: sign a Git commit, with Deny and Approve" src="docs/images/hero.png" width="800">
 
 ## How it works
 
