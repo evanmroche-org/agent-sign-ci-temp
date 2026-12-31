@@ -111,9 +111,16 @@ final class UpdateWorkerTests: XCTestCase {
 
     // MARK: Helpers
 
+    /// The folder of the git behind /usr/bin/git, with a colon. That one is a small program which looks for Xcode at each start,
+    /// and then starts the same git. The scripts here start git many times. The steps of the update still use /usr/bin/git.
+    private static let gitFolder: String = {
+        let r = UpdateWorker.spawn("/usr/bin/xcrun", ["-f", "git"], env: ["PATH": "/usr/bin:/bin"], timeout: 60)
+        return r.status == 0 && r.output.hasSuffix("/git") ? r.output.dropLast(3) + ":" : ""
+    }()
+
     @discardableResult
     private func sh(_ s: String) throws -> [String] {
-        let env = ["PATH": "/usr/bin:/bin", "HOME": UpdateWorker.home.path, "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1",
+        let env = ["PATH": Self.gitFolder + "/usr/bin:/bin", "HOME": UpdateWorker.home.path, "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1",
                    "GIT_COMMITTER_DATE": "2026-01-01T00:00:00Z", "GIT_AUTHOR_DATE": "2026-01-01T00:00:00Z"]
         let r = UpdateWorker.spawn("/bin/sh", ["-ec", s], env: env, cwd: dir.path, timeout: 60)
         guard r.status == 0 else { throw UpdateError("sh: \(r.output)") }
