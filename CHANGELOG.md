@@ -7,7 +7,8 @@ release gets fixes.
 ## Next release
 - **Banners without an Apple key.** A relay with no Apple key can send banners through the push service of the app's
   publisher. The app must be built with the same service.
-  - **On the relay:** update it, then add `push_gateway` to its config. Remove the setting before a rollback.
+  - **On the relay:** update it, then add `push_gateway` to its config. For the app from the App Store, the value is
+    `https://agent-sign-push.evanmroche.com`. Remove the setting before a rollback.
   - **In the app:** it asks first, and says what the push service sees. Open the app at least once in 90 days to keep the
     banners on. A banner tells you when it is time.
 - **A step before the push service.** Where iOS wants it, the App Store build shows a notice of Apple, or asks a parent or
