@@ -63,8 +63,10 @@ window.
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="../docs/images/access-window-dark.svg">
-    <img alt="After 1 hour, the server refuses new logins. The session cap ends open sessions. Without it, they can stay open." src="../docs/images/access-window-light.svg" width="480">
+    <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="../docs/images/access-window-narrow-dark.png">
+    <source media="(max-width: 600px)" srcset="../docs/images/access-window-narrow-light.png">
+    <source media="(prefers-color-scheme: dark)" srcset="../docs/images/access-window-dark.png">
+    <img alt="After 1 hour, the server refuses new logins. The session cap ends open sessions. Without it, they can stay open." src="../docs/images/access-window-light.png" width="720">
   </picture>
 </p>
 

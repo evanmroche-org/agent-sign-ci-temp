@@ -69,6 +69,7 @@ SSH_AUTH_SOCK=$plain ssh-agent -k >/dev/null
 		if len(v) != rounds {
 			t.Fatalf("%d times for %s, want %d\n%s", len(v), kind, rounds, res.out)
 		}
+		fmt.Printf("all %s %.1f\n", kind, v)
 		slices.Sort(v)
 		fmt.Printf("%-6s median %.1f ms, p10 %.1f, p90 %.1f, n %d\n", kind, v[rounds/2], v[rounds/10], v[rounds*9/10], rounds)
 	}

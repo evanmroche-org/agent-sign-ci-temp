@@ -55,7 +55,7 @@ CI does not test the same files again, and it leaves out tests that a change can
 | Shell tests | `.github/scripts/shell-tests.sh` | bash, and jq for the release scripts |
 | The keys that sign updates, and commits that an updater cannot read | `.github/scripts/allowed-signers.sh` | git, ssh-keygen |
 | Login, certificate, and git signature, end to end | `e2e/run.sh test-all` | Docker and Go |
-| The time of a signed commit, for `docs/images/make-figures.py` | `e2e/run.sh measure` | Docker and Go |
+| The time of a signed commit, for the chart in the README | `e2e/run.sh measure` | Docker and Go |
 | Swift tests | `app/AgentSignCore/Tests/run.sh` | A Mac |
 | Swift tests, Mac pictures, and the simulator build in one run | `app/desk/check.sh` | A Mac with Xcode and XcodeGen |
 | The screens of the Mac | `app/ui/check.sh quick` | A Mac with a person signed in |

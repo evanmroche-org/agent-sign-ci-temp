@@ -44,8 +44,10 @@ that. No answer means no signature.
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/flow-dark.svg">
-    <img alt="The agent asks the relay. The relay asks your iPhone or Mac. The signature goes back the same way." src="docs/images/flow-light.svg" width="480">
+    <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/images/flow-narrow-dark.png">
+    <source media="(max-width: 600px)" srcset="docs/images/flow-narrow-light.png">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/flow-dark.png">
+    <img alt="The agent asks the relay, and the relay asks you on your iPhone. After you approve, the signature goes back to the agent." src="docs/images/flow-light.png" width="832">
   </picture>
 </p>
 
@@ -60,12 +62,15 @@ you take to read, come on top.
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/commit-time-dark.svg">
-    <img alt="Time of one git commit: 10 ms with no signature, 21 ms with a key in ssh-agent, 42 ms with Agent Sign" src="docs/images/commit-time-light.svg" width="480">
+    <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/images/commit-time-narrow-dark.png">
+    <source media="(max-width: 600px)" srcset="docs/images/commit-time-narrow-light.png">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/commit-time-dark.png">
+    <img alt="540 measured commits. The median is 10 ms unsigned, 21 ms with ssh-agent, and 42 ms with Agent Sign." src="docs/images/commit-time-light.png" width="720">
   </picture>
 </p>
 
-Measure it yourself with `e2e/run.sh measure`. It needs Docker and Go.
+Each dot is one commit, 540 in total. A test phone on the same machine approved at once. Measure it yourself with
+`e2e/run.sh measure`.
 
 ## Start
 
