@@ -381,26 +381,31 @@ var loginKeyRE = regexp.MustCompile(`^((mac-)?login(-[a-z0-9]+)*|yk-login|yk-git
 
 // identities lists every key of every paired device, or none when no device is
 // paired. ssh offers the keys in this order, and a server allows only a few. So
-// only the login keys that the owner can use at an active device come first.
-// Each group is sorted by name. Key names are unique across devices.
+// the login keys that the owner can use at an active device come first, then the
+// other login keys, then the keys that cannot sign a login. Each group is sorted
+// by name. Key names are unique across devices.
 func (s *Server) identities() []byte {
-	var keys, rest []pairedKey
+	var active, login, rest []pairedKey
 	s.mu.Lock()
 	now := s.Now()
 	for _, d := range s.devices {
 		for _, k := range d.keys {
-			if loginKeyRE.MatchString(k.name) && s.activeLocked(d, k.name, now) {
-				keys = append(keys, k)
-			} else {
+			switch {
+			case !loginKeyRE.MatchString(k.name):
 				rest = append(rest, k)
+			case s.activeLocked(d, k.name, now):
+				active = append(active, k)
+			default:
+				login = append(login, k)
 			}
 		}
 	}
-	for _, g := range [][]pairedKey{keys, rest} {
-		sort.Slice(g, func(i, j int) bool { return g[i].name < g[j].name })
-	}
 	s.mu.Unlock()
-	keys = append(keys, rest...)
+	var keys []pairedKey
+	for _, g := range [][]pairedKey{active, login, rest} {
+		sort.Slice(g, func(i, j int) bool { return g[i].name < g[j].name })
+		keys = append(keys, g...)
+	}
 	out := sshwire.AppendUint32([]byte{agentIdentitiesAnswer}, uint32(len(keys)))
 	for _, k := range keys {
 		out = sshwire.AppendString(out, k.blob)

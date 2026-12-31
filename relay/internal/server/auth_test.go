@@ -439,7 +439,7 @@ func TestRemoveDevice(t *testing.T) {
 	if st, _ := h.doAs(desk, "GET", "/v1/requests", nil); st != 401 {
 		t.Fatalf("after the removal: %d", st)
 	}
-	if got := listNames(t, h); strings.Join(got, ",") != "iphone-git,iphone-login" {
+	if got := listNames(t, h); strings.Join(got, ",") != "iphone-login,iphone-git" {
 		t.Fatalf("list: %v", got)
 	}
 	h.pendingAs(phone)

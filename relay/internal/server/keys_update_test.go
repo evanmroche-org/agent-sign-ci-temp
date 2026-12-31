@@ -45,7 +45,7 @@ func TestUpdateKeysAddAndDelete(t *testing.T) {
 	if err := json.Unmarshal(body, &resp); err != nil || !resp.OK || strings.Join(resp.Keys, ",") != "git,git-work,login" {
 		t.Fatalf("add reply: %s", body)
 	}
-	want := "16-Pro-git,16-Pro-git-work,16-Pro-login,desk-yk-git"
+	want := "16-Pro-login,desk-yk-git,16-Pro-git,16-Pro-git-work"
 	if got := listNames(t, h); strings.Join(got, ",") != want {
 		t.Fatalf("list after add: %v", got)
 	}
@@ -55,7 +55,7 @@ func TestUpdateKeysAddAndDelete(t *testing.T) {
 	if st, body := h.updateKeys(a); st != 200 {
 		t.Fatalf("delete: %d %s", st, body)
 	}
-	want = "16-Pro-git-work,16-Pro-login,desk-yk-git"
+	want = "16-Pro-login,desk-yk-git,16-Pro-git-work"
 	if got := listNames(t, h); strings.Join(got, ",") != want {
 		t.Fatalf("list after delete: %v", got)
 	}
@@ -137,7 +137,7 @@ func TestUpdateKeysFailsRemovedRequests(t *testing.T) {
 		t.Fatalf("login sign: %v", res.err)
 	}
 	// The other device is untouched.
-	if got := listNames(t, h); strings.Join(got, ",") != "16-Pro-login,16-Pro-ssh-ca,desk-yk-git" {
+	if got := listNames(t, h); strings.Join(got, ",") != "16-Pro-login,desk-yk-git,16-Pro-ssh-ca" {
 		t.Fatalf("list: %v", got)
 	}
 	h.pendingAs(b)
@@ -171,7 +171,7 @@ func TestUpdateKeysRefusals(t *testing.T) {
 		if !bytes.Equal(before, after) {
 			t.Fatalf("%s changed pairing.json", what)
 		}
-		if got := listNames(t, h); strings.Join(got, ",") != "16-Pro-git,16-Pro-login,desk-yk-git" {
+		if got := listNames(t, h); strings.Join(got, ",") != "16-Pro-login,desk-yk-git,16-Pro-git" {
 			t.Fatalf("%s changed the list: %v", what, got)
 		}
 	}

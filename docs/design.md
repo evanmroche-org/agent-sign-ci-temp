@@ -1193,15 +1193,15 @@ device that holds the requested key.
 
 ### Requests
 
-- `REQUEST_IDENTITIES` lists every key of every device. The login keys that a fresh active presence report
-  lists come first, then all other keys. Each group is sorted by name. With no such report, the whole list is
-  sorted by name. See "Picking the signer by presence".
-  - The login keys are `login`, `mac-login`, their forms with a label, `yk-login`, and `yk-git`. `mac-git` and
-    `yk-ca` cannot sign a login, so they stay in the second group.
+- `REQUEST_IDENTITIES` lists every key of every device, in three groups. First come the login keys that a fresh
+  active presence report lists, then the other login keys, then all other keys. Each group is sorted by name.
+  With no such report, the first group is empty. See "Picking the signer by presence".
+  - The login keys are `login`, `mac-login`, their forms with a label, `yk-login`, and `yk-git`. The other keys
+    cannot sign a login, so they come last.
   - A server allows only a few keys for each connection (`MaxAuthTries`, 6 by default). The active login keys
-    move the other keys back. With `mac-login`, `yk-git`, and `yk-login` in front, `git` is fourth and `login`
-    is fifth. A server that accepts only `login` and has a lower limit then refuses the login. More keys with
-    a label can do the same at the default limit. docs/operations.md says how to give a host one certain key.
+    move the other login keys back. With `mac-login`, `yk-git`, and `yk-login` in front, `login` is fourth. A
+    server that accepts only `login` and has a lower limit then refuses the login. More login keys with a label
+    can do the same at the default limit. docs/operations.md says how to give a host one certain key.
   - `ssh` offers the keys in this order. So a login asks the Mac first while the owner is at it.
   - A login goes to one device only. Just after the owner leaves the Mac, it can wait there for
     `timeout_seconds` before `ssh` tries the next key. Each key of the Mac that the server accepts can wait
