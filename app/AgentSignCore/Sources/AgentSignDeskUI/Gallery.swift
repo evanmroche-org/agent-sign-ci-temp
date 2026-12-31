@@ -44,7 +44,10 @@ public enum DeskGallery {
                 SampleRegistry.all.forEach { print($0.id) }
                 exit(0)
             }
-            if live { showLive(id) }
+            if live {
+                if looks == ["dark"] { app.appearance = NSAppearance(named: .darkAqua) }
+                showLive(id)
+            }
             guard let sample = SampleRegistry.all.first(where: { $0.id == id }) else { fail("no sample \(id)") }
             show(sample, dark: looks == ["dark"], contrast: contrast)
         }

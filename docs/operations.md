@@ -45,7 +45,7 @@ Does a relay of an older version run on the server? Do "Remove an older relay" f
 
 Do the parts in this order. Steps 1 to 7 bring you to the first approved request.
 
-1. **Tools.** On the Mac, install Xcode and XcodeGen. On the server, install git, Go, the OpenSSH client, curl,
+1. **Tools.** On the Mac, install Xcode 26 or later, and XcodeGen 2.45.1 or later. On the server, install git, Go, the OpenSSH client, curl,
    and `qrencode`. With `qrencode`, the relay shows a code that the iPhone can scan. On Debian 13,
    Ubuntu 24.04, or newer: `sudo apt install git golang-go openssh-client curl qrencode libnss-systemd`. The
    automatic updates need `libnss-systemd`. On an older system, leave out `golang-go`, and install Go from

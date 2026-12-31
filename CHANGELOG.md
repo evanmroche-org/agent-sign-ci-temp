@@ -14,6 +14,8 @@ release gets fixes.
     [docs/operations.md](docs/operations.md#where-each-key-is-trusted) says how.
   - `LOGIN_FP_FILE` of the session cap holds one key. A login with another login key, for example from the Mac, gets
     `MAX_AGE`. That is longer by default.
+- **New look of the icon.** The mark has more space around it. On iOS 26 and macOS 26 the icon has layers, with its own
+  dark, clear, and tinted looks. The tile in both apps has the same mark.
 
 ## 1.0.1, 2026-12-30
 
