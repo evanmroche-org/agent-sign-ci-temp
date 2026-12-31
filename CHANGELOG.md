@@ -5,6 +5,8 @@ The newest changes are at the top. A release is a signed commit on `main` with t
 release gets fixes.
 
 ## Next release
+
+## 1.1.0, 2026-12-31
 - **Banners without an Apple key.** A relay with no Apple key can send banners through the push service of the app's
   publisher. The app must be built with the same service.
   - **On the relay:** update it, then add `push_gateway` to its config. For the app from the App Store, the value is
