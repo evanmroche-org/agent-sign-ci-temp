@@ -34,7 +34,7 @@
   exactly what it signs.
 - **SSH logins.** You see the user and the key of the host. Your device warns you when it does not know that key.
 - **SSH access for a chosen time.** You allow new logins for 15 minutes, 1 hour, 4 hours, or 8 hours, with no question
-  for each one. This needs [a setup on the other server](contrib/README.md).
+  for each one. This needs [a setup on the relay machine and on the other server](contrib/README.md).
 - **Reported details.** Your device cannot check this text. It comes from the server, so it stands apart.
 
 You approve with Face ID, Touch ID, or a YubiKey. On a Mac, a key can also accept your login password, if you choose
@@ -107,7 +107,10 @@ For real requests, you need a Linux server with systemd, an iPhone with Face ID 
    cd "$(mktemp -d)" && git init -q && git -c user.name=Test -c user.email=test@example.com commit --allow-empty -S -m "Test"
    ```
 
-6. **Start your agent again.** [Claude Code and Codex](docs/agents.md) has the settings of each one. Then
+   `bash` does not read `~/.profile` when `~/.bash_profile` or `~/.bash_login` exists, and `zsh` reads `~/.zprofile`. Put
+   the `export` line there in that case.
+
+6. **Start your agent again from a new login.** [Claude Code and Codex](docs/agents.md) has the settings of each one. Then
    [install your public keys](docs/operations.md#where-each-key-is-trusted) on your servers and on GitHub.
 
 **Keep the iPhone app open while your agent works.** Notifications for new requests need version 1.1 of the app or later.

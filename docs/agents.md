@@ -25,8 +25,8 @@ Both agents have a sandbox that can block the socket of the relay. The settings 
 outside it. **They open a way out of the sandbox.** A git hook, or an option such as `ProxyCommand` of `ssh`, also after
 the host name, can start any program there, before Agent Sign asks you. The same is true when you approve one such command.
 Agent Sign guards the keys, not the sandbox. When you need a strict sandbox, do not use these settings. Then signing and
-`ssh` do not work inside it. In Claude Code, use the Manual permission mode too: other modes can let a command out
-of the sandbox with no question.
+`ssh` do not work inside it. In Claude Code, use the Manual permission mode too: other modes, or a saved allow
+rule, can let a command out of the sandbox with no question.
 
 ## Claude Code
 
