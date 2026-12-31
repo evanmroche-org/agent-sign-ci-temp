@@ -102,10 +102,11 @@ shows in the Dock. On the first start, the window opens with four steps:
 
 1. **Make or add keys.** **Make Mac keys** makes them in the Secure Enclave. **Add the keys on this YubiKey** uses
    keys that are there, and **Make keys on the YubiKey…** makes new ones. Nothing is made before you click.
-2. **Connect your server.** **Install the relay…** shows the commands that install the relay. Then run
-   `sudo agent-sign pair` on the server, and paste the link.
+2. **Connect your server.** It shows the command that installs the relay, and `sudo agent-sign pair` for a server
+   that has the relay already. Each of them shows a link to paste.
 3. **Try it.** A sample request shows what a card looks like. It signs nothing.
-4. **Connect your agent.** **Show the commands…** has them. The step ends by itself with the first request.
+4. **Connect your agent.** The install command does this too. `agent-sign connect` does it later. The step ends
+   by itself with the first request.
 
 The app is also a [download](../docs/operations.md#agent-sign-desk). That way has no updates, no start at login, and
 no command line.

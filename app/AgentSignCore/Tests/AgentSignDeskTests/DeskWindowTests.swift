@@ -105,11 +105,14 @@ final class DeskWindowTests: XCTestCase {
 
     /// The same page as on the iPhone, with the words of a Mac.
     func testTheStepsForAServer() {
-        let mac = ServerSetup(words: .mac).page(.relay), phone = ServerSetup().page(.relay)
-        XCTAssertEqual(mac.steps.map(\.title), phone.steps.map(\.title))
-        XCTAssertEqual(mac.steps.map { $0.commands.map(\.line) }, phone.steps.map { $0.commands.map(\.line) })
-        XCTAssertFalse("\(ServerSetup(words: .mac).pages)".contains("this iPhone"))
-        XCTAssertFalse("\(mac)".contains("scan"), "a Mac has no camera for it")
+        let mac = ServerSetup(words: .mac), phone = ServerSetup()
+        for t in [ServerSetup.Topic.relay, .agent] {
+            XCTAssertEqual(mac.page(t).steps.map(\.title), phone.page(t).steps.map(\.title))
+            XCTAssertEqual(mac.page(t).steps.map { $0.commands.map(\.line) }, phone.page(t).steps.map { $0.commands.map(\.line) })
+        }
+        XCTAssertEqual(mac.installLead, phone.installLead.replacingOccurrences(of: "scan the code", with: "paste the link"))
+        XCTAssertFalse("\(mac)".contains("this iPhone"))
+        XCTAssertFalse("\(mac.page(.relay))\(mac.installLead)\(ServerSetup.pairLead)\(ServerSetup.connectLead)".contains("scan"), "a Mac has no camera for it")
     }
 
     /// AppKit gives a new window's keyboard to its first control, and the page scrolls to it.

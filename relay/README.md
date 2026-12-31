@@ -62,7 +62,7 @@ Most people need only [one command](../docs/operations.md#install-with-one-comma
 The server needs systemd. The clients use `git`, `ssh-add`, and `ssh-keygen`. On Debian 13, Ubuntu 24.04, or newer:
 
 ```sh
-sudo apt install git golang-go openssh-client curl qrencode libnss-systemd
+sudo apt install git golang-go openssh-client curl libnss-systemd
 ```
 
 `golang-go` is necessary only to build on this machine.

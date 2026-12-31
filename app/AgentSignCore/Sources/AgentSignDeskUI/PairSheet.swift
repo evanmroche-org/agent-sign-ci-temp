@@ -15,7 +15,7 @@ struct PairSheet: View {
     private let error: PairError?
     /// The errors need the room, and name the command again when it helps.
     @State private var hasError: Bool
-    /// The steps for a server that has no relay yet stand in place of the form.
+    /// The command for a server that has no relay yet stands in place of the form.
     @State private var installsRelay = false
     private let close: () -> Void
 
@@ -44,7 +44,7 @@ struct PairSheet: View {
                 }, cancel: close)
             }
         } else if installsRelay {
-            ServerHelpSheet(topic: .relay, button: "Back") { installsRelay = false }
+            InstallRelaySheet { installsRelay = false }
         } else {
             DeskSheet("Pair a relay") {
                 if !hasError {
@@ -54,7 +54,7 @@ struct PairSheet: View {
                             Spacer()
                             Button("Install the relay…") { installsRelay = true }
                         }
-                        CommandRow("sudo agent-sign pair")
+                        CommandRow(ServerSetup.pair)
                     }
                 }
                 FormField("Pairing link", text: $text, mono: true).disabled(isPairing)
@@ -90,6 +90,32 @@ struct PairSheet: View {
                 FieldNote(words.oneText, isError: words.tone == .danger)
             }
             SheetButtons("Pair", isReady: false, run: {}, cancel: close)
+        }
+    }
+}
+
+/// For a server with no relay. The same words as on the iPhone.
+struct InstallRelaySheet: View {
+    let back: () -> Void
+
+    var body: some View {
+        let page = ServerSetup(words: .mac).page(.relay)
+        DeskSheet(page.title) {
+            ForEach(page.steps) { s in
+                VStack(alignment: .leading, spacing: Theme.Space.s) {
+                    NameText(s.title).textRole(.resultTitle)
+                    if let text = s.text { NameText(text).textRole(.value, color: Theme.Ink.secondary) }
+                    ForEach(s.commands) { c in
+                        if let lead = c.lead { NameText(lead).textRole(.value, color: Theme.Ink.secondary) }
+                        CommandRow(c.line)
+                    }
+                }
+            }
+            HStack {
+                if let guide = page.guide { Link("Full guide", destination: guide).textRole(.value, color: Theme.Ink.link) }
+                Spacer()
+                Button("Back", action: back).mainButton()
+            }
         }
     }
 }

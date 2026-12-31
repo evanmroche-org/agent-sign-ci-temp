@@ -92,8 +92,7 @@ final class RelaySamples: SampleSet {
                                              command: "sudo agent-sign unpair 'mac-desk'"), close: {})
             },
             pairing("desk.sheet.pair", ends: ["Name for relays", "Pair"]) { PairSheet(desk: $0, actions: DeskActions(), text: Self.link, close: {}) },
-            pairing("desk.sheet.pair.install", ends: ["Install the relay", "relay/deploy/build.sh"]) { _ in ServerHelpSheet(topic: .relay, button: "Back", close: {}) },
-            pairing("desk.sheet.agent", ends: ["Connect your agent", "sudo -iu agent"]) { _ in ServerHelpSheet(topic: .agent, close: {}) },
+            pairing("desk.sheet.pair.install", ends: ["Install the relay", "get.sh", "Full guide"]) { _ in InstallRelaySheet(back: {}) },
             pairing("desk.sheet.pair.empty", ends: ["Pairing link"]) { PairSheet(desk: $0, actions: DeskActions(), close: {}) },
             pairing("desk.sheet.pair.badlink", ends: ["agentsign://pair."]) { PairSheet(desk: $0, actions: DeskActions(), text: "https://signer.example.com", close: {}) },
             pairing("desk.sheet.pair.nokeys", ends: ["a key first."], keys: false) { PairSheet(desk: $0, actions: DeskActions(), close: {}) },

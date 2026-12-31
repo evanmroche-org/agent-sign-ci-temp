@@ -530,7 +530,6 @@ public struct SampleState: Equatable {
     desk.sheet.pair mac no
     desk.sheet.pair.empty mac no
     desk.sheet.pair.install mac no
-    desk.sheet.agent mac no
     desk.sheet.pair.badlink mac no
     desk.sheet.pair.nokeys mac no
     desk.sheet.pair.working mac no

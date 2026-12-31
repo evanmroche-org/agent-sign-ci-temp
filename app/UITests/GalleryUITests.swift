@@ -122,8 +122,8 @@ final class GalleryUITests: XCTestCase {
         .init(kind: .textClipped, states: ["sheet.paste", "sheet.trust."], why: "A field of one line. Its text scrolls.") { e, _ in e?.elementType == .textField },
 
         .init(kind: .elementDetection, states: alerts, why: "The page that shines through an alert of iOS.", fits: noElement),
-        .init(kind: .sufficientElementDescription, states: ["stress.tag.lookalike", "card.git.tag__", "phase.approved.tag", "detail.serversetup.relay"],
-              why: "The message and the name of a tag, and a command, as they are.", fits: label("Denied\\.|“v1\\.4\\.0”|relay/deploy/build\\.sh")),
+        .init(kind: .sufficientElementDescription, states: ["stress.tag.lookalike", "card.git.tag__", "phase.approved.tag", "detail.serversetup.relay", "setup.step2"],
+              why: "The message and the name of a tag, and a command, as they are.", fits: label("Denied\\.|“v1\\.4\\.0”|curl .*/get\\.sh .*")),
     ]
 
     private func exception(_ issue: XCUIAccessibilityAuditIssue, _ element: XCUIElementAttributes?, _ state: SampleState, _ name: String, _ screen: Screen) -> Exception? {
