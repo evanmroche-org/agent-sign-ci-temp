@@ -914,6 +914,8 @@ Start with `sudo agent-sign health` and `sudo journalctl -u agent-sign -n 50`.
 | `The clock of this device or of ... is wrong` | They differ by more than 2 minutes. Set the clock of the device and of the relay to automatic |
 | `no longer knows this device` | It was unpaired, or the relay has another pairing now. Pair again. |
 | `result=refused(rate limit for uid)` | One user made more than half of `rate.max` requests in the window. Look for an agent in a loop. Wait, or raise `rate.max`. |
+| `result=refused(too many pending for uid)` | One user has `max_pending` open requests (3 by default). Answer them, let the tool open fewer logins at once, or [raise `max_pending`](../relay/README.md#the-config). |
+| `result=refused(too many pending)` | All users together have 14 open requests. No setting changes this total. Answer some of them, or wait until they end. |
 | `result=refused(no candidate key can sign now)` | No paired device can sign now: the YubiKey is out, or the Mac is locked |
 | `This key no longer works` | Your Face ID enrolment changed. See "Replace a key". |
 | `Agent Sign may not use Face ID` | iOS does not let the app use Face ID. In the Settings app of the iPhone, open **Agent Sign** and turn on **Face ID**. |

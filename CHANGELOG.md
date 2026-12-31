@@ -8,6 +8,10 @@ release gets fixes.
 - **A guide for Claude Code and Codex.** [docs/agents.md](docs/agents.md) has the settings of each agent and of its sandbox.
 - **A first install with no build.** The README and the guides start with the iPhone app from the App Store and the
   download of the relay.
+- **More open requests at once.** Set `max_pending` in the relay's config, from 1 to 11, for a tool that opens many
+  logins at once. The default stays 3. Remove the setting before a rollback. The default rate limit still allows one
+  user only 10 requests in 10 minutes, so raise `rate.max` too when you need more.
+  - All users together now have at most 14 open requests. This total is new. It also counts with the default setting.
 
 ## 1.1.0, 2026-12-31
 - **Banners without an Apple key.** A relay with no Apple key can send banners through the push service of the app's

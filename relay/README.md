@@ -305,6 +305,17 @@ after a change.
 | `ntfy_url` | none | An ntfy topic for alerts. Treat the URL as a password. Only the relay and root can read this file, and the relay never logs the URL. |
 | `timeout_seconds` | 60 | How long a request waits for an answer. It must be from 10 to 70, because the clients stop after 75 seconds. With another value the relay does not start. |
 | `rate.max`, `rate.window_seconds` | 20, 600 | The most requests in a window. One user gets half. |
+| `max_pending` | 3 | How many requests of one user can be open at once. It must be from 1 to 11. With another value the relay does not start. |
+
+Raise `max_pending` when a tool opens many logins at once, for example Ansible. The relay refuses the logins over
+the limit, so do not let the tool open more than that at once.
+
+- Each request still needs its own approval within `timeout_seconds`.
+- The rate limit still counts. One user gets half of `rate.max`, so with the default of 20 only 10 requests pass
+  in 10 minutes. Raise `rate.max` too when you need more.
+- The number of agent connections for one user follows `max_pending`.
+- All users together have at most 14 open requests, also with the default setting.
+- Before a rollback, remove `max_pending` and restart the relay. An older relay does not start with it.
 
 A name or URL that the app refuses does not stop the relay. The relay logs a warning,
 `agent-sign health` reports it, and `agent-sign pair` refuses to make a link.
