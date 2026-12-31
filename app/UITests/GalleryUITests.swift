@@ -210,14 +210,33 @@ final class GalleryUITests: XCTestCase {
 
     private typealias Finding = (key: String, line: String)
 
+    /// XCTest looks three times for an element that is gone, with a second between the looks. This keeps the three looks and
+    /// makes the time between them short. Apple does not describe the two functions. Without them, the time stays.
+    private enum Retry {
+        private static let library = UnsafeMutableRawPointer(bitPattern: -2) // RTLD_DEFAULT
+        private static let get = dlsym(library, "_XCTRetryDelayInterval").map { unsafeBitCast($0, to: (@convention(c) () -> Double).self) }
+        private static let set = dlsym(library, "_XCTSetRetryDelayIntervalForCurrentContext").map { unsafeBitCast($0, to: (@convention(c) (Double) -> Void).self) }
+
+        static func soon<T>(_ run: () throws -> T) rethrows -> T {
+            guard let get, let set else {
+                print("XCTest has no setting for the time between two looks, so the audits take longer")
+                return try run()
+            }
+            let before = get()
+            set(0.05)
+            defer { set(before) }
+            return try run()
+        }
+    }
+
     /// Nil: the audit did not end in time, twice.
     private func findings(_ app: XCUIApplication, _ screen: Screen, _ state: SampleState, _ name: String, _ checks: XCUIAccessibilityAuditType) -> [Finding]? {
         for _ in 0..<2 {
             var found: [Finding] = []
             do {
                 try app.performAccessibilityAudit(for: checks) { issue in
-                    // Each use of `issue.element` searches the screen again, and takes 2 s when the element is gone.
-                    let e = issue.element.map(Self.look)
+                    // Each use of `issue.element` searches the screen again.
+                    let e = Retry.soon { issue.element }.map(Self.look)
                     let key = "\(name): \(issue.compactDescription) [\(e?.identifier ?? "") \(e?.label ?? "no element")"
                     let line = "\(key) \(e.map { "type \($0.elementType.rawValue) \($0.frame)" } ?? "")] \(issue.detailedDescription)"
                     if let x = self.exception(issue, e, state, name, screen) { print("audit, only reported: \(line) \(x.why)") } else { found.append((key, line)) }
@@ -403,7 +422,7 @@ final class GalleryUITests: XCTestCase {
         app.launch()
         let marker = app.descendants(matching: .any)["gallery.state"]
         waitsForTheGallery = true
-        let started = (0..<3).contains { _ in marker.waitForExistence(timeout: 60) }
+        let started = waitUntil(180) { marker.exists }
         waitsForTheGallery = false
         guard started else {
             XCTFail("the gallery did not start")
@@ -448,6 +467,20 @@ final class GalleryUITests: XCTestCase {
             buttons[id] = screen.elements.filter { $0.identifier == id }.map { .init(frame: $0.frame, enabled: $0.isEnabled) }
         }
         return state.problems(buttons, screen: screen.elements.first { $0.elementType == .window }?.frame ?? .zero, minHeight: 44)
+    }
+}
+
+extension XCTestCase {
+    /// An expectation of XCTest looks only once in a second, and `waitForExistence` not before the first second is over.
+    /// The last look is never before the end of the time.
+    @MainActor func waitUntil(_ seconds: TimeInterval, _ isTrue: () -> Bool) -> Bool {
+        let end = Date().addingTimeInterval(seconds)
+        while true {
+            let isLast = Date() >= end
+            if isTrue() { return true }
+            if isLast { return false }
+            Thread.sleep(forTimeInterval: 0.1)
+        }
     }
 }
 #endif
