@@ -6,6 +6,14 @@ release gets fixes.
 
 ## Next release
 
+- **Logins at the Mac.** While you use the Mac, the relay lists its login keys first. So `ssh` asks the Mac before the
+  iPhone when the server accepts both. Away from the Mac, `ssh` asks the iPhone first, as before.
+  - Keys that cannot sign a login, such as `git` and `ssh-ca`, now come last. So they do not use up the number of keys
+    that a server allows.
+  - If a login now fails with `Too many authentication failures`, give that host one certain key.
+    [docs/operations.md](docs/operations.md#where-each-key-is-trusted) says how.
+  - `LOGIN_FP_FILE` of the session cap holds one key. A login with another login key, for example from the Mac, gets
+    `MAX_AGE`. That is longer by default.
 - **New look of the icon.** The mark has more space around it. On iOS 26 and macOS 26 the icon has layers, with its own
   dark, clear, and tinted looks. The tile in both apps has the same mark.
 

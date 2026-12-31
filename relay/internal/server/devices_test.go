@@ -137,8 +137,8 @@ func TestTwoDevices(t *testing.T) {
 	h.mustPair(a)
 	h.mustPair(b)
 
-	// Every key of every device, sorted by name.
-	want := []string{"16-Pro-git", "16-Pro-login", "16-Pro-ssh-ca", "desk-yk-git", "desk-yk-login"}
+	// Every key of every device: the login keys by name, then the other keys by name.
+	want := []string{"16-Pro-login", "desk-yk-git", "desk-yk-login", "16-Pro-git", "16-Pro-ssh-ca"}
 	if got := listNames(t, h); strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("list: %v", got)
 	}
@@ -245,12 +245,12 @@ func TestRepairReplaces(t *testing.T) {
 		t.Fatal("the desk's request was failed")
 	}
 	h.s.mu.Unlock()
-	want := []string{"16-Pro-git", "16-Pro-login", "16-Pro-ssh-ca", "desk-yk-git"}
+	want := []string{"16-Pro-login", "desk-yk-git", "16-Pro-git", "16-Pro-ssh-ca"}
 	if got := listNames(t, h); strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("list: %v", got)
 	}
 	keys, _ := h.client().List()
-	if !bytes.Equal(keys[1].Blob, a2.pub("login").Marshal()) {
+	if !bytes.Equal(keys[0].Blob, a2.pub("login").Marshal()) {
 		t.Fatal("the old login key is still listed")
 	}
 	// The old transport key no longer works. The desk still does.
@@ -494,7 +494,7 @@ func TestControlDevices(t *testing.T) {
 		t.Fatal("the phone's request was failed")
 	}
 	h.s.mu.Unlock()
-	if got := listNames(t, h); strings.Join(got, ",") != "16-Pro-git,16-Pro-login" {
+	if got := listNames(t, h); strings.Join(got, ",") != "16-Pro-login,16-Pro-git" {
 		t.Fatalf("list: %v", got)
 	}
 	if st, _ := h.doAs(b, "GET", "/v1/requests", nil); st != 401 {

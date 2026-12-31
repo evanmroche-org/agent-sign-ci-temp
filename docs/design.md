@@ -751,7 +751,7 @@ state per connection.
 
 | Message | Answer |
 |---------|--------|
-| `REQUEST_IDENTITIES` | Every paired key, sorted by name, with the comment from its line. A stored comment that breaks the rule in "Relay identity and pairing" shows as `key-<name>`. None if not paired. |
+| `REQUEST_IDENTITIES` | Every paired key, with the comment from its line. "Requests" in "Several signer devices" has the order. A stored comment that breaks the rule in "Relay identity and pairing" shows as `key-<name>`. None if not paired. |
 | `SIGN_REQUEST` for a paired key | Waits for the device (`timeout_seconds`), then the signature or `FAILURE` |
 | `SIGN_REQUEST` for another key | `FAILURE` |
 | extension `session-bind@openssh.com` | The relay verifies the bind signature, stores the bind on the connection, `SUCCESS`. A bad bind: `FAILURE`. |
@@ -1193,7 +1193,21 @@ device that holds the requested key.
 
 ### Requests
 
-- `REQUEST_IDENTITIES` lists every key of every device, sorted by name.
+- `REQUEST_IDENTITIES` lists every key of every device, in three groups. First come the login keys that a fresh
+  active presence report lists, then the other login keys, then all other keys. Each group is sorted by name.
+  With no such report, the first group is empty. See "Picking the signer by presence".
+  - The login keys are `login`, `mac-login`, their forms with a label, `yk-login`, and `yk-git`. The other keys
+    cannot sign a login, so they come last.
+  - A server allows only a few keys for each connection (`MaxAuthTries`, 6 by default). The active login keys
+    move the other login keys back. With `mac-login`, `yk-git`, and `yk-login` in front, `login` is fourth. A
+    server that accepts only `login` and has a lower limit then refuses the login. More login keys with a label
+    can do the same at the default limit. docs/operations.md says how to give a host one certain key.
+  - `ssh` offers the keys in this order. So a login asks the Mac first while the owner is at it.
+  - A login goes to one device only. Just after the owner leaves the Mac, it can wait there for
+    `timeout_seconds` before `ssh` tries the next key. Each key of the Mac that the server accepts can wait
+    that long, and the server can end the login first (`LoginGraceTime`). Lock the Mac to avoid that.
+  - Anyone who can list the keys can see from the order if the Mac is in use. This includes root on a host
+    that gets the agent through `ssh -A`.
 - A sign or certificate request belongs to the device that holds its key. The push goes to that
   device only.
 - The phone authentication headers name no device: the relay finds the device by the transport
@@ -1248,7 +1262,8 @@ device that holds the requested key.
 ## Picking the signer by presence
 
 The desk tells each relay whether the owner is at the Mac. The relay uses this to choose which devices
-it asks, and when each one gets its push. See "Signing with whichever device answers first".
+it asks, and when each one gets its push. See "Signing with whichever device answers first". It also lists
+the login keys of the active device first. See "Requests" in "Several signer devices".
 
 ### Presence
 

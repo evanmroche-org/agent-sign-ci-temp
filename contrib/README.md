@@ -119,6 +119,7 @@ cap, put its fingerprint in a file and set `LOGIN_FP_FILE` (and `LOGIN_MAX`, 15 
 Its `authorized_keys` line is
 `from="10.0.0.30",no-agent-forwarding,no-port-forwarding,no-X11-forwarding <login key>`.
 Take the key from `ssh-add -L`: `iphone-agent-sign-login`, `mac-se-mac-login`, or `yubikey-yk-login`.
+The file holds one fingerprint. A login with another login key, for example from the Mac and not the iPhone, gets `MAX_AGE`.
 
 ## On the relay machine
 

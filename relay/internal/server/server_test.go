@@ -370,9 +370,9 @@ func TestAgentProtocol(t *testing.T) {
 	if err != nil || len(keys) != 2 {
 		t.Fatalf("list: %v %v", keys, err)
 	}
-	// Sorted by name: git, then login.
-	if !bytes.Equal(keys[0].Blob, h.gitPub.Marshal()) || keys[0].Comment != "iphone-agent-sign-git" ||
-		!bytes.Equal(keys[1].Blob, h.loginPub.Marshal()) || keys[1].Comment != "iphone-agent-sign-login" {
+	// The login key comes before the git key.
+	if !bytes.Equal(keys[0].Blob, h.loginPub.Marshal()) || keys[0].Comment != "iphone-agent-sign-login" ||
+		!bytes.Equal(keys[1].Blob, h.gitPub.Marshal()) || keys[1].Comment != "iphone-agent-sign-git" {
 		t.Fatalf("keys: %+v", keys)
 	}
 	if err := c.Add(agent.AddedKey{PrivateKey: p256(t)}); err == nil {
