@@ -5,9 +5,10 @@
 #   AGENT_SIGN_TEST_DOCKER="sudo docker" AGENT_SIGN_TEST_IMAGE=debian:bookworm ...
 #   ... update_systemd_test.sh killed requests     only these scenarios
 # The containers are privileged, because systemd needs its own cgroups. They have throwaway keys only.
-# The first container tests install.sh. An image of it is the start of each scenario: a function below with a
+# The first container gets install.sh. An image of it is the start of each scenario: a function below with a
 # container and a repo of its own. The scenarios run at the same time, because they mostly wait. The log of a
-# scenario comes in one piece at its end.
+# scenario comes in one piece at its end. Do not start two full runs at the same time on a machine
+# that allows only 128 inotify instances for each user: the path unit of a container then fails.
 set -euo pipefail
 [ -n "${AGENT_SIGN_TEST_DOCKER:-}" ] || { echo "SKIP: set AGENT_SIGN_TEST_DOCKER to run the container test"; exit 0; }
 read -ra docker <<< "$AGENT_SIGN_TEST_DOCKER"
@@ -37,7 +38,7 @@ trap cleanup EXIT
 trap 'exit 1' INT TERM
 fail() {
   echo "FAIL: $*" >&2
-  in_c 'journalctl --no-pager -o cat -n 80 -u agent-sign-update -u agent-sign; agent-sign-update status' >&2 || true
+  in_c 'journalctl --no-pager -o cat -n 80 -u agent-sign-update -u agent-sign -u agent-sign-update-request.path; agent-sign-update status' >&2 || true
   exit 1
 }
 # $tmp is /t in each container. use <scenario>: sets the container $name, the folder $dir, which is $here in the
@@ -163,19 +164,8 @@ new_container "$run"
 "${docker[@]}" exec "$name" git config --system --add safe.directory '*'
 boot
 
-# Another program on the port of the relay, as the relay of an older version. Nothing may change.
-in_c 'systemd-run --quiet --unit=older-relay systemd-socket-activate -l 7443 /bin/true; sleep 1'
-if out=$(in_c '/t/bundle/install.sh vm https://x.example 10.0.0.2 agent 2>&1'); then fail "install.sh took a port that is in use"; fi
-grep -qF "unit older-relay.service), which listens on" <<< "$out" || fail "it does not name the unit: $out"
-in_c '[ ! -e /etc/agent-sign ] && ! id agent-sign 2>/dev/null' || fail "it changed the system"
-in_c 'systemctl stop older-relay'
-echo "ok: a port that is in use"
-
 in_c '/t/bundle/install.sh vm https://x.example 10.0.0.2 agent' >/dev/null || fail "install.sh"
 eq "$(answers)" "pending 0" "the first relay"
-in_c '/t/bundle/install.sh vm https://x.example 10.0.0.2 agent' >/dev/null || fail "a second run of install.sh"
-private_config "the config of a new install"
-if in_c "runuser -u agent -- cat $config" >/dev/null 2>&1; then fail "the agent reads the config"; fi
 # As an older install.sh left it.
 in_c "chown root:root $config && chmod 0644 $config"
 drop_in proxy.conf agent-sign-update.service
@@ -191,6 +181,24 @@ echo "ok: enable"
 "${docker[@]}" commit "$name" "$run:installed" >/dev/null
 
 # --- The scenarios
+# In a container of its own that never had a relay. The updater is off.
+fresh_install() {
+  # Another program on the port of the relay, as the relay of an older version. Nothing may change.
+  in_c 'systemd-run --quiet --unit=older-relay systemd-socket-activate -l 7443 /bin/true; sleep 1'
+  if out=$(in_c '/t/bundle/install.sh vm https://x.example 10.0.0.2 agent 2>&1'); then fail "install.sh took a port that is in use"; fi
+  grep -qF "unit older-relay.service), which listens on" <<< "$out" || fail "it does not name the unit: $out"
+  in_c '[ ! -e /etc/agent-sign ] && ! id agent-sign 2>/dev/null' || fail "it changed the system"
+  in_c 'systemctl stop older-relay'
+  echo "ok: a port that is in use"
+
+  in_c '/t/bundle/install.sh vm https://x.example 10.0.0.2 agent' >/dev/null || fail "install.sh"
+  eq "$(answers)" "pending 0" "the first relay"
+  in_c '/t/bundle/install.sh vm https://x.example 10.0.0.2 agent' >/dev/null || fail "a second run of install.sh"
+  private_config "the config of a new install"
+  if in_c "runuser -u agent -- cat $config" >/dev/null 2>&1; then fail "the agent reads the config"; fi
+  echo "ok: a new install"
+}
+
 # In the container of install.sh, with an empty Go cache and the real times.
 releases() {
   commit "Not a release" >/dev/null
@@ -332,7 +340,8 @@ repair() {
   echo "ok: roll back of a relay that ends"
 }
 
-sandbox_key() {
+# older_relay: for the two scenarios below.
+older_relay() {
   short_waits
   # A second APNs key, and a relay from before apns.sandbox: it does not start with that field.
   cred=/run/credentials/agent-sign.service
@@ -351,7 +360,10 @@ sandbox_key() {
   in_c "cp $config /root/config"
   sandbox_on() { in_c "sed '1a \"apns\":{\"key_file\":\"$cred/apns.p8\",\"key_id\":\"K\",\"team_id\":\"T\",\"topic\":\"com.example.agentsign\",\"sandbox\":{\"key_file\":\"$cred/apns-sandbox.p8\",\"key_id\":\"S\"}},' /root/config > $config"; }
   sandbox_off() { in_c "cat /root/config > $config; systemctl reset-failed agent-sign; systemctl restart agent-sign; sleep 2"; }
+}
 
+sandbox_too_early() {
+  older_relay
   # Too early: the update fails, and then the older relay does not start either.
   sandbox_on
   git -C "$w" checkout -q "$A" -- relay && exits_with 1
@@ -362,9 +374,13 @@ sandbox_key() {
   grep -qF 'unknown field "sandbox"' <<< "$(in_c 'journalctl --no-pager -o cat -n 20 -u agent-sign')" || fail "the journal does not name the field"
   sandbox_off
   eq "$(answers)" "pending 0" "the older relay without the field"
+  echo "ok: a config with a sandbox key, too early"
+}
 
+sandbox_key() {
+  older_relay
   # In the right order: the relay reads both root-only keys, and a roll back keeps the field.
-  is_good
+  git -C "$w" checkout -q "$A" -- relay
   L=$(commit "Agent Sign release: knows the sandbox key")
   in_c 'agent-sign-update now' >/dev/null || fail "the relay that knows the field"
   sandbox_on
@@ -464,23 +480,27 @@ uninstall() {
 scenario() {
   SECONDS=0
   use "$1"
-  if [ "$1" != releases ]; then
-    new_container "$run:installed"
-    boot
-    drop_in warm.conf agent-sign-update.service
-  fi
+  case $1 in
+    releases) ;;
+    fresh_install) new_container "$run"; boot ;;
+    *) new_container "$run:installed"; boot; drop_in warm.conf agent-sign-update.service ;;
+  esac
   "$1"
   uninstall
   "${docker[@]}" rm -f "$name" >/dev/null
   echo "PASS in $SECONDS s"
 }
-scenarios=${*:-releases crash stopped killed power_loss repair sandbox_key requests many_requests request_in_check}
+scenarios=${*:-crash repair requests killed sandbox_key sandbox_too_early power_loss request_in_check releases many_requests stopped fresh_install}
 for s in $scenarios; do
   [ "$s" = releases ] || { mkdir "$tmp/$s"; cp -R "$tmp/releases/work" "$tmp/releases/repo.git" "$tmp/$s/"; }
 done
 case " $scenarios " in *" releases "*) ;; *) "${docker[@]}" rm -f "$name" >/dev/null ;; esac
+# Each container needs about 8 inotify instances of root, and the machine needs some too. With 1280, all scenarios start at
+# once. With 128, 8 do, and the longest ones are first.
+allowed=$(cat /proc/sys/fs/inotify/max_user_instances 2>/dev/null || echo 1280)
 pids=()
 for s in $scenarios; do
+  while [ "$(jobs -rp | wc -l)" -ge $((allowed / 16)) ]; do sleep 0.5; done
   (scenario "$s") > "$tmp/log/$s" 2>&1 &
   pids+=($!) running+=("$s")
 done
