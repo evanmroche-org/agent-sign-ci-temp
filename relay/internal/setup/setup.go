@@ -52,6 +52,7 @@ func say(format string, args ...any) error { return message(fmt.Sprintf(format, 
 type options struct {
 	url, proxyIP, name, user string
 	yes, noPair, noConnect   bool
+	agents                   string
 }
 
 // account is one user of the server.
@@ -80,6 +81,7 @@ type setup struct {
 	serve              bool // Tailscale must get a new handler for it
 
 	served, relayReady, connected bool
+	declined                      bool // the person wants no agent connected
 	paired                        string
 }
 
@@ -98,6 +100,11 @@ func Run(ctx context.Context, w *World, args []string) int {
 	fl.StringVar(&s.opt.user, "user", "", "the user that runs your agents (default: the user who called sudo)")
 	fl.BoolVar(&s.opt.yes, "yes", false, "install with no question")
 	fl.BoolVar(&s.opt.noPair, "no-pair", false, "do not pair a phone")
+	fl.Func("agents", "connect only these agents, such as claude,codex (default: ask)", func(v string) error {
+		_, err := connect.ParseAgents(v)
+		s.opt.agents = v
+		return err
+	})
 	fl.BoolVar(&s.opt.noConnect, "no-connect", false, "do not connect the agents")
 	switch err := fl.Parse(args); {
 	case errors.Is(err, flag.ErrHelp):
@@ -367,7 +374,14 @@ func (s *setup) showPlan() {
 	}
 	fmt.Fprintf(s.Out, "%s\n  Server   %s\n  Address  %s%s\n  User     %s\n", s.bold("Agent Sign "+s.Version), s.name, s.url, from, s.user.name)
 	if s.connects() {
-		fmt.Fprintf(s.Out, "  Also     connects the coding agents of %s (settings of git, shell, agents)\n", s.user.name)
+		agents := "you choose after the pairing"
+		switch {
+		case s.opt.agents != "":
+			agents = s.opt.agents
+		case s.opt.yes:
+			agents = "all that it finds"
+		}
+		fmt.Fprintf(s.Out, "  Agents   %s\n", agents)
 	}
 }
 
@@ -496,6 +510,9 @@ func (s *setup) connect(ctx context.Context) error {
 	if s.opt.yes {
 		args = append(args, "--yes")
 	}
+	if s.opt.agents != "" {
+		args = append(args, "--agents", s.opt.agents)
+	}
 	fmt.Fprintln(s.Out)
 	// connect has a terminal of its own, so a Ctrl-C there comes back only as its exit code.
 	err = s.RunAs(s.user, groups, s.loginEnv(), s.Program, args...)
@@ -503,6 +520,7 @@ func (s *setup) connect(ctx context.Context) error {
 	if errors.As(err, &e) && e.ExitCode() == 130 {
 		return errStopped
 	}
+	s.declined = errors.As(err, &e) && e.ExitCode() == connect.Declined
 	s.connected = err == nil
 	return nil
 }
@@ -526,7 +544,7 @@ func (s *setup) end() error {
 	// Running agents have neither the group nor the new settings.
 	next := "log in again as " + s.user.name + ", start your agent there, and ask it for a signed commit."
 	switch {
-	case s.opt.noConnect || s.paired == "":
+	case s.opt.noConnect || s.declined || s.paired == "":
 		agents, next = "not connected", command
 	case !s.connected:
 		agents, next = "need attention", command
@@ -535,7 +553,7 @@ func (s *setup) end() error {
 		phone, next = "not paired", s.later(flagValue{"no-pair", ""})
 	}
 	fmt.Fprintf(s.Out, "\n  Relay    runs\n  Address  %s\n  Phone    %s\n  Agents   %s\n%s %s\n", s.url, phone, agents, s.bold("Next:"), next)
-	if s.paired != "" && !s.connected && !s.opt.noConnect {
+	if s.paired != "" && !s.connected && !s.declined && !s.opt.noConnect {
 		return errAttention
 	}
 	return nil

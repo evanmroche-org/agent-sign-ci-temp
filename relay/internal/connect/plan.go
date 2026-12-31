@@ -426,12 +426,14 @@ func (a *app) codexSandbox() (p plan, on bool) {
 			return plan{done: true}, true
 		}
 	}
-	if p = a.ownFile(filepath.Join(a.codexDir(), "rules/agent-sign.rules"), codexRules); p.done {
+	if p = a.ownFile(a.codexRules(), codexRules); p.done {
 		// The user changed the file, and our rule is not in it.
 		p.done, p.problem = false, a.short(p.Path)+" has no rule for git commit -S. Remove this file"+again+" --allow-outside-sandbox"
 	}
 	return p, true
 }
+
+func (a *app) codexRules() string { return filepath.Join(a.codexDir(), "rules/agent-sign.rules") }
 
 // codexNever says that Codex asks the user nothing.
 func (a *app) codexNever() bool { return a.codexSetting("approval_policy") == "never" }

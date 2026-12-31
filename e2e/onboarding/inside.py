@@ -196,8 +196,15 @@ def new_login_signs(user, name):
     ok(f"a new login of {user} signs with the git key of the phone")
 
 
+def connect_all(t, names):
+    """The question about the agents. Enter connects all of them."""
+    t.expect(rf"Found: {names}$")
+    t.expect(r"Connect all\? \[Y/n/choose\] $")
+    t.type()
+
+
 def one_question(t, question):
-    """setup asks this, and nothing after it."""
+    """setup asks this, and nothing after it but the question about new agents."""
     asked = re.findall(r"^.*\[(?:Y/n|y/N)\]", t.text[t.begin:], re.M)
     check(asked == [question + " [Y/n]"], f"{t.name}: the questions were {asked}, and not only {question}")
 
@@ -226,7 +233,7 @@ def first():
     t.sudo(GET)
     t.expect(rf"Address +https://{re.escape(HOST)} ")
     t.expect(r"User +agent$")
-    t.expect(r"connects the coding agents of agent ")
+    t.expect(r"Agents +you choose after the pairing$")
     t.expect(r"Install\? \[Y/n\] $")
     check(not os.path.exists("/etc/agent-sign") and not os.path.exists("/var/lib/fake-tailscale"), "a change before the question")
     t.type()
@@ -234,6 +241,7 @@ def first():
     t.expect(r"Address works", 90)
     same(before, snapshot("agent"), "a change of the user's files before the pairing")
     pair(t)
+    connect_all(t, "Claude Code, Codex, Pi")
     t.expect(r"Approve the test commit on your phone")
     answer("approve", "agent", "Test from Agent Sign")
     t.expect(r"Approved\.")
@@ -341,12 +349,23 @@ def others():
     fcntl.ioctl(t.fd, termios.TIOCSWINSZ, struct.pack("HHHH", 60, 120, 0, 0))
     t.done = t.text.index(link)
     pair(t)
+    # Only Pi, and not Codex.
+    t.expect(r"Connect all\? \[Y/n/choose\] $")
+    t.type("choose")
+    t.expect(r"Connect Codex\? \[Y/n\] $")
+    t.type("n")
+    t.expect(r"Connect Pi\? \[Y/n\] $")
+    t.type()
+    t.expect(r"Codex +0\.99\.0 +Left out$")
+    t.expect(r"Pi +0\.60\.0 +Connected$")
     t.expect(r"Approve the test commit on your phone")
     answer("approve", "zoe", "Test from Agent Sign")
     t.expect(r"Agents +connected for zoe$")
     code, _ = t.end()
     check(code == 0, f"setup for zsh: exit {code}")
     t.close()
+    check(not any(n.startswith(".codex") for n in snapshot("zoe")), "a change for Codex, which the user left out")
+    ok("the user chooses the agents")
     relay_runs()
     new_login_signs("zoe", "zsh-new-login")
 
@@ -356,6 +375,7 @@ def others():
     t.expect(r"Continue\? \[Y/n\] $")
     t.type()
     t.expect(r"Paired with Test iPhone")
+    connect_all(t, "Codex, Pi")
     t.expect(r"Approve the test commit on your phone")
     time.sleep(1)
     os.write(t.fd, b"\x03")
@@ -433,6 +453,7 @@ def spied():
     t.start("agent-sign setup --user eve")
     t.expect(r"Continue\? \[Y/n\] $")
     t.type()
+    connect_all(t, "Codex, Pi")
     t.expect(r"Approve the test commit on your phone")
     answer("deny", "eve", "Test from Agent Sign")
     t.end()
@@ -465,6 +486,7 @@ def real():
     t.expect(r"Install\? \[Y/n\] $")
     t.type()
     pair(t)
+    connect_all(t, "Claude Code, Codex")
     for name in ("Claude Code", "Codex"):
         ok("found " + " ".join(t.expect(rf"{name} +[0-9.]+ +Connected$")[0].split()[:-1]))
     t.expect(r"Approve the test commit on your phone")

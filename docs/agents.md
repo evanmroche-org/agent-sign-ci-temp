@@ -17,7 +17,9 @@ Then start your agent again from a new login. A relay on a Mac has
 
 | Command | What it does |
 |---|---|
-| `agent-sign connect` | Finds your agents, connects them, and asks for a test commit |
+| `agent-sign connect` | Shows the agents that it finds, connects the ones that you choose, and asks for a test commit |
+| `agent-sign connect --choose` | Asks for each agent. A no also takes back what it changed for that agent. |
+| `agent-sign connect --agents claude,codex` | Connects only these agents, and does not ask about the others |
 | `agent-sign connect --status` | Shows the state of each agent, and changes nothing |
 | `agent-sign connect --undo` | Takes back its own changes. Your later changes stay. |
 
@@ -30,6 +32,9 @@ It writes these settings, and only for an agent that you have:
 | Grok Build, Cursor, OpenCode, Pi, Amp, GitHub Copilot CLI, Antigravity | One file with the text of [What to tell your agent](#what-to-tell-your-agent) |
 | Your shell | One line in its startup file. It sets `SSH_AUTH_SOCK` only when it is empty, so a forwarded agent still works. |
 | Git | The settings of `agent-sign-git-setup`. It asks first when you already sign with another key. |
+
+The settings of git and of your shell count for all agents. So an agent that you leave out can still ask your device.
+Its own files stay as they were.
 
 When your login already uses another SSH agent, it asks before Claude Code and Codex get this one.
 

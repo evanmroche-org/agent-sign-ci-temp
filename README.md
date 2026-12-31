@@ -107,10 +107,12 @@ The relay also runs [on a Mac](relay/README.md#macos).
    It asks before it installs. Then it shows a code, so make the window at least 35 rows high. When your agent has a user
    of its own, run this from your account, and put `-s -- --user agent` at the end.
 
-3. **Scan the code** with the app, tap **Pair**, and approve the test commit.
+3. **Scan the code** with the app, and tap **Pair**.
 
-The command also connects Claude Code, Codex, and [other agents](docs/agents.md) that it finds. The server needs `git` and the
-OpenSSH client. Start your agent again from a new login. Then
+4. **Choose your agents.** It shows Claude Code, Codex, and [other agents](docs/agents.md) that it finds. Press Enter to
+   connect all of them. Then approve the test commit.
+
+The server needs `git` and the OpenSSH client. Start your agent again from a new login. Then
 [install your public keys](docs/operations.md#where-each-key-is-trusted) on your servers and on GitHub.
 
 The command runs a script as root. The script checks the download against a hash inside it. You can

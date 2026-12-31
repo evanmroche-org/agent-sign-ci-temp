@@ -29,20 +29,26 @@ const defaultSock = "/run/agent-sign/agent.sock"
 // InSetup is the environment variable that agent-sign setup sets when it starts connect.
 const InSetup = "AGENT_SIGN_IN_SETUP"
 
-const usage = `usage: agent-sign connect [--yes] [--no-test] [--allow-outside-sandbox]
+const usage = `usage: agent-sign connect [--choose | --agents LIST | --yes] [--no-test] [--allow-outside-sandbox]
        agent-sign connect --status
        agent-sign connect --undo
 
 Connects the coding agents of this user to the relay. Run it as that user, without sudo.
   --status                 show what is connected, and change nothing
   --undo                   take back what connect changed
+  --choose                 ask for each agent. A no also takes back what connect changed for it.
+  --agents LIST            connect only these, such as claude,codex, and ask nothing about the others
   --yes                    do not ask. It replaces no other signing key and opens no sandbox.
   --no-test                make no signed test commit
   --allow-outside-sandbox  let git commit -S run outside the sandbox of the agents.
                            A git hook then runs outside the sandbox too.
 `
 
-type options struct{ status, undo, yes, noTest, allow bool }
+type options struct {
+	status, undo, yes, noTest, allow bool
+	pick                             bool     // --choose
+	only                             []string // --agents
+}
 
 type app struct {
 	options
@@ -76,11 +82,13 @@ func Run(args []string, stdin *os.File, stdout, stderr io.Writer) int {
 	fl.BoolVar(&o.undo, "undo", false, "")
 	fl.BoolVar(&o.yes, "yes", false, "")
 	fl.BoolVar(&o.noTest, "no-test", false, "")
+	fl.BoolVar(&o.pick, "choose", false, "")
+	fl.Func("agents", "", func(v string) (err error) { o.only, err = ParseAgents(v); return })
 	fl.BoolVar(&o.allow, "allow-outside-sandbox", false, "")
 	if err := fl.Parse(args); errors.Is(err, flag.ErrHelp) {
 		fmt.Fprint(stdout, usage)
 		return 0
-	} else if err != nil || fl.NArg() > 0 || o.status && o.undo {
+	} else if err != nil || fl.NArg() > 0 || o.status && o.undo || o.pick && (o.yes || o.only != nil) {
 		if err != nil {
 			fmt.Fprintln(stderr, clean(err.Error(), 200))
 		}
@@ -159,7 +167,12 @@ func (a *app) runConnect() int {
 			return 1
 		}
 	} else if ready := a.show(relay, git, list); a.status {
-		if old := a.showOld(relay); ready && !old {
+		old := a.showOld(relay)
+		if len(a.taken(list)) < len(list) {
+			a.say("")
+			a.say("To change your choice: agent-sign connect --choose")
+		}
+		if ready && !old {
 			return 0
 		}
 		return 1
@@ -170,25 +183,23 @@ func (a *app) runConnect() int {
 		return 1
 	}
 
-	plans := a.plans(list)
-	pending := slices.ContainsFunc(plans, func(p plan) bool { return !p.done && p.problem == "" }) || (!git.ours || git.stale) && !git.missing
-	if pending && !a.yes && !a.inSetup {
-		if !a.interactive {
-			return a.fail("There is no terminal to ask you. To connect without a question: agent-sign connect --yes")
-		}
-		a.say("")
-		if len(list) == 0 {
-			a.say("No coding agent was found. This changes the settings of git and your shell.")
-		} else {
-			a.say("This changes the settings of git, your shell, and these agents.")
-		}
-		a.say("You can take it back with: agent-sign connect --undo")
-		if !a.ask("Connect?", true) {
-			a.say("Nothing changed.")
-			return 1
-		}
+	more := !a.shellPlan.done && a.shellPlan.problem == "" || (!git.ours || git.stale) && !git.missing
+	if name := a.missingAgent(list); name != "" {
+		return a.fail("There is no " + name + " here. Nothing changed.")
 	}
-	changed, failed := false, false
+	if !a.interactive && !a.yes && a.only == nil && !a.inSetup && (a.pick || more || len(a.newOnes(list)) > 0) {
+		return a.fail("There is no terminal to ask you. To connect without a question: agent-sign connect --yes")
+	}
+	if !a.choose(list, more) {
+		a.say("Nothing changed.")
+		if a.inSetup {
+			return Declined
+		}
+		return 1
+	}
+	changed, failed := a.disconnect(list)
+	chosen := a.taken(list)
+	plans := a.plans(chosen)
 	write := func(p plan) {
 		if p.done || p.problem != "" {
 			return
@@ -219,8 +230,12 @@ func (a *app) runConnect() int {
 	} else {
 		changed = changed || done
 	}
-	for _, p := range a.sandboxPlans(list) {
+	for _, p := range a.sandboxPlans(chosen) {
 		write(p)
+	}
+	if err := a.state.save(a.statePath); err != nil {
+		fmt.Fprintf(a.err, "Cannot change %s: %s.\n", a.short(a.statePath), reason(err))
+		failed = true
 	}
 
 	if git = a.checkGit(relay); changed || a.inSetup {
@@ -232,7 +247,7 @@ func (a *app) runConnect() int {
 	}
 	a.showOld(relay)
 	if a.inSetup {
-		defer a.sayBlocked(list)
+		defer a.sayBlocked(chosen)
 	}
 	if !git.ours || git.stale {
 		a.say("")
@@ -465,7 +480,7 @@ func (a *app) runUndo() int {
 			rows = append(rows, [2]string{a.short(e.Path), result})
 		}
 	}
-	a.state.Entries = left
+	a.state.Entries, a.state.LeftOut = left, nil
 	if err := a.state.save(a.statePath); err != nil {
 		fmt.Fprintf(a.err, "Cannot change %s: %s.\n", a.short(a.statePath), reason(err))
 		code = 1
@@ -494,6 +509,7 @@ const (
 	connected    = "Connected"
 	notConnected = "Not connected"
 	attention    = "Needs attention"
+	leftOut      = "Left out"
 )
 
 type row struct{ name, version, state, why string }
@@ -520,6 +536,10 @@ func (a *app) show(relay relayState, git gitState, list []found) bool {
 	var rows []row
 	old := a.oldProcesses()
 	for _, f := range list {
+		if a.isLeftOut(f) {
+			rows = append(rows, row{name: f.name, version: f.version, state: leftOut})
+			continue
+		}
 		rows = append(rows, a.agentRow(f, relay, git, g.state, old))
 	}
 	if len(list) == 0 {
@@ -531,7 +551,7 @@ func (a *app) show(relay relayState, git gitState, list []found) bool {
 	a.say("")
 	a.table("Agents", rows)
 	for _, r := range append(server, rows...) {
-		if r.state != connected && r.state != "Ready" {
+		if r.state != connected && r.state != "Ready" && r.state != leftOut {
 			return false
 		}
 	}

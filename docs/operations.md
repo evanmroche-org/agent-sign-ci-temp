@@ -44,7 +44,8 @@ It does these steps, and tells you about each one:
 2. It shows these values and asks before it installs.
 3. It installs the relay, and checks that the https address works from the server.
 4. It shows a code, and waits until your device is paired.
-5. It connects the agents of your user. [agents.md](agents.md) says what it writes.
+5. It shows the agents that it finds. Press Enter to connect all of them, or type `choose` to pick.
+   [agents.md](agents.md) says what it writes.
 6. It asks for a test commit. Approve it on your device.
 
 **Give your agent a user of its own.** Run the command from your own account, with `--user agent`. The code on the
@@ -67,6 +68,7 @@ curl -fsSL https://github.com/evanmroche/agent-sign/releases/latest/download/get
 | `--name <name>` | The name of the relay. Without it: the name of the server. |
 | `--user <user>` | The user that runs your agent. Without it: the user that ran `sudo`. |
 | `--yes` | Asks no question about the install. It does not open a sandbox, and does not replace your signing key. |
+| `--agents <list>` | Connects only these agents, for example `claude,codex`. Without it, setup asks. With `--yes`: all. |
 | `--no-pair`, `--no-connect` | Leaves out that step |
 
 ### Check the script first

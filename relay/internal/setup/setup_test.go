@@ -238,7 +238,7 @@ func TestFirstRun(t *testing.T) {
 		return nil
 	}
 	f.run(0, []string{cmdServe, cmdInstall, cmdConnect})
-	f.has("Agent Sign 1.2.0\n  Server   build-vm\n  Address  https://build-vm.example.ts.net  (Tailscale)\n  User     agent\n  Also     connects the coding agents of agent (settings of git, shell, agents)\nInstall? [Y/n]",
+	f.has("Agent Sign 1.2.0\n  Server   build-vm\n  Address  https://build-vm.example.ts.net  (Tailscale)\n  User     agent\n  Agents   you choose after the pairing\nInstall? [Y/n]",
 		"Waiting for 2 pending", "✓ Relay runs\n", "✓ Address works\n", link, "needs Tailscale too", "█", "Waiting for your phone", "✓ Paired with iPhone\n",
 		"Next: log in again as agent, start your agent there")
 	f.hasNot("agent-sign: OK", "Available within", "\x1b[1m", "\x1b[32m", "Make this window")
@@ -279,10 +279,10 @@ func TestSecondRun(t *testing.T) {
 		f.devices = []server.DeviceInfo{{Device: "iPhone"}}
 		if connects {
 			f.run(0, []string{cmdConnect})
-			f.has("Also     connects", "Continue? [Y/n]")
+			f.has("Agents   you choose after the pairing", "Continue? [Y/n]")
 		} else {
 			f.run(0, nil, "--no-connect")
-			f.hasNot("[Y/n]", "Also")
+			f.hasNot("[Y/n]", "you choose")
 		}
 	}
 
@@ -293,6 +293,19 @@ func TestSecondRun(t *testing.T) {
 	f.serve, f.relay = oursJSON, true
 	f.run(0, []string{"usermod -aG agent-sign agent", cmdConnect})
 	f.has("Continue? [Y/n]")
+}
+
+func TestAgentsFlag(t *testing.T) {
+	f := newFake(t)
+	f.run(0, []string{cmdServe, cmdInstall, cmdConnect + " --agents claude,pi"}, "--agents", "claude,pi")
+	f.has("Agents   claude,pi")
+	f = newFake(t)
+	f.run(2, nil, "--agents", "vim")
+	// The person wants no agent connected. That is no problem.
+	f = newFake(t)
+	f.connect = exec.Command("sh", "-c", "exit 4").Run()
+	f.run(0, []string{cmdServe, cmdInstall, cmdConnect})
+	f.has("Agents   not connected", "Next: sudo -iu agent agent-sign connect")
 }
 
 func TestStopsBeforeAnyChange(t *testing.T) {
@@ -664,7 +677,7 @@ func TestNoPhoneAndNoAgents(t *testing.T) {
 	f.InTerminal, f.OutTerminal = false, false
 	f.run(0, []string{cmdServe, cmdInstall}, "--yes")
 	f.has("not paired", "Agents   not connected", "Next: sudo agent-sign setup --yes\n")
-	f.hasNot("Also     connects")
+	f.hasNot("you choose", "all that it finds")
 	f.hasNot("SECRET", "\x1b")
 
 	f = newFake(t)

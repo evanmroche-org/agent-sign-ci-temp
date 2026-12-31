@@ -44,9 +44,10 @@ func TestInSetup(t *testing.T) {
 	if code != 0 || w.phone.asks != 1 {
 		t.Errorf("exit %d, %d requests", code, w.phone.asks)
 	}
-	hasNot(t, out, "Connect?", "[y/N]", "Not connected", "Next:", "To try again", "outside the sandbox too")
+	has(t, out, "Found: Claude Code, Codex, Pi\nConnect all? [Y/n/choose]")
+	hasNot(t, out, "[y/N]", "Not connected", "Next:", "To try again", "outside the sandbox too")
 	has(t, out, "Git    Connected", "its sandbox blocks git commit -S\n", "Approved.")
-	if strings.Count(out, "Agents\n") != 1 || !strings.HasPrefix(out, "Server\n") || !strings.HasSuffix(out, "\n\n"+last) {
+	if strings.Count(out, "Agents\n") != 1 || !strings.HasPrefix(out, "Found: ") || !strings.HasSuffix(out, "\n\n"+last) {
 		t.Errorf("one table, and the line at the end:\n%s", out)
 	}
 	hasNot(t, read(t, w.path(".claude/settings.json")), "excludedCommands")
@@ -68,7 +69,7 @@ func TestInSetup(t *testing.T) {
 	w.run(options{undo: true})
 	delete(w.env, InSetup)
 	_, out = w.run(options{noTest: true}, "y", "n")
-	has(t, out, "Connect? [Y/n]", "Let git commit -S run outside the sandbox? [y/N]", "Next:")
+	has(t, out, "Connect all? [Y/n/choose]", "Let git commit -S run outside the sandbox? [y/N]", "Next:")
 }
 
 func TestInSetupAsksBeforeItReplaces(t *testing.T) {
@@ -77,7 +78,7 @@ func TestInSetupAsksBeforeItReplaces(t *testing.T) {
 	const settings, config = `{"env":{"SSH_AUTH_SOCK":"/mine"}}`, "[user]\n\tsigningkey = 0xDEADBEEF\n"
 	write(t, w.path(".claude/settings.json"), settings)
 	write(t, w.path(".gitconfig"), config)
-	_, out := w.run(options{noTest: true}, "", "") // Enter is a no
+	_, out := w.run(options{noTest: true}, "", "", "") // Enter is a no to the last two
 	has(t, out, "Claude Code uses another SSH_AUTH_SOCK: /mine.", "Git signs with the key 0xDEADBEEF now.")
 	if n := strings.Count(out, "Use Agent Sign in its place? [y/N]"); n != 2 {
 		t.Errorf("%d questions", n)
@@ -85,7 +86,7 @@ func TestInSetupAsksBeforeItReplaces(t *testing.T) {
 	if read(t, w.path(".claude/settings.json")) != settings || read(t, w.path(".gitconfig")) != config {
 		t.Error("Enter replaced a value")
 	}
-	if code, out := w.run(options{noTest: true}, "y", "y"); code != 0 {
+	if code, out := w.run(options{noTest: true}, "y", "y", "y"); code != 0 {
 		t.Errorf("%d\n%s", code, out)
 	}
 	has(t, read(t, w.path(".gitconfig")), "git-setup.pub")

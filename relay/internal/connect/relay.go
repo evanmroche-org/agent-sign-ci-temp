@@ -133,7 +133,7 @@ func (a *app) oldProcesses() []oldProcess {
 		}
 		cmdline, _ := os.ReadFile(filepath.Join(dir, "cmdline"))
 		name := processName(strings.Split(strings.TrimRight(string(cmdline), "\x00"), "\x00"))
-		if name == "" {
+		if name == "" || slices.ContainsFunc(agents, func(ag agent) bool { return ag.name == name && a.isLeftOut(found{agent: ag}) }) {
 			continue
 		}
 		if i := slices.IndexFunc(out, func(o oldProcess) bool { return o.name == name }); i >= 0 {

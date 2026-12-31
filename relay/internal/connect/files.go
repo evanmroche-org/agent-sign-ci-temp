@@ -182,7 +182,8 @@ type state struct {
 	GitFile bool     `json:"git_file,omitempty"` // and there was no ~/.gitconfig
 	Dirs    []string `json:"dirs,omitempty"`     // folders that connect made for this file
 	Entries []entry  `json:"entries,omitempty"`
-	Refused []string `json:"refused,omitempty"` // agents whose sandbox stays closed
+	Refused []string `json:"refused,omitempty"`  // agents whose sandbox stays closed
+	LeftOut []string `json:"left_out,omitempty"` // agents that the user does not want connected
 }
 
 func (s *state) find(path, kind string) *entry {

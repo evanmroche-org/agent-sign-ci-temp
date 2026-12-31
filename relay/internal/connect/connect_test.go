@@ -643,7 +643,7 @@ func TestQuestions(t *testing.T) {
 	if code != 1 {
 		t.Errorf("no: %d", code)
 	}
-	has(t, out, "Connect? [Y/n]", "Nothing changed.")
+	has(t, out, "Connect all? [Y/n/choose]", "Nothing changed.")
 	w.same("no", before)
 
 	// Enter connects, and opens no sandbox.
