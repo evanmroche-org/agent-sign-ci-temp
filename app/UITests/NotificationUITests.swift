@@ -19,11 +19,11 @@ final class NotificationUITests: XCTestCase {
     func testSecondRequest() throws {
         _ = try open("commit,access")
         let more = board.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS '1 more waiting'")).firstMatch
-        XCTAssertTrue(more.waitForExistence(timeout: 60), "the card does not know the second request")
+        XCTAssertTrue(waitUntil(60) { more.exists }, "the card does not know the second request")
         XCTAssertTrue(board.buttons["Approve commit"].firstMatch.exists, "the second request took the place of the first one")
         keepPicture("second")
         board.buttons["card.deny"].firstMatch.tap()
-        XCTAssertTrue(board.buttons["Approve for 15 minutes"].firstMatch.waitForExistence(timeout: 30), "the second request does not come")
+        XCTAssertTrue(waitUntil(30) { board.buttons["Approve for 15 minutes"].firstMatch.exists }, "the second request does not come")
         keepPicture("second.next")
         close()
     }
@@ -31,11 +31,10 @@ final class NotificationUITests: XCTestCase {
     /// The footer is the highest with an error that has many words.
     func testLongError() throws {
         let shown = try open("longError"), approve = board.buttons["card.approve"].firstMatch
-        let isOn = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in approve.isEnabled }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [isOn], timeout: 30), .completed, "Approve stays off")
+        XCTAssertTrue(waitUntil(30) { approve.isEnabled }, "Approve stays off")
         approve.tap()
         let again = board.buttons["card.tryagain"].firstMatch
-        XCTAssertTrue(again.waitForExistence(timeout: 30), "no error")
+        XCTAssertTrue(waitUntil(30) { again.exists }, "no error")
         waitUntilStill(again)
         keepPicture("longError.failed")
         print("the notification shows \(shown.frame), Deny \(board.buttons["card.deny"].firstMatch.frame), Try again \(again.frame)")
@@ -67,21 +66,20 @@ final class NotificationUITests: XCTestCase {
         app.launchArguments = ["-gallery", "notify", "-gallery-banner", sample]
         app.launch()
         let allow = board.buttons["Allow"], banner = board.descendants(matching: .any)["NotificationShortLookView"].firstMatch
-        let first = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in allow.exists || banner.exists }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [first], timeout: 30), .completed, "no banner")
+        XCTAssertTrue(waitUntil(30) { allow.exists || banner.exists }, "no banner")
         if allow.exists { allow.tap() }
-        XCTAssertTrue(banner.waitForExistence(timeout: 30), "no banner")
+        XCTAssertTrue(waitUntil(30) { banner.exists }, "no banner")
         banner.press(forDuration: 1.5)
 
         // The part of the card that iOS shows. The frame of a button is the same when iOS cuts it off.
         let shown = board.descendants(matching: .any)["notification-expanded-view"].firstMatch
         let deny = board.buttons["card.deny"].firstMatch
-        XCTAssertTrue(deny.waitForExistence(timeout: 30), "no card")
+        XCTAssertTrue(waitUntil(30) { deny.exists }, "no card")
         waitUntilStill(deny)
         // On a busy Mac, iOS can take the first touch for the rest of the long press. The card then flies down and closes,
         // as after a swipe. This touch is on no button, so the app has nothing to answer, and cannot close the card itself.
         board.staticTexts["card.timeleft"].firstMatch.tap()
-        if deny.waitForNonExistence(timeout: 1) {
+        if waitUntil(1, { !deny.exists }) {
             XCTAssertFalse(isSecondTry, "a touch on the time closes the card")
             // Many of these in the results are a fault to look at, also when each test passes.
             XCTContext.runActivity(named: "RETRY: iOS closed the card \(sample) at a touch on the time") { _ in keepPicture("retry.\(sample)") }
