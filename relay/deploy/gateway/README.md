@@ -20,8 +20,8 @@ banner is only a hint. Only the card in the app counts.
 for about 24 hours. The hash key is new at each start.
 
 **What it logs.** It logs starts, stops, alarms, and totals for each day. It never logs a token, a ticket, a
-blob, an address, or a line for one push. Fly.io runs the proxy in front, so it can see addresses and times.
-Its proxy can also write its own errors to the log of the app.
+blob, an address, or a line for one push. The company that runs the proxy in front, such as Fly.io or Cloudflare, can
+see addresses and times. The proxy of Fly.io can also write its own errors to the log of the app.
 
 **Known limits**
 
@@ -109,6 +109,26 @@ address. With the setting, a call that has no such header, or two of them, gets 
 To test the settings on your own computer, set the same variables and run `agent-sign-gateway check`. It sends
 nothing. Compare each public key with the key in the app.
 
+## Set up on your own server, behind a Cloudflare Tunnel
+
+The service needs one small Linux server with Docker. No port of it is open to the internet.
+
+1. Make the APNs key and the ticket key: steps 1 and 3 of "Set up on Fly.io".
+2. Build the image in the folder `relay/`: `docker build -f deploy/gateway/Dockerfile -t agent-sign-gateway .`
+3. Run exactly one container, with a fixed name and a restart rule. Publish its port only on `127.0.0.1`. In the container, set
+   `GATEWAY_LISTEN` to `0.0.0.0:8080`, and `GATEWAY_CLIENT_HEADER` to `CF-Connecting-IP`. Give it the secrets as files.
+4. Make a tunnel only for this service, to `http://127.0.0.1:8080`. Let it pass only `/v1/push` and `/healthz`.
+5. At Cloudflare, turn off Browser Integrity Check and the cache for this host name. Bot Fight Mode must be off for the whole
+   domain. The callers are programs, and a challenge stops them. Keep "Remove visitor IP headers" off.
+6. Keep `cloudflared` at the log level `info`. The level `debug` writes the headers of each call.
+7. Do the two tests in the next section.
+
+**Nothing else may reach the port.** A caller that goes around the tunnel can name any address in the header. Keep the secrets
+out of backups that are not encrypted.
+
+The commands with `fly` in the next sections are for Fly.io. Here, `docker stop` stops all pushes. A container with the restart rule
+`unless-stopped` stays stopped after a reboot. Read the alarms with `docker logs`.
+
 ## Test it after the first deployment
 
 Do both tests again after a change of the proxy, the topic, or the APNs key.
@@ -134,6 +154,12 @@ done | sort | uniq -c
 The result must be 60 times `400` and one time `429`: all calls count for your real address. With 61 times
 `400`, the service believes the caller, or it gets two headers. Then set `GATEWAY_OFF` to `"1"`, deploy, and
 find the cause.
+
+Behind Cloudflare, this test is different, because Cloudflare refuses a call that has its own `CF-Connecting-IP`:
+
+1. Send the 61 calls without the `-H` option. The result must be 60 times `400` and one time `429`.
+2. Send one call with `-H "CF-Connecting-IP: 203.0.113.1"`. The result must be `403`, from Cloudflare.
+3. Send one call from another network, such as a phone. The result must be `400`. With `429`, all callers share one limit.
 
 Your address now waits for up to an hour. `fly apps restart <app>` ends the wait.
 

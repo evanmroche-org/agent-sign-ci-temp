@@ -1,6 +1,6 @@
 # Privacy policy of Agent Sign
 
-This policy covers versions 1.0 and 1.1 of the iPhone app Agent Sign. Date: 30 December 2026.
+This policy covers versions 1.0 and 1.1 of the iPhone app Agent Sign. Date: 31 December 2026.
 
 - **Version 1.0** has no push service. We run no server for it, and it sends us no data.
 - **Version 1.1** can send banners through a push service that we run. This happens only for a relay for which you said
@@ -93,7 +93,12 @@ do not sell it or give it to others.
 
 **How long we keep it.** The push service writes no push address, ticket, or network address to a file or a log. In
 memory it keeps counters for about 24 hours, under a scrambled form of the addresses. It logs errors and the totals of a
-day. A company that hosts the service can see network addresses and times.
+day.
+
+**Who else sees it.** We run the push service on our own server. The calls to it go through Cloudflare, Inc. (USA).
+Cloudflare can see the network address of the relay, the time, and the call. The push address in the call stays sealed.
+The [privacy policy of Cloudflare](https://www.cloudflare.com/privacypolicy/) says how long it keeps data. Apple gets
+the push address and the banner.
 
 **How you stop it.** Turn off banners on the page of the relay, or remove the relay. The relay then deletes the ticket.
 The push service does not hear of this. A dishonest relay could keep it, and send banners for at most 91 days. After you

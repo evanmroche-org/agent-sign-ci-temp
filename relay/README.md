@@ -231,10 +231,11 @@ service, and the service gives it to Apple. You need no Apple account and no key
 the App Store or TestFlight, and must be built with the same push service.
 
 1. Update the relay first. Check with `sudo agent-sign status` that the new version runs.
-2. Add this line to the config, with the host that the publisher names. Remove the `apns` block if there is one:
+2. Add this line to the config. Remove the `apns` block if there is one. The host is for the app from the App Store. For another
+   build of the app, use the host that its publisher names:
 
    ```json
-   "push_gateway": "https://push.example.com",
+   "push_gateway": "https://agent-sign-push.evanmroche.com",
    ```
 
 3. Restart and check:
@@ -245,7 +246,7 @@ the App Store or TestFlight, and must be built with the same push service.
    sudo journalctl -u agent-sign -n 5 | grep push
    ```
 
-   The journal has `push: through the push service https://push.example.com`.
+   The journal has `push: through the push service https://agent-sign-push.evanmroche.com`.
 
 4. Open the app and turn on banners for this relay. Until then, `health` can say `no banners for "<device>"`.
 5. Make a request with the app closed. The phone must show a notification.

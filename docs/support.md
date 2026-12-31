@@ -18,7 +18,8 @@ password. Remove names and addresses that are private from a picture before you 
 - You need an iPhone with Face ID and iOS 17 or later.
 - You need your own relay: a small program on your Linux server or your Mac. You build it from the source.
 - Your iPhone must reach the relay at an https address, for example through Tailscale.
-- For banners, you need version 1.1 or later of the app from the App Store, and a relay with `push_gateway` in its config.
+- For banners, you need version 1.1 or later of the app from the App Store, and a relay with this line in its config:
+  `"push_gateway": "https://agent-sign-push.evanmroche.com",`
   The [guide of the relay](../relay/README.md#push-through-the-push-service) has the steps.
 - With no banners, keep the app open while your agent works. Version 1.0 from the App Store never gets banners.
 
