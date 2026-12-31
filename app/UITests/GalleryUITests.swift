@@ -400,6 +400,8 @@ final class GalleryUITests: XCTestCase {
         app.launchArguments = ["-gallery", wanted, "-gallery-look", looks, "-gallery-sheets", "full", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         if let room { app.launchArguments += ["-gallery-room", "\(room)"] }
         if let size = size ?? env["GALLERY_SIZE"], !size.isEmpty { app.launchArguments += ["-gallery-size", size] }
+        // An experiment, see `Gallery.shortenAuditWait`. No run of CI sets it.
+        if env["GALLERY_AUDIT_WAIT"] == "short" { app.launchArguments += ["-gallery-audit-wait", "short"] }
         app.launch()
         let marker = app.descendants(matching: .any)["gallery.state"]
         waitsForTheGallery = true

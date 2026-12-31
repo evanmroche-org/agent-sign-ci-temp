@@ -15,6 +15,7 @@ import UserNotifications
 ///                            says that each text in it is cut
 ///   -gallery-post <url>      goes through the samples alone. It sends <name>.png and <name>.json for each
 ///                            one, then `done`, with the listed states that have no sample
+///   -gallery-audit-wait short  an experiment, and no run of CI uses it: see `shortenAuditWait`
 ///   -gallery-motion 1        records the changes that `-gallery` names, frame by frame (`Motion`)
 ///   -gallery-less 1          with Reduce Motion
 ///   -gallery notify          no sample: it asks for notifications. Then a push with `"sample": "commit"` and the
@@ -82,7 +83,7 @@ final class Gallery {
         let wanted = Self.argument("-gallery").flatMap { $0 == "all" ? "" : $0 } ?? ""
         let looks = (Self.argument("-gallery-look") ?? "light").split(separator: ",").map(String.init)
         let post = Self.argument("-gallery-post").flatMap(URL.init)
-        var late: String?
+        var late = Self.argument("-gallery-audit-wait") == "short" ? Self.shortenAuditWait() : nil
         for (state, sample) in SampleRegistry.matching(wanted, mac: false) {
             for look in looks {
                 let (name, settled, fault) = await show(state, sample, look: look, in: scene)
@@ -352,6 +353,34 @@ final class Gallery {
         state.accessibilityLabel = fault ?? "Gallery"
         state.accessibilityValue = name
         CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFNotificationName(Self.ready as CFString), nil, nil, true)
+    }
+
+    /// An experiment. Apple's audit shows the screen in each of the 12 text sizes, and waits 0.1 s for each one in this
+    /// process, so that the new size is drawn. This ends the wait when the size is drawn and the app has nothing to do, and
+    /// never later than Apple does. It changes the tool that the checks trust, so it is off without its argument.
+    /// The result is nil, or why it cannot do this. The first sample then fails, so no run measures the wrong thing.
+    private static func shortenAuditWait() -> String? {
+        let path = "/System/Library/PrivateFrameworks/UIAccessibility.framework/UIAccessibility"
+        _ = dlopen(path, RTLD_NOW) ?? dlopen((ProcessInfo.processInfo.environment["IPHONE_SIMULATOR_ROOT"] ?? "") + path, RTLD_NOW)
+        guard let audit = NSClassFromString("UIApplicationAuditIssuesAccessibility"),
+              let method = class_getClassMethod(audit, NSSelectorFromString("_axAuditSpinRunloopForDuration:")) else { return "the audit of this iOS has no wait to make shorter" }
+        let wait: @convention(block) (AnyObject, Double) -> Void = { _, seconds in
+            MainActor.assumeIsolated {
+                let end = CACurrentMediaTime() + seconds
+                /// False: the time is over, or nothing came for 10 ms.
+                func runOnce() -> Bool {
+                    let left = end - CACurrentMediaTime()
+                    return left > 0 && CFRunLoopRunInMode(.defaultMode, min(left, 0.01), true) != .timedOut
+                }
+                // The second frame comes after the first one is drawn.
+                let frames = Frames()
+                while frames.count < 2, CACurrentMediaTime() < end { _ = runOnce() }
+                frames.stop()
+                while runOnce() {}
+            }
+        }
+        method_setImplementation(method, imp_implementationWithBlock(wait))
+        return nil
     }
 
     private func nextOne() async { await withCheckedContinuation { waiting = $0 } }
