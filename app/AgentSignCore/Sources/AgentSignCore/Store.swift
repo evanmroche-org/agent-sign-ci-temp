@@ -384,6 +384,32 @@ public enum Store {
         set { set("ageAsked", newValue) }
     }
 
+    /// The steps of the significant change that are done on this iPhone. Never who agreed.
+    private static var changeSteps: [String] { Self.get("changeSteps", [String].self) ?? [] }
+    private static func name(_ s: SignificantChange.Step) -> String { "\(SignificantChange.version) \(s.rawValue)" }
+    static func isDone(_ s: SignificantChange.Step) -> Bool { changeSteps.contains(name(s)) }
+    static func setDone(_ s: SignificantChange.Step, _ on: Bool) {
+        guard isDone(s) != on else { return }
+        set("changeSteps", on ? changeSteps + [name(s)] : changeSteps.filter { $0 != name(s) })
+    }
+
+    /// The owner said yes to the push service for a relay.
+    static var wantsService: Bool { bannerChoices(.gateway).values.contains(true) }
+    /// An answer of a parent came, and the app did not do yet what it says. The value: a parent had agreed before it.
+    static var hadParent: Bool? {
+        get { Self.get("hadParent", Bool.self) }
+        set { if let newValue { set("hadParent", newValue) } else { defaults?.removeObject(forKey: "hadParent") } }
+    }
+    /// A parent agreed, and the app did not look yet who is here.
+    static var parentAnswered: Bool {
+        get { Self.get("parentAnswered", Bool.self) ?? false }
+        set { if newValue != parentAnswered { set("parentAnswered", newValue) } }
+    }
+    /// Forgets each no to the push service, so that its question comes again.
+    static func askAgainAboutService() { pushLock.withLock { set(choicesKey(.gateway), bannerChoices(.gateway).filter(\.value)) } }
+    /// Forgets each yes to the push service. The next sync takes the ticket off the relay.
+    static func forgetYesToService() { pushLock.withLock { set(choicesKey(.gateway), bannerChoices(.gateway).filter { !$0.value }) } }
+
     // MARK: History
 
     private static var historyFile: HistoryFile? { folder.map { HistoryFile($0.appendingPathComponent("history.json")) } }

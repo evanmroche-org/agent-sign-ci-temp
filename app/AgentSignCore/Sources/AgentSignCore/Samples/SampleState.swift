@@ -606,6 +606,10 @@ public struct SampleState: Equatable {
     sheet.banners.gateway iphone no
     sheet.banners.gateway.way iphone no
     sheet.banners.gateway.ax3 iphone no
+    sheet.banners.parent iphone no
+    sheet.banners.parent.ax3 iphone no
+    sheet.banners.parent.notasked iphone no
+    sheet.banners.notready iphone no
     detail.banners.on iphone no
     detail.banners.on.service iphone no
     detail.banners.off iphone no

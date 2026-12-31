@@ -106,6 +106,8 @@ targets:
       # iOS 17 does not have it.
       - sdk: DeclaredAgeRange.framework
         weak: true
+      - sdk: PermissionKit.framework
+        weak: true
       - target: AgentSignService
       - target: AgentSignContent
   AgentSignService:

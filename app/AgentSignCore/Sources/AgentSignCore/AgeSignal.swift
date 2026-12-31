@@ -47,19 +47,24 @@ public final class AgeSignal {
         case .needed:
             guard hold() else { return }
             state = .busy
-            var isOver = false
+            var isOver = false, isHeld = true
+            // Only once: later, the screen can be held for another window of iOS.
+            func giveBack() {
+                if isHeld { release() }
+                isHeld = false
+            }
             let question = Task {
                 if (try? await asks.request()) != nil { Store.ageAsked = build }
                 state = .done
                 isOver = true
-                release()
+                giveBack()
             }
             Task {
                 // When iOS shows nothing and never answers, a request must still get its card.
                 repeat { await asks.wait() } while !isOver && asks.isShowing()
                 guard !isOver else { return }
                 question.cancel()
-                release()
+                giveBack()
             }
         case .busy, .done: return
         }

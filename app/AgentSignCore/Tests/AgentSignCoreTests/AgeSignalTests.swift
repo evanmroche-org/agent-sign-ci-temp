@@ -8,7 +8,7 @@ final class AgeSignalTests: XCTestCase {
     private var needed: Result<Bool, Error> = .success(true)
     private var answer: Result<Void, Error> = .success(())
     private var isShowing = false
-    private var isStuck = false
+    private var isStuck = false, ignoresCancel = false
     private var lookups = 0, requests = 0, holds = 0, releases = 0, waits = 0
 
     override func setUp() async throws { Store.ageAsked = nil }
@@ -17,7 +17,7 @@ final class AgeSignalTests: XCTestCase {
     private func signal(_ info: [String: Any]? = nil) -> AgeSignal? {
         AgeSignal(info: info ?? self.info, asks: .init(isNeeded: { self.lookups += 1; return try self.needed.get() }, request: {
             self.requests += 1
-            while self.isStuck, !Task.isCancelled { await Task.yield() }
+            while self.isStuck, self.ignoresCancel || !Task.isCancelled { await Task.yield() }
             try self.answer.get()
         }, isShowing: { self.isShowing }, wait: { self.waits += 1; for _ in 0..<20 { await Task.yield() } }))
     }
@@ -87,6 +87,17 @@ final class AgeSignalTests: XCTestCase {
         isStuck = false
         await look(nil, times: 1)
         for _ in 0..<100 { await Task.yield() }
+        XCTAssertEqual(releases, 1)
+    }
+
+    /// The screen went back after no answer. Another window of iOS can hold it when the call returns at last.
+    func testALateReturnGivesTheScreenBackOnlyOnce() async {
+        (isStuck, ignoresCancel) = (true, true)
+        await look(signal(), times: 6)
+        XCTAssertEqual(releases, 1)
+        isStuck = false
+        for _ in 0..<100 { await Task.yield() }
+        XCTAssertEqual(Store.ageAsked, "7.0", "the call returned")
         XCTAssertEqual(releases, 1)
     }
 

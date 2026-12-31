@@ -49,6 +49,25 @@ struct PushPathPage: View {
     private var needsSwitch: Bool { offer.needsSwitch(hasGateway: hasGateway) }
 }
 
+/// In place of the question about the push service, while a parent or guardian must agree first.
+struct ParentFirstPage: View {
+    let relay: String
+    let ask: () -> Void
+    let close: () -> Void
+
+    var body: some View {
+        let words = PhoneText.parentFirst(relay: relay)
+        VStack(alignment: .leading, spacing: Theme.Space.l) {
+            NameText(words.fact).textRole(.act).accessibilityAddTraits(.isHeader)
+            if let s = words.sentence { NameText(s).textRole(.value, color: Theme.Ink.secondary) }
+            VStack(spacing: Theme.Space.s) {
+                SheetButton("Ask a parent or guardian", action: ask)
+                SheetButton("Not now", .neutral, action: close)
+            }
+        }
+    }
+}
+
 /// Every relay and its banners: why the app must stay open.
 struct BannersPage: View {
     let home: HomeSnapshot

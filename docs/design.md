@@ -745,6 +745,39 @@ Some places want each app of a store to ask for the age range of a person. Calif
   asked, and it sends nothing.
 - The question opens only on the home screen or the setup, never over a request, a sheet, or the demo. A card that comes while iOS asks opens after it.
 
+### A significant change
+
+Version 1.1 adds the push service. iOS can say that a person needs a notice or the consent of a parent before such a
+change. iOS 26.4 is the first one that says it.
+
+- Only the build for the App Store with a push service has this step. On an older iOS, nothing changes.
+- The step holds back only the tickets for the push service. Approvals, the history, and banners from a relay with its own
+  Apple key never wait for it.
+- The app reads the needs at each start. Until iOS answers, the app makes, renews, and sends no ticket. The relays keep
+  the ticket that they have, so banners that are on stay on.
+- **iOS wants nothing.** The app shows nothing.
+- **iOS wants a notice for an adult.** The notice of Apple opens one time, over the home screen.
+- **iOS wants the consent of a parent.** The app forgets each yes to the push service, and takes the tickets off the
+  relays. The question about the service says that a parent or guardian must agree first. The owner sends the question
+  with the window of Apple. When iOS says that no parent can be asked, the age range must say that this is an adult.
+- **The answer of a parent.** The newest one wins, and only for the same text. The app listens from each start, because iOS
+  can start it in the background for the answer. Before the needs, only the newest answer counts, and a yes
+  opens nothing by itself. When an adult can be here, the age range comes before a yes counts. The answers change nothing
+  for a person who is an adult, or who needs no parent. After a yes, the app asks the owner about
+  the service again. After a no, the tickets go, and the owner can ask again.
+- **iOS wants both.** Only the age range says which one. The app asks for it when the owner wants banners, when a relay
+  has a yes to the service, or one time after a new yes of a parent. It drops the range at once. With no clear answer, the person counts as a minor. When this iPhone
+  did the check for an adult before, the gate waits in place of that, and the relays keep their tickets. An adult always
+  gets the notice, also when a parent agreed on this iPhone before.
+- **An error, or no answer in 10 seconds.** The app reads the needs again after about one minute. A notice that failed
+  comes again at the next start, or when the owner wants banners.
+- A window of iOS keeps the screen until its call returns. A request that the owner opens gets the screen before that, when
+  the app sees no window. After that, no other window of iOS opens for this step. After 60 seconds with no window
+  that the app sees, the app takes the screen back.
+- The app keeps only which of three steps this iPhone did for the change: the notice, the yes of a parent, or the check
+  for an adult. No step stands for another one, because another person can use the iPhone later. The app does not log or
+  send this. The next version does not ask again for the same change.
+
 ## The agent protocol (the relay)
 
 The relay serves the ssh-agent protocol on `/run/agent-sign/agent.sock`, mode `0660`, group

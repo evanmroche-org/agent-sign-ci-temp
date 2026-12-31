@@ -10,6 +10,8 @@ release gets fixes.
   - **On the relay:** update it, then add `push_gateway` to its config. Remove the setting before a rollback.
   - **In the app:** it asks first, and says what the push service sees. Open the app at least once in 90 days to keep the
     banners on. A banner tells you when it is time.
+- **A step before the push service.** Where iOS wants it, the App Store build shows a notice of Apple, or asks a parent or
+  guardian, before you can turn on the push service. Nothing else in the app waits for this.
 - **Turn off banners at any time.** The page of a relay has **Turn off…** also when the relay does not have the push
   address.
 

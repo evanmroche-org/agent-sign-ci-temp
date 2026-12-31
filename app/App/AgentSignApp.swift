@@ -36,7 +36,7 @@ struct RootView: View {
         Group {
             if model.showsDemo { DemoView() } else { pages }
         }
-        .sheet(item: Binding(get: { shown }, set: { if $0 == nil { close() } }), onDismiss: { model.screens.closed() }) { s in
+        .sheet(item: Binding(get: { shown }, set: { if $0 == nil { close() } }), onDismiss: { model.sheetIsGone() }) { s in
             switch s {
             case .sheet(let s): page(s)
             case .notice(let n): page(n)
@@ -87,10 +87,14 @@ struct RootView: View {
         case .pair(let link): PairView(link: link)
         case .banners(let relay, let offer):
             FitSheet {
-                PushPathPage(relay: relay.name, offer: offer, hasGateway: model.engine.hasGateway, privacy: SettingsPage.Links.ofThisBuild.privacy) { on in
-                    // Not `close()`: a closed question about the push service is a no.
-                    model.screens.close(s.id)
-                    Task { await model.setBanners(on, rk: relay.rk, asked: offer) }
+                if offer == .gateway, model.engine.gate != .open {
+                    ParentFirstPage(relay: relay.name, ask: { model.askParent() }, close: close)
+                } else {
+                    PushPathPage(relay: relay.name, offer: offer, hasGateway: model.engine.hasGateway, privacy: SettingsPage.Links.ofThisBuild.privacy) { on in
+                        // Not `close()`: a closed question about the push service is a no.
+                        model.screens.close(s.id)
+                        Task { await model.setBanners(on, rk: relay.rk, asked: offer) }
+                    }
                 }
             }
         case .paired(let relay):
@@ -121,6 +125,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         center.setNotificationCategories(Set([(Banners.category, CardText.Banner.hidden), (DemoBanner.category, DemoBanner.hidden)].map {
             UNNotificationCategory(identifier: $0, actions: [], intentIdentifiers: [], hiddenPreviewsBodyPlaceholder: $1, options: [])
         }))
+        AppModel.listenToParent()
         return true
     }
 
