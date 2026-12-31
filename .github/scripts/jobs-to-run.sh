@@ -11,7 +11,7 @@
 set -euo pipefail
 base=${1:?usage: jobs-to-run.sh <base>}
 cd "$(git rev-parse --show-toplevel)"
-jobs="go fuzz shell e2e containers macos apps shell-mac ui"
+jobs="go lint fuzz shell e2e updater containers macos apps shell-mac ui"
 tries=${AGENT_SIGN_CI_RUNS:-15} # the most earlier runs to look at. They take some seconds together.
 
 # reads <job> <path>: true when the job can read this file.
@@ -21,7 +21,7 @@ reads() {
     # No job reads the pictures of the guides. guides_test.sh reads the guides, and the job "changes" always runs it.
     docs/images/*.png|docs/images/*.svg|docs/brand/*.png|docs/brand/*.svg|LICENSE) return 1 ;;
     # The updater test puts the whole relay into a git repo of its own.
-    relay/deploy/gateway/README.md) [ "$1" = containers ]; return ;;
+    relay/deploy/gateway/README.md) [ "$1" = updater ]; return ;;
     CHANGELOG.md|CONTRIBUTING.md|README.md|SECURITY.md|docs/*.md|app/README.md|relay/README.md|contrib/README.md) return 1 ;;
   esac
   case "$1" in
@@ -31,10 +31,15 @@ reads() {
         e2e/phone/*|e2e/config.json|relay/deploy/config.example.json|relay/deploy/macos/config.example.json) return 0 ;;
         app/*|contrib/*|e2e/*|relay/deploy/*|install.sh|allowed_signers) return 1 ;;
       esac ;;
+    lint)
+      # It reads each Go file and each script, and looks for scripts in all files.
+      case "$2" in app/*.swift|allowed_signers) return 1 ;; esac ;;
     e2e)
       case "$2" in app/*|contrib/tests/*|relay/deploy/*|install.sh|allowed_signers) return 1 ;; esac ;;
+    updater)
+      case "$2" in app/*|contrib/*|e2e/*|install.sh|allowed_signers) return 1 ;; esac ;;
     containers)
-      case "$2" in app/*|e2e/*|install.sh|allowed_signers) return 1 ;; esac ;;
+      case "$2" in app/*|relay/*|e2e/*|install.sh|allowed_signers) return 1 ;; esac ;;
     shell|shell-mac)
       case "$2" in
         # Tests read these: which part runs each UI test, the targets, and the samples.
@@ -112,8 +117,14 @@ github=$(git rev-parse --verify -q HEAD:.github) || answer
 github="$github $(git rev-parse --verify -q 'HEAD^2:.github' || true)"
 # A run from before the newest release had the version before it.
 release=$(git log -1 --no-show-signature --format=%ct --grep='^Agent Sign release: ' HEAD) || answer
-# The parts of "ui" in ci.yml. The run has the same file.
-parts=$(sed -n '/^        screens:/,/^    env:/p' .github/workflows/ci.yml | grep -cE '^ +- "' || true)
+# How many parts each job has in ci.yml, as {"fuzz": 10, "ui": 5}. The run has the same file.
+parts=$(awk '/^  [a-z0-9-]+:$/ {job = $1; sub(":", "", job); list = 0}
+  /^    env:|^    steps:/ {list = 0}
+  /^        part: \[.*\]$/ {print job, gsub(",", "") + 1}
+  /^        screens:$/ {list = 1}
+  list && /^ +- "/ {n[job]++}
+  END {for (job in n) print job, n[job]}' .github/workflows/ci.yml |
+  jq -Rn '[inputs | split(" ") | {key: .[0], value: (.[1] | tonumber)}] | from_entries') || answer
 gh api "$api/actions/workflows/ci.yml/runs?event=pull_request&per_page=100" >"$T/runs" || answer
 jq -r --arg r "$GITHUB_REPOSITORY" --arg me "${GITHUB_RUN_ID:-}" --argjson n "$tries" --argjson release "${release:-0}" '($r | split("/")[0]) as $owner
   | [.workflow_runs[]? | select(.event == "pull_request" and .head_repository.full_name == $r
@@ -135,12 +146,15 @@ look() {
     | if length == 1 then .[0] else "" end' <"$t/kept") || return 0
   [ -n "$tested" ] || return 0
   gh api "$api/actions/runs/$1/jobs?filter=latest&per_page=100" >"$t/jobs" || return 0
-  # "ui" is one job for each part. They count together, with their build.
-  passed=$(jq -r --argjson parts "$parts" '[.jobs[]?] as $all
+  # A job in parts has one job for each part, as "fuzz (3)". They count together, and only when each part is there and
+  # passed. GitHub calls a job in parts that did not run "fuzz". "ui" needs its build too.
+  passed=$(jq -r --argjson parts "$parts" --arg jobs "$jobs" '[.jobs[]?] as $all
     | def ok(f): [$all[] | select(.name | f)] | length > 0 and all(.[]; .conclusion == "success");
-    [("go", "fuzz", "shell", "e2e", "containers", "macos", "apps", "shell-mac") as $j | select(ok(. == $j)) | $j]
-    + (if ok(. == "ui-build") and ok(startswith("ui ("))
-        and ([$all[] | select(.name | startswith("ui ("))] | length) == $parts then ["ui"] else [] end) | join(" ")' <"$t/jobs") || return 0
+    def each($j): ok(startswith($j + " ("))
+      and ([$all[].name | select(startswith($j + " ("))] | unique | length) == $parts[$j];
+    [$jobs | split(" ")[] | . as $j
+      | select(if $parts[$j] then each($j) else ok(. == $j) end)
+      | select($j != "ui" or ok(. == "ui-build"))] | join(" ")' <"$t/jobs") || return 0
   [ -n "$passed" ] || return 0
   gh api "$api/git/trees/$tested?recursive=1" >"$t/tree" || return 0
   jq -e '.truncated == false and (.tree | length > 0)' <"$t/tree" >/dev/null || return 0

@@ -267,10 +267,14 @@ if command -v jq >/dev/null; then
   want 0 true "check: the weekly run" check false '.landed.result = "skipped" | .changes.result = "skipped"'
   want 1 false "check: no UI tests, and no reason" check false ".changes.outputs.ui = \"changed\" | $ui"
   want 1 false "check: no UI tests, and changes failed" check false ".changes.result = \"failure\" | .changes.outputs.ui = \"same\" | $ui"
-  want 0 true "check: a pull request with no change for any job" check false ".landed.result = \"skipped\" | .changes.outputs = ([\"go\", \"fuzz\", \"shell\", \"e2e\", \"containers\", \"macos\", \"apps\", \"shell-mac\", \"ui\"] | map({key: ., value: \"same\"}) | from_entries) | $skip"
-  want 1 false "check: one job is absent with no reason" check false ".changes.outputs = ([\"go\", \"fuzz\", \"shell\", \"e2e\", \"containers\", \"apps\", \"shell-mac\", \"ui\"] | map({key: ., value: \"same\"}) | from_entries) | $skip"
+  want 0 true "check: a pull request with no change for any job" check false ".landed.result = \"skipped\" | .changes.outputs = ([\"go\", \"lint\", \"fuzz\", \"shell\", \"e2e\", \"updater\", \"containers\", \"macos\", \"apps\", \"shell-mac\", \"ui\"] | map({key: ., value: \"same\"}) | from_entries) | $skip"
+  want 1 false "check: one job is absent with no reason" check false ".changes.outputs = ([\"go\", \"lint\", \"fuzz\", \"shell\", \"e2e\", \"updater\", \"containers\", \"apps\", \"shell-mac\", \"ui\"] | map({key: ., value: \"same\"}) | from_entries) | $skip"
   want 1 false "check: a job with the same files failed" check false '.changes.outputs.go = "same" | .go.result = "failure"'
   want 1 false "check: another job is absent" check false '.changes.outputs.ui = "same" | .macos.result = "skipped"'
+  for j in lint updater fuzz shell shell-mac; do
+    want 1 false "check: $j is absent, and only the other jobs have the same files" check false ".changes.outputs = ({\"go\": \"same\", \"containers\": \"same\", \"$j\": \"changed\"}) | .\"$j\".result = \"skipped\""
+    want 1 false "check: a part of $j failed, and the files are the same" check false ".changes.outputs = {\"$j\": \"same\"} | .\"$j\".result = \"failure\""
+  done
   want 1 false "check: a landing with no tested run, and no jobs" check true ".landed.outputs.tested = \"false\" | $skip"
   want 1 false "check: a landing with a bad signature" check true ".landed.result = \"failure\" | .landed.outputs.tested = \"true\" | $skip"
   want 1 false "check: a landing without the job landed" check true '.landed.result = "skipped"'
