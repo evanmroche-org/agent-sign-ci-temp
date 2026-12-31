@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -283,7 +284,8 @@ func (s *Server) Problems() []string {
 	if s.PushProblem != "" {
 		out = append(out, s.PushProblem)
 	}
-	if s.gateway != nil {
+	// Without a ticket the relay makes no more calls, so nothing would ever end this line.
+	if s.gateway != nil && slices.ContainsFunc(s.devices, s.hasAddress) {
 		if p := s.gateway.problem(); p != "" {
 			out = append(out, p)
 		}

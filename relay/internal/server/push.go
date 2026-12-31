@@ -136,7 +136,7 @@ func (s *Server) pushProblemsLocked(d *Device) []string {
 	switch {
 	case s.gateway != nil && !s.hasAddress(d):
 		return append(out, fmt.Sprintf("push to device %q is off since %s: %s. Open the app on the device. If this line stays, pair the device again", d.Device, at, p.reason))
-	case d.APNsToken == "":
+	case !s.hasAddress(d):
 		return append(out, fmt.Sprintf("push to device %q is off since %s: %s. Open the app on the device. If this line stays, check the apns block in the config, then pair the device again", d.Device, at, p.reason))
 	case s.cfg.APNs != nil && s.cfg.APNs.Sandbox == nil && d.APNsEnv == "development" && strings.Contains(p.reason, "BadEnvironmentKey"):
 		// Apple's page has BadEnvironmentKeyIdInToken. The servers also send BadEnvironmentKeyInToken.

@@ -5,12 +5,18 @@ import (
 	"context"
 	"crypto/ecdh"
 	"crypto/ed25519"
+	"crypto/rand"
 	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
 	"log"
+	"math/big"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -391,6 +397,11 @@ func TestGatewayAnswers(t *testing.T) {
 			if (health == "") != (c.reason == "") || !strings.Contains(health, c.reason) || strings.Contains(health, "the push service does not answer since 20") != c.silent {
 				t.Fatalf("health %q", health)
 			}
+			// Push is off only without a ticket. A failed push needs no new pairing.
+			if off := strings.Contains(health, `push to device "iphone" is off since`); off != dropped || strings.Contains(health, "apns") ||
+				strings.Contains(health, `the last push to device "iphone" failed at`) != (c.state == "failing") {
+				t.Fatalf("health %q", health)
+			}
 			devices, _ := json.Marshal(h.s.Devices())
 			out := h.logs.String() + health + raw + string(devices)
 			for what, secret := range map[string][]byte{"ticket": secrets.Ticket, "notify key": secrets.notifyKey, "seed": secrets.PushSeed} {
@@ -543,5 +554,80 @@ func TestGatewayPairingFile(t *testing.T) {
 	os.WriteFile(h.s.pairingPath(), bytes.Replace(old, []byte(`"device":`), []byte(`"later": {"a": 1}, "device":`), 1), 0o600)
 	if _, err := loadDevices(h.s.pairingPath()); err != nil {
 		t.Error(err)
+	}
+}
+
+// Nothing ends the line about a silent service when no phone has a ticket, so it must not stay.
+func TestGatewaySilentWithoutTicket(t *testing.T) {
+	h, phone, g, _ := gatewayPhone(t)
+	g.script(func(http.ResponseWriter, []byte) { panic(http.ErrAbortHandler) })
+	g.push(h, phone)
+	if p := strings.Join(h.s.Problems(), "\n"); !strings.Contains(p, "does not answer since") {
+		t.Fatalf("problems %q", p)
+	}
+	h.postToken(phone, 200, `{"apns_token":"","apns_env":"production"}`)
+	if p := strings.Join(h.s.Problems(), "\n"); strings.Contains(p, "does not answer since") {
+		t.Fatalf("with no banners: %q", p)
+	}
+}
+
+func TestGatewayExpiredDuringTry(t *testing.T) {
+	h, phone, g, _ := gatewayPhone(t)
+	ctx, cancel := context.WithCancelCause(context.Background())
+	g.script(func(http.ResponseWriter, []byte) { cancel(errPushExpired); time.Sleep(50 * time.Millisecond) })
+	d := h.s.devices[0]
+	h.s.pushThrough(ctx, pushTo{device: phone.name, tk: d.tkRaw, id: "x"}, time.Now().Unix()+60)
+	if p, _ := h.pushAs(phone); p.Error != "push service: no answer before the request expired" {
+		t.Fatalf("error %q", p.Error)
+	}
+	if p := strings.Join(h.s.Problems(), "\n"); strings.Contains(p, "does not answer since") {
+		t.Fatalf("problems %q", p)
+	}
+}
+
+// Somebody on the way can send any certificate. Its text must not get into the log.
+func TestGatewayBadCertificate(t *testing.T) {
+	pub, key, _ := ed25519.GenerateKey(rand.Reader)
+	now := time.Now()
+	for name, c := range map[string]struct {
+		names []string
+		end   time.Time
+		trust bool
+		want  string
+	}{
+		"not trusted":  {[]string{pushHost}, now.Add(time.Hour), false, "this relay does not trust its certificate"},
+		"another host": {[]string{"a\nFORGED"}, now.Add(time.Hour), true, "its certificate is for another host name"},
+		"expired":      {[]string{pushHost}, now.Add(-time.Hour), true, "its certificate has expired"},
+	} {
+		tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "a\nFORGED"}, DNSNames: c.names,
+			NotBefore: now.Add(-2 * time.Hour), NotAfter: c.end, IsCA: true, BasicConstraintsValid: true}
+		der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, pub, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cert, err := x509.ParseCertificate(der)
+		if err != nil {
+			t.Fatal(err)
+		}
+		hs := httptest.NewUnstartedServer(http.NotFoundHandler())
+		hs.Config.ErrorLog = log.New(io.Discard, "", 0)
+		hs.TLS = &tls.Config{Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: key}}}
+		hs.StartTLS()
+		roots := x509.NewCertPool()
+		if c.trust {
+			roots.AddCert(cert)
+		}
+		client := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots},
+			DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+				return new(net.Dialer).DialContext(ctx, network, hs.Listener.Addr().String())
+			}}}
+		_, err = client.Get("https://" + pushHost)
+		if err == nil {
+			t.Fatalf("%s: the call passed", name)
+		}
+		if got := networkReason(err); !strings.HasPrefix(got, c.want) || strings.Contains(got, "FORGED") {
+			t.Errorf("%s: %q", name, got)
+		}
+		hs.Close()
 	}
 }
