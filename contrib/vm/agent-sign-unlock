@@ -129,4 +129,4 @@ ssh_ -o ControlMaster=yes -o ControlPersist="${secs}s" -o IdentityAgent=none -o 
 rm -rf "$dir"
 arm_autolock "$secs"
 ssh_ -O check "$HOST"
-echo "Unlocked until $(date -d "@$until" '+%H:%M'). Run agent-sign-lock to close it sooner."
+echo "Unlocked until $(date -d "@$until" '+%H:%M'). Run agent-sign-lock to close the connection sooner."

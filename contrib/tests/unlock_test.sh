@@ -105,9 +105,64 @@ eq "one connection" "$(logins)" 1
 if flock -n "$T/run/$uid"/*.lock true; then ok "the master does not hold the lock"; else bad "the lock is still held"; fi
 eq "the key is gone" "$(find /tmp -maxdepth 1 -name 'agent-sign-unlock.*' -user "$me" | wc -l)" 0
 eq "ssh server works" "$(on_server echo hi)" hi
-has "lock closes it" "$(lock)" "^Locked"
+out=$(lock); rc=$?
+eq "lock: exit status" "$rc" 0
+has "lock closes the connection, and names the host" "$out" "^Closed the shared connection to server\\."
+has "lock says that the certificate stays valid" "$out" "The certificate stays valid until its end time"
 sleep 0.5
 eq "no ssh is left" "$(masters)" 0
+out=$(lock); rc=$?
+eq "a second lock: exit status" "$rc" 0
+has "a second lock says that nothing is open, and names the host" "$out" "^No shared connection to server is open\\."
+
+echo "== what the lock does not do"
+# Whoever asked for the certificate with a key of its own still has both after the lock.
+ssh-keygen -q -t ed25519 -N '' -C '' -f "$T/kept"; cert "$T/kept" 900 reqKept
+ssh -F "$T/ssh_config" -o ControlMaster=yes -o ControlPersist=60 -i "$T/kept" -fN server 2>/dev/null
+lock >/dev/null
+sleep 0.5
+has "the usual way is closed" "$(on_server true)" "Permission denied"
+eq "a kept certificate still logs in, as the lock says" \
+  "$(ssh -F "$T/ssh_config" -S none -i "$T/kept" server echo in 2>/dev/null </dev/null)" in
+
+echo "== a lock that cannot close the connection"
+ctl=$(ssh -F "$T/ssh_config" -G server | sed -n 's/^controlpath //p')
+printf 'ProxyCommand none\nNoSuchOption yes\n' | cat "$T/ssh_config" - >"$T/bad_config"
+# fails_to_lock NAME: the lock must fail, name the host, and say why. It keeps the timer, which tries again.
+fails_to_lock() {
+  rm -f "$T/stopped"
+  out=$(lock); rc=$?
+  eq "$1: exit status" "$rc" 1
+  has "$1: names the host" "$out" "^agent-sign-lock: could not close the shared connection to server"
+  hasnt "$1: does not say that nothing is open" "$out" "^(Closed|No shared)"
+  if [ -e "$T/stopped" ]; then bad "$1: the timer is gone"; else ok "$1: the timer stays"; fi
+}
+printf '#!/bin/sh\necho "$*" >>"%s"\n' "$T/stopped" | stub systemctl
+AGENT_SIGN_SSH_CONFIG=$T/bad_config fails_to_lock "a broken ssh config"
+AGENT_SIGN_SSH_CONFIG=$T/no-such-config fails_to_lock "no ssh config"
+grep -v ControlPath "$T/ssh_config" >"$T/no_path"
+AGENT_SIGN_SSH_CONFIG=$T/no_path fails_to_lock "no ControlPath"
+if [ "$(id -u)" != 0 ]; then
+  chmod 0000 "$T/run/$uid"
+  fails_to_lock "no right to the folder of the socket"
+  chmod 0700 "$T/run/$uid"
+fi
+# Other lines of ssh, or a config that wants none, change nothing when nothing is open.
+{ printf 'LogLevel QUIET\n'; cat "$T/ssh_config"; } >"$T/quiet"
+{ printf 'GSSAPIAuthentication yes\nRSAAuthentication yes\n'; cat "$T/ssh_config"; } >"$T/warns"
+for f in quiet warns; do
+  out=$(AGENT_SIGN_SSH_CONFIG=$T/$f lock); rc=$?
+  eq "nothing open, config $f: exit status" "$rc" 0
+  has "nothing open, config $f" "$out" "^No shared connection to server is open"
+done
+# ssh leaves its socket behind after a kill. Nothing listens there, so nothing is open.
+perl -MIO::Socket::UNIX -e 'IO::Socket::UNIX->new(Local => $ARGV[0], Listen => 1) or die' "$ctl"
+out=$(lock); rc=$?
+eq "a socket that is left over: exit status" "$rc" 0
+has "a socket that is left over: nothing is open" "$out" "^No shared connection to server is open"
+has "it stops the timer" "$(cat "$T/stopped")" "stop agent-sign-autolock-server.timer"
+rm -f "$ctl"
+printf '#!/bin/sh\nexit 0\n' | stub systemctl
 
 echo "== something else opens a master during the approval"
 before=$(logins)
@@ -122,7 +177,7 @@ has "says so" "$(cat "$T/one")" "^Something else opened a connection"
 eq "the phone was asked" "$(asked)" 1
 eq "no second login" "$(($(logins) - before))" 1
 if [ -e "$T/timers" ]; then bad "a lock timer started for the other window"; else ok "no lock timer"; fi
-has "lock closes the master" "$(lock)" "^Locked"
+has "lock closes the master" "$(lock)" "^Closed"
 
 echo "== one master, many sessions, and the server's cap"
 copy "$contrib/host/agent-sign-session-cap"
