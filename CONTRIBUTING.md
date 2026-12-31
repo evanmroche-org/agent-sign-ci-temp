@@ -107,7 +107,7 @@ AGENT_SIGN_TEST_DOCKER=docker relay/deploy/tests/update_systemd_test.sh
 - One topic for each commit. The subject says what the commit does:
   `Keep a silent relay out of the card queue`.
 
-You do not have to sign your commits. The owner signs what lands on `main`.
+You do not have to sign your commits. The owner signs each commit that lands on `main`.
 
 ## For the owner
 
