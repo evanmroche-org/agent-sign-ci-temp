@@ -20,13 +20,18 @@ newer() {
   done
   return 1
 }
+# has_get <version>: true when the release has get.sh. 1.1.0 is the last one without it.
+has_get() { newer "$1" 1.1.0; }
 # assets <version>: the files of a release, without SHA256SUMS, in the order of "sort".
 assets() {
-  printf '%s\n' \
-    "agent-sign-$1-darwin-amd64.tar.gz" "agent-sign-$1-darwin-arm64.tar.gz" \
-    "agent-sign-$1-linux-amd64.tar.gz" "agent-sign-$1-linux-arm64.tar.gz" \
-    "agent-sign-contrib-$1.tar.gz" \
-    "agent-sign-desk-$1-macos-arm64.zip" "agent-sign-desk-$1-macos-x86_64.zip" | sort
+  {
+    if has_get "$1"; then echo get.sh; fi
+    printf '%s\n' \
+      "agent-sign-$1-darwin-amd64.tar.gz" "agent-sign-$1-darwin-arm64.tar.gz" \
+      "agent-sign-$1-linux-amd64.tar.gz" "agent-sign-$1-linux-arm64.tar.gz" \
+      "agent-sign-contrib-$1.tar.gz" \
+      "agent-sign-desk-$1-macos-arm64.zip" "agent-sign-desk-$1-macos-x86_64.zip"
+  } | sort
 }
 
 # --- git, in the clone in the current folder. These need the folder $T and the release in $commit.

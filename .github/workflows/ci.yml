@@ -223,6 +223,16 @@ jobs:
             done
           done
           [ "$("$RUNNER_TEMP/amd64/agent-sign" version)" = "agent-sign $(cat "$RUNNER_TEMP/amd64/VERSION")" ]
+      - name: The one command, as a release has it
+        # The workflow release does the same with the real version. There, a failure comes after the signature.
+        if: ${{ !cancelled() }}
+        env:
+          AGENT_SIGN_RELEASE: 99.0.0
+        run: |
+          for part in relay-linux-amd64 relay-linux-arm64 get; do
+            .github/scripts/release-build.sh "$part" . 99.0.0 "$RUNNER_TEMP/release"
+          done
+          .github/scripts/release-smoke.sh "$RUNNER_TEMP/release" 99.0.0 "$(git rev-parse HEAD)"
 
   e2e:
     needs: landed
@@ -260,6 +270,9 @@ jobs:
         run: AGENT_SIGN_TEST_DOCKER=docker relay/deploy/tests/update_systemd_test.sh
       - name: The session cap and the unlock helper with two versions of OpenSSH
         run: contrib/tests/containers.sh
+      - name: The one command, as a newcomer runs it on a new server
+        if: ${{ !cancelled() }}
+        run: e2e/onboarding.sh
 
   # GitHub runs 5 macOS jobs at a time, and all other runs of the account count too. So the work is in jobs of about
   # the same length, the app for the UI tests has one build, and the long parts of "ui" come first.
