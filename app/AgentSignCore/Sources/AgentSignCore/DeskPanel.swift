@@ -297,8 +297,11 @@ final class DeskCardWindow: NSObject, NSWindowDelegate {
             panel.orderOut(nil)
         }
         form.requestEnded = true
-        // The sheet goes on without its card.
-        if trustPanel != nil { Self.withSheet.append(self) }
+        // The sheet goes on without its card. Any higher, it would hide a part of the next card, whose Approve works.
+        if let trustPanel {
+            trustPanel.level = panel.level
+            Self.withSheet.append(self)
+        }
         onClosed()
     }
 
@@ -337,6 +340,8 @@ final class DeskCardWindow: NSObject, NSWindowDelegate {
         let p = DeskNSPanel(card: NSView())
         p.isReleasedWhenClosed = false
         p.animationBehavior = .none
+        // Else a click on the card puts the card over it, and the card is off until this window closes.
+        p.level = NSWindow.Level(rawValue: panel.level.rawValue + 1)
         trustPanel = p
         controller.sheet(isOpen: true)
         fill(p, key, work)
