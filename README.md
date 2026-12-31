@@ -11,7 +11,7 @@ YubiKey. The keys never leave your device.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-dark.png">
-  <img alt="A request comes in as a banner over a recipe on the iPhone, the open card of a Git commit, and the card of an SSH login on the Mac" src="docs/images/hero-light.png" width="800">
+  <img alt="A MacBook and an iPhone show the same request: sign a Git commit, with Deny and Approve" src="docs/images/hero-light.png" width="800">
 </picture>
 
 ## How it works
