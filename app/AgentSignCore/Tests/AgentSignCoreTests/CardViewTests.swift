@@ -217,22 +217,39 @@ final class CardViewTests: XCTestCase {
     }
 
     /// One card that shows `first` and then `then`. What it says about the end of its text, after each of them.
-    private func says(_ first: CardModel, then: CardModel, _ space: CGFloat) -> [Bool?] {
-        var last: Bool?
-        let live = Live(first), host = NSHostingView(rootView: LiveCard(live: live, space: space) { last = $0 })
-        let w = NSWindow(contentRect: CGRect(x: -20_000, y: -20_000, width: 460, height: 400), styleMask: [.borderless], backing: .buffered, defer: false)
-        w.isReleasedWhenClosed = false
-        w.contentView = host
-        w.orderFrontRegardless()
-        defer { w.orderOut(nil); w.contentView = nil }
-        return [first, then].map { m in
-            live.model = m
+    private func says(_ first: CardModel, then: CardModel, _ space: CGFloat) -> [Bool?] { says([(first, then, space)])[0] }
+
+    /// The same for many cards, each in its own window. They wait at the same time, each as long as one alone.
+    private func says(_ cards: [(CardModel, CardModel, CGFloat)]) -> [[Bool?]] {
+        @MainActor
+        final class Shown {
+            let live: Live, window: NSWindow
+            var host: NSView?
+            var last: Bool?
+            init(_ m: CardModel) {
+                live = Live(m)
+                window = NSWindow(contentRect: CGRect(x: -20_000, y: -20_000, width: 460, height: 400), styleMask: [.borderless], backing: .buffered, defer: false)
+                window.isReleasedWhenClosed = false
+            }
+        }
+        let shown = cards.map { first, _, space -> Shown in
+            let s = Shown(first)
+            s.host = NSHostingView(rootView: LiveCard(live: s.live, space: space) { [weak s] in s?.last = $0 })
+            s.window.contentView = s.host
+            s.window.orderFrontRegardless()
+            return s
+        }
+        defer { for s in shown { s.window.orderOut(nil); s.window.contentView = nil } }
+        var said = cards.map { _ in [Bool?]() }
+        for step in [cards.map { $0.0 }, cards.map { $0.1 }] {
+            for (s, m) in zip(shown, step) { s.live.model = m }
             for _ in 0..<5 {
-                w.setContentSize(host.fittingSize)
+                for s in shown { if let host = s.host { s.window.setContentSize(host.fittingSize) } }
                 RunLoop.main.run(until: Date().addingTimeInterval(0.06))
             }
-            return last
+            for i in shown.indices { said[i].append(shown[i].last) }
         }
+        return said
     }
 
     private func model(_ v: Review, change: (inout CardState) -> Void = { _ in }) -> CardModel {
@@ -245,8 +262,10 @@ final class CardViewTests: XCTestCase {
         let error = String(repeating: "The token driver gave a long reason. ", count: 6)
         let ready = model(v), failed = model(v) { $0.phase = .signFailed(.other(error)) }
         var smaller = 0
-        for space in stride(from: CGFloat(380), through: 500, by: 20) {
-            let (before, after) = (says(ready, then: failed, space), says(failed, then: failed, space))
+        let spaces = Array(stride(from: CGFloat(380), through: 500, by: 20))
+        let said = says(spaces.map { (ready, failed, $0) } + spaces.map { (failed, failed, $0) })
+        for (i, space) in spaces.enumerated() {
+            let (before, after) = (said[i], said[i + spaces.count])
             guard before[0] == true else { continue }
             if after[1] == false { smaller += 1 }
             XCTAssertEqual(before[1], true, "\(space)")
@@ -260,9 +279,11 @@ final class CardViewTests: XCTestCase {
         let pairs = [("warning", model(known), model(amber)), ("no warning", model(amber), model(known))]
         for (name, first, then) in pairs {
             var results: Set<Bool> = []
-            for space in stride(from: CGFloat(180), through: 460, by: 70) {
-                let fresh = says(then, then: then, space)[1]
-                XCTAssertEqual(says(first, then: then, space)[1], fresh, "\(name) at \(space)")
+            let spaces = Array(stride(from: CGFloat(180), through: 460, by: 70))
+            let said = says(spaces.map { (then, then, $0) } + spaces.map { (first, then, $0) })
+            for (i, space) in spaces.enumerated() {
+                let fresh = said[i][1]
+                XCTAssertEqual(said[i + spaces.count][1], fresh, "\(name) at \(space)")
                 if let fresh { results.insert(fresh) }
             }
             XCTAssertEqual(results, [true, false], "\(name): the rooms do not cover both answers")
@@ -275,8 +296,8 @@ final class CardViewTests: XCTestCase {
         let v = checks.git(checks.commit(String(repeating: "word ", count: 600)))
         let closed = model(v), open = model(v) { $0.choices.subjectOpened = true }
         var wasSeen = 0
-        for space in stride(from: CGFloat(260), through: 620, by: 90) {
-            let said = says(closed, then: open, space)
+        let spaces = Array(stride(from: CGFloat(260), through: 620, by: 90))
+        for (space, said) in zip(spaces, says(spaces.map { (closed, open, $0) })) {
             if said[0] == true { wasSeen += 1 }
             XCTAssertEqual(said[1], false, "\(space)")
         }
