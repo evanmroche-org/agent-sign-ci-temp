@@ -59,6 +59,16 @@ struct SampleCard: View {
                     warningsSeen: { state.choices.warningsSeen = $0 })
     }
 
+    #if os(iOS)
+    /// The element with the frame of the card, for the tests. The accessibility of iOS can keep the frame of an earlier
+    /// layout, so each new place of the card gets a new element.
+    private var mark: some View {
+        GeometryReader { g in
+            Color.clear.accessibilityElement().accessibilityIdentifier("sample.card").id("\(g.frame(in: .global))")
+        }
+    }
+    #endif
+
     var body: some View {
         #if os(macOS)
         // 1280 x 800, without the menu bar, the Dock and a margin.
@@ -67,7 +77,7 @@ struct SampleCard: View {
         GeometryReader { g in
             ApprovalCardView(model, space: space ?? Self.room ?? g.size.height, actions: actions)
                 .frame(width: Self.room == nil ? width : g.size.width - 2 * Theme.Space.s)
-                .background { if Self.room != nil { Color.clear.accessibilityElement().accessibilityIdentifier("sample.card") } }
+                .background { if Self.room != nil { mark } }
                 .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }

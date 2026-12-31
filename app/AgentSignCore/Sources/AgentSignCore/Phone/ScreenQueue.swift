@@ -35,6 +35,10 @@ public struct ScreenQueue<Sheet: Identifiable, Notice> {
     /// The open sheet and those after it.
     public var all: [Sheet] { [sheet].compactMap { $0 } + sheets }
 
+    /// True when a question may open by itself. `pages`: how many pages are open over the home screen. A page can show
+    /// an alert, which this queue does not know.
+    public func isFree(pages: Int) -> Bool { pages == 0 && all.isEmpty && notice == nil && notices.isEmpty && !isClosing && !isHeld }
+
     /// `first`: before the other sheets that wait, such as a request, which has little time.
     public mutating func show(_ s: Sheet, first: Bool = false) {
         guard !all.contains(where: { $0.id == s.id }) else { return }
@@ -54,6 +58,13 @@ public struct ScreenQueue<Sheet: Identifiable, Notice> {
             isClosing = true
         }
         sheets.removeAll { $0.id == id }
+    }
+
+    /// Closes the sheet of a key change when the change is done. Returns what is wrong. After a canceled Face ID the
+    /// sheet stays. The owner may have closed it during the change, so another one can be open now.
+    public mutating func end(_ id: Sheet.ID, after out: KeyChanger.Outcome) -> String? {
+        if out.problem == nil, out != .canceled { close(id) }
+        return out.problem
     }
 
     /// The owner closed the notice.

@@ -213,3 +213,23 @@ func TestServeLongSocketPath(t *testing.T) {
 	r.run = r.run[:maxSockPath-len("/control.sock")]
 	r.start()
 }
+
+// A relay sends direct or through the push service. The config says which one, and never both.
+func TestServePushGateway(t *testing.T) {
+	r, addr, conf := newRelayProc(t)
+	const gateway = `,"push_gateway":"https://push.example.com"`
+	conf(addr, gateway+`,"apns":{"key_file":"/no/such/key","key_id":"a","team_id":"b","topic":"c"}`)
+	if out, err := r.command(r.serveArgs(r.state, r.run)...).CombinedOutput(); err == nil || !strings.Contains(string(out), "use only one") {
+		t.Fatalf("both: %v %s", err, out)
+	}
+	conf(addr, gateway)
+	c, log := r.start()
+	if out, err := r.command("health", "-run", r.run).Output(); err != nil || string(out) != "ok\n" {
+		t.Fatalf("health: %v %q", err, out)
+	}
+	c.Process.Signal(syscall.SIGTERM)
+	c.Wait()
+	if !strings.Contains(log.String(), "push: through the push service https://push.example.com") || strings.Contains(log.String(), "apns: off") {
+		t.Fatalf("log:\n%s", log)
+	}
+}

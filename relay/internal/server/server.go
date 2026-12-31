@@ -18,6 +18,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -69,6 +70,8 @@ type Server struct {
 	// before the other devices get their push.
 	escalateAfter time.Duration
 	sweepEvery    time.Duration
+
+	gateway *gateway // nil: the config has no push_gateway
 
 	agent agentState // the agent socket's own state, see agent.go
 
@@ -171,13 +174,22 @@ func New(cfg Config, stateDir string, logger *log.Logger) (*Server, error) {
 	if newKey {
 		logger.Printf("made a new relay key, rk=%s", s.rk)
 	}
-	noName := false
+	save := false
+	if cfg.PushGateway != "" {
+		host, err := gatewayHost(cfg.PushGateway)
+		if err != nil {
+			return nil, err
+		}
+		s.gateway = newGateway(host, func() time.Time { return s.Now() })
+		save = s.useGateway(ds)
+	}
 	for _, d := range ds {
 		if d.Relay == "" {
 			d.Relay = cfg.Name
-			noName = true
+			// Save the name now. After a rename the next start could not know the old one.
+			save = true
 		}
-		if d.PushOff != nil && d.APNsToken == "" {
+		if d.PushOff != nil && !s.hasAddress(d) {
 			s.pushes[d.Device] = &pushState{at: time.Unix(d.PushOff.At, 0), reason: d.PushOff.Reason}
 		}
 		for _, c := range d.Calls {
@@ -186,8 +198,7 @@ func New(cfg Config, stateDir string, logger *log.Logger) (*Server, error) {
 			}
 		}
 	}
-	if noName {
-		// Save the name now. After a rename the next start could not know the old one.
+	if save {
 		s.applyLocked(ds)
 	}
 	for _, p := range append(cfg.Warnings(), s.renamedLocked()...) {
@@ -238,10 +249,19 @@ func (s *Server) swappedLocked(old, nd *Device) []*Device {
 	return next
 }
 
+// setDevicesLocked makes next the current list. When the last ticket goes, no more calls go to the push service, so
+// its silence from before says nothing about a later ticket.
+func (s *Server) setDevicesLocked(next []*Device) {
+	s.devices = next
+	if s.gateway != nil && !slices.ContainsFunc(next, s.hasAddress) {
+		s.gateway.answered(true)
+	}
+}
+
 // publishLocked makes next, with nd in the place of old, the current list. The
 // same device keeps its presence report.
 func (s *Server) publishLocked(next []*Device, old, nd *Device) {
-	s.devices = next
+	s.setDevicesLocked(next)
 	if p, ok := s.presence[old]; ok {
 		s.presence[nd] = p
 		delete(s.presence, old)
@@ -330,6 +350,7 @@ func (s *Server) sweepLocked(now time.Time) {
 	}
 	s.pruneRate(now)
 	s.prunePresenceLocked()
+	s.dropEndedTicketsLocked(now)
 }
 
 // RunSweeper calls Sweep every sweepEvery (a minute) until ctx ends. It also repeats a failed save.

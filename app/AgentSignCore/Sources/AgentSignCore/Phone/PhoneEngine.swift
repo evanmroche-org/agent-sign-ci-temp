@@ -15,24 +15,34 @@ public final class PhoneEngine: ObservableObject {
         public var app: @Sendable () -> AppBuild?
         /// The bundle ID of the app.
         public var topic: String
+        /// The push service of this build. Nil: none.
+        public var gateway: PushGateway?
         /// This iPhone's name for the relays, when the owner typed none.
         public var deviceName: String
         public var now: @Sendable () -> Date
         /// How long a relay may take to give its list, and to remove this iPhone.
         public var listLimit: TimeInterval = 5
         public var removeLimit: TimeInterval = 8
+        /// One second, between two looks while the app is in front.
+        var pause: @Sendable () async -> Void = { try? await Task.sleep(for: .seconds(1)) }
 
         public init(client: @escaping @Sendable (Relay) -> RelayClient = { RelayClient(relay: $0) },
                     keyLines: @escaping () -> [String: String] = Keys.lines, checkContext: @escaping () -> CheckContext = { Store.checkContext() },
-                    app: @escaping @Sendable () -> AppBuild?, topic: String, deviceName: String,
+                    app: @escaping @Sendable () -> AppBuild?, topic: String, gateway: PushGateway? = nil, deviceName: String,
                     now: @escaping @Sendable () -> Date = { Date() }) {
             self.client = client
             self.keyLines = keyLines
             self.checkContext = checkContext
             self.app = app
             self.topic = topic
+            self.gateway = gateway
             self.deviceName = deviceName
             self.now = now
+        }
+
+        /// The services of the app. The push service is the one that this build has in its `info`.
+        public static func ofApp(info: [String: Any] = Bundle.main.infoDictionary ?? [:], app: @escaping @Sendable () -> AppBuild?, topic: String, deviceName: String) -> Services {
+            Services(app: app, topic: topic, gateway: PushGateway(info: info), deviceName: deviceName)
         }
     }
 
@@ -46,12 +56,16 @@ public final class PhoneEngine: ObservableObject {
     /// Why each kind of call failed last, by rk. No entry: the last call worked, or there was none.
     @Published public private(set) var pollFaults: [String: RelayFault] = [:]
     @Published public private(set) var pushFaults: [String: RelayFault] = [:]
+    /// The relays that get no ticket, because too many others have a notification key.
+    private var tooMany: Set<String> = []
     @Published public private(set) var keyFaults: [String: RelayFault] = [:]
     @Published public private(set) var statuses: [String: (status: RelayStatus, at: Date)] = [:]
     /// The relays that are being removed. Nothing else asks them.
     @Published public private(set) var removing: Set<String> = []
 
-    private let services: Services
+    let services: Services
+    /// This build has a push service.
+    public var hasGateway: Bool { services.gateway != nil }
     private var lastKeyTry = Date.distantPast
     private var lastPushTry = Date.distantPast
     private var lastAnswers: [String: Date] = [:]
@@ -88,7 +102,7 @@ public final class PhoneEngine: ObservableObject {
         pushes = RelayLane(paired: paired, ask: { [weak self, forced] r in
             let c = client(r), status = try await c.status()
             await self?.took(status, from: r)
-            try await c.syncPush(status.push, app: services.app(), topic: services.topic, force: forced.take(r.rk), now: services.now())
+            try await c.syncPush(status.push, app: services.app(), topic: services.topic, gateway: services.gateway, force: forced.take(r.rk), now: services.now())
         }, took: { [weak self] in self?.tookPush($0, $1) })
     }
 
@@ -115,6 +129,24 @@ public final class PhoneEngine: ObservableObject {
         lastKeyTry = .distantPast
         lastPushTry = .distantPast
         await refresh()
+    }
+
+    /// Runs as long as the app is in front. Every 4 seconds it calls `look`, and asks the relays again.
+    ///
+    /// `ask`: opens the question about the push service. `isFree`: nothing else is on the screen.
+    public func stayInFront(look: () -> Void, isFree: () -> Bool, ask: (Relay, BannerOffer) -> Void) async {
+        Task { await cameToFront() }
+        var seconds = 0
+        while !Task.isCancelled {
+            await services.pause()
+            seconds += 1
+            sweep()
+            guard seconds % 4 == 0, !Task.isCancelled else { continue }
+            look()
+            if isFree(), let r = relayToAsk { ask(r, .gateway) }
+            // The next look comes in time, so nothing waits for a slow relay.
+            Task { await refresh(again: false) }
+        }
     }
 
     private func startDue() {
@@ -224,12 +256,27 @@ public final class PhoneEngine: ObservableObject {
         await pushes.run(rks, again: again)
     }
 
-    /// The owner's answer for one relay.
-    public func setBanners(_ on: Bool, rk: String) async {
+    /// The owner's answer for one relay. `asked`: what the question offered. Nil: no question, for example `Turn off`.
+    ///
+    /// A yes counts only for the path that the question was about. A no turns every path off, but a question that
+    /// did not offer the push service does not answer that one.
+    public func setBanners(_ on: Bool, rk: String, asked: BannerOffer? = nil) async {
         guard Store.relay(rk: rk) != nil else { return }
         objectWillChange.send()
-        Store.setBanners(on, rk)
+        let offer = asked ?? self.offer(rk)
+        if on {
+            Store.setBanners(true, rk, by: offer?.path ?? .direct)
+        } else {
+            Store.setBanners(false, rk)
+            if offer == .gateway || Store.banners(rk, by: .gateway) != nil { Store.setBanners(false, rk, by: .gateway) }
+        }
         await pushes.run([rk], again: true)
+    }
+
+    /// The owner closed a question with no answer. The one about the push service comes by itself, so this is a
+    /// `Not now`. Else it would come again.
+    public func closedQuestion(_ offer: BannerOffer, rk: String) async {
+        if offer == .gateway { await setBanners(false, rk: rk, asked: offer) }
     }
 
     /// `Send now`: also when it was sent a moment ago.
@@ -239,13 +286,27 @@ public final class PhoneEngine: ObservableObject {
     }
 
     public func banners(_ rk: String) -> BannerState {
-        let s = statuses[rk]
-        return .of(choice: Store.banners(rk), status: s?.status, at: s?.at, sent: Store.pushSent(rk), token: Store.apnsToken,
-                   env: Store.apnsEnv, topic: services.topic)
+        let s = statuses[rk], path = path(rk)
+        var ticketTo: String?
+        if let key = s?.status.push?.pushKey, let g = services.gateway { ticketTo = TicketSent.name(pushKey: key, gateway: g) }
+        let state = BannerState.of(offer(rk), path: path, choice: Store.banners(rk, by: path), status: s?.status, at: s?.at, sent: Store.pushSent(rk),
+                                   token: Store.apnsToken, env: Store.apnsEnv, ticketTo: ticketTo, now: services.now())
+        return state == .noAddress && path == .gateway && tooMany.contains(rk) ? .tooMany : state
+    }
+
+    private func path(_ rk: String) -> BannerPath {
+        .of(offer(rk), gatewayChoice: Store.banners(rk, by: .gateway), sent: Store.pushSent(rk), gateway: services.gateway)
+    }
+
+    /// A relay that offers the push service, and whose owner never answered that question. This is so when the relay
+    /// got the service after the pairing. The question does not come while a request waits.
+    public var relayToAsk: Relay? {
+        guard waiting.open.isEmpty else { return nil }
+        return relays.first { !removing.contains($0.rk) && offer($0.rk) == .gateway && Store.banners($0.rk, by: .gateway) == nil }
     }
 
     /// What a relay can do about banners, from its own last answer. Nil: it never gave one.
-    public func offer(_ rk: String) -> BannerOffer? { statuses[rk].map { .of($0.status.push, topic: services.topic) } }
+    public func offer(_ rk: String) -> BannerOffer? { statuses[rk].map { .of($0.status.push, topic: services.topic, gateway: services.gateway) } }
 
     private func took(_ status: RelayStatus, from relay: Relay) {
         guard Store.relay(rk: relay.rk) != nil else { return }
@@ -255,9 +316,12 @@ public final class PhoneEngine: ObservableObject {
     private func tookPush(_ relay: Relay, _ answer: Result<Void, Error>) {
         let now = services.now(), rk = relay.rk
         switch answer {
-        case .success: pushFaults[rk] = nil
+        case .success:
+            tooMany.remove(rk)
+            pushFaults[rk] = nil
         case .failure(let error):
             if error is CancellationError { return }
+            if error is TooManyRelays { tooMany.insert(rk) } else { tooMany.remove(rk) }
             pushFaults[rk] = fault(error, after: pushFaults[rk], at: now)
         }
         Store.noteMissing(\.addressMissing, banners(rk) == .noAddress, rk: rk, at: now)
@@ -272,7 +336,7 @@ public final class PhoneEngine: ObservableObject {
         let states = relays.map { r in
             let rk = r.rk, record = records[rk]
             return RelayState(relay: r, isChecked: checked.contains(rk), fault: pollFaults[rk], lastAnswer: lastAnswers[rk] ?? record?.lastAnswer,
-                              banners: banners(rk), addressMissing: record?.addressMissing, keysMissing: record?.keysMissing,
+                              banners: banners(rk), bannersByService: path(rk) == .gateway, addressMissing: record?.addressMissing, keysMissing: record?.keysMissing,
                               keyFault: keyFaults[rk], unsentKeys: r.keysStale == true ? record?.unsentKeys(lines) : nil, status: statuses[rk]?.status,
                               hasAsked: record?.firstRequest != nil || asked.contains(rk))
         }
@@ -322,7 +386,7 @@ public final class PhoneEngine: ObservableObject {
         // The owner does not wait for the other relays.
         Task { await syncPush() }
         Task { await refresh() }
-        return (relay, .of(res.push, topic: services.topic))
+        return (relay, .of(res.push, topic: services.topic, gateway: services.gateway))
     }
 
     // MARK: Removing
@@ -376,6 +440,7 @@ public final class PhoneEngine: ObservableObject {
         statuses[rk] = nil
         pollFaults[rk] = nil
         pushFaults[rk] = nil
+        tooMany.remove(rk)
         keyFaults[rk] = nil
     }
 }

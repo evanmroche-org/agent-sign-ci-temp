@@ -259,6 +259,7 @@ public struct SampleState: Equatable {
     banner.ended iphone no
     banner.nofetch iphone no
     banner.timeout iphone no
+    banner.keepon iphone no
     banner.unpaired iphone no
     banner.empty iphone no
     banner.raw iphone no
@@ -599,13 +600,24 @@ public struct SampleState: Equatable {
     sheet.banners.direct iphone no
     sheet.banners.none iphone no
     sheet.banners.direct.ax3 iphone no
+    sheet.banners.direct.switch iphone no
+    sheet.banners.direct.switch.on iphone no
+    sheet.banners.older.switch iphone no
+    sheet.banners.gateway iphone no
+    sheet.banners.gateway.way iphone no
+    sheet.banners.gateway.ax3 iphone no
     detail.banners.on iphone no
+    detail.banners.on.service iphone no
     detail.banners.off iphone no
     detail.banners.none iphone no
     detail.banners.noaddress iphone no
+    detail.banners.noaddress.service iphone no
+    detail.banners.toomany iphone no
     detail.banners.failing iphone no
     detail.banners.failing.page iphone no
+    detail.banners.failing.page.service iphone no
     detail.banners.change iphone no
+    detail.banners.change.service iphone no
     home.nobanners iphone no
     settings.phone.testflight mac no
     settings.phone.ask mac no

@@ -151,7 +151,8 @@ profiles="AGENT_SIGN_PROFILE_APP AGENT_SIGN_PROFILE_SERVICE AGENT_SIGN_PROFILE_C
 unset AGENT_SIGN_TEAM_ID AGENT_SIGN_BUNDLE_ID AGENT_SIGN_APP_GROUP AGENT_SIGN_KEY_PREFIX AGENT_SIGN_URL_SCHEME AGENT_SIGN_DEVICE
 # XcodeGen leaves ${NAME} in the project when NAME is not set, so these are at least empty.
 links="AGENT_SIGN_PRIVACY_URL AGENT_SIGN_SUPPORT_URL"
-for v in AGENT_SIGN_APPLE_ID $profiles $links; do export "$v="; done
+gateway="AGENT_SIGN_PUSH_GATEWAY AGENT_SIGN_PUSH_GATEWAY_KEY"
+for v in AGENT_SIGN_APPLE_ID $profiles $links $gateway; do export "$v="; done
 n=0
 while IFS= read -r line || [ -n "$line" ]; do
   n=$((n + 1))
@@ -163,7 +164,7 @@ while IFS= read -r line || [ -n "$line" ]; do
   case "$key" in
     AGENT_SIGN_TEAM_ID|AGENT_SIGN_BUNDLE_ID|AGENT_SIGN_APP_GROUP|AGENT_SIGN_KEY_PREFIX|AGENT_SIGN_URL_SCHEME|AGENT_SIGN_DEVICE) ;;
     AGENT_SIGN_APPLE_ID|AGENT_SIGN_PROFILE_APP|AGENT_SIGN_PROFILE_SERVICE|AGENT_SIGN_PROFILE_CONTENT) ;;
-    AGENT_SIGN_PRIVACY_URL|AGENT_SIGN_SUPPORT_URL) ;;
+    AGENT_SIGN_PRIVACY_URL|AGENT_SIGN_SUPPORT_URL|AGENT_SIGN_PUSH_GATEWAY|AGENT_SIGN_PUSH_GATEWAY_KEY) ;;
     *) die 12 "$envfile line $n: unknown key '$key'" ;;
   esac
   [ "$line" != "$key" ] || die 12 "$envfile line $n: expected KEY=value"
@@ -196,6 +197,19 @@ for v in $links; do
   [ -n "${!v}" ] || die 12 "$envfile does not set $v. An app for the App Store needs it"
   [[ ! "${!v}" =~ ^https://([^/]*\.)?example\.(com|org|net)([:/?#]|$) ]] || die 12 "$v in $envfile is still the example"
 done
+# The push service: both settings or none. The relay has the same rule for the host name.
+AGENT_SIGN_PRIVACY_FOLDER=App
+if [ -n "$AGENT_SIGN_PUSH_GATEWAY$AGENT_SIGN_PUSH_GATEWAY_KEY" ]; then
+  for v in $gateway; do [ -n "${!v}" ] || die 12 "$envfile does not set $v. Set both settings of the push service, or none"; done
+  label='[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?'
+  { [[ "$AGENT_SIGN_PUSH_GATEWAY" =~ ^$label(\.$label)*$ ]] && [ ${#AGENT_SIGN_PUSH_GATEWAY} -le 253 ]; } ||
+    die 12 "AGENT_SIGN_PUSH_GATEWAY '$AGENT_SIGN_PUSH_GATEWAY' is not a host name in small letters"
+  { [[ "$AGENT_SIGN_PUSH_GATEWAY_KEY" =~ ^(0|[1-9][0-9]{0,2}):[A-Za-z0-9+/]{43}=$ ]] && [ "${AGENT_SIGN_PUSH_GATEWAY_KEY%%:*}" -le 255 ]; } ||
+    die 12 "AGENT_SIGN_PUSH_GATEWAY_KEY is not <key ID>:<b64 of the 32 bytes of the public key>"
+  # The manifest of an app that gives the push address to the publisher.
+  AGENT_SIGN_PRIVACY_FOLDER=Gateway
+fi
+export AGENT_SIGN_PRIVACY_FOLDER
 export AGENT_SIGN_TEAM_ID AGENT_SIGN_BUNDLE_ID AGENT_SIGN_APP_GROUP AGENT_SIGN_KEY_PREFIX AGENT_SIGN_URL_SCHEME
 
 # check_app <app or ipa> [--unsigned]: stops when it fails. Then $info has the versions, as JSON.

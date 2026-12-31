@@ -145,7 +145,14 @@ with that. Run the setup again to correct it. With `--env`, make the file with t
 
 ## Push
 
-Without push the relay works, but a request waits in the app until you open it.
+Without push the relay works, but a request waits in the app until you open it. There are two ways to turn
+it on. A relay uses only one of them, and never changes from one to the other by itself.
+
+- **Your own APNs key**, for an app that you built yourself. Follow the steps below.
+- **The push service of the app's publisher**, for the app from the App Store. See
+  "Push through the push service".
+
+For your own key:
 
 1. In your Apple Developer account, make an APNs key (Certificates, Identifiers & Profiles, Keys).
    Apple lets you download the `.p8` file once. The key must cover the environment of your app:
@@ -181,8 +188,8 @@ Without push the relay works, but a request waits in the app until you open it.
 
 5. Make a request with the app closed. The phone must show a notification.
 
-`agent-sign health` does not report a config with no `apns` block, because push is optional. The
-journal then has `apns: off, no apns block in the config`. An unknown field or a syntax error in the
+`agent-sign health` does not report a config with no `apns` block and no `push_gateway`, because push is
+optional. The journal then has `apns: off, no apns block in the config`. An unknown field or a syntax error in the
 config stops the relay, and the journal names it.
 
 The relay must reach `api.push.apple.com` (TestFlight and the App Store) or
@@ -217,6 +224,64 @@ the builds from Xcode, and the main key serves TestFlight and the App Store. On 
 
 When you remove the key file, remove the drop-in too. Else the relay does not start.
 
+### Push through the push service
+
+Only the publisher of the app can send pushes to it. So the relay gives each banner to the publisher's push
+service, and the service gives it to Apple. You need no Apple account and no key. The app must come from
+the App Store or TestFlight, and must be built with the same push service.
+
+1. Update the relay first. Check with `sudo agent-sign status` that the new version runs.
+2. Add this line to the config, with the host that the publisher names. Remove the `apns` block if there is one:
+
+   ```json
+   "push_gateway": "https://push.example.com",
+   ```
+
+3. Restart and check:
+
+   ```sh
+   sudo systemctl restart agent-sign && sleep 2
+   sudo agent-sign health
+   sudo journalctl -u agent-sign -n 5 | grep push
+   ```
+
+   The journal has `push: through the push service https://push.example.com`.
+
+4. Open the app and turn on banners for this relay. Until then, `health` can say `no banners for "<device>"`.
+5. Make a request with the app closed. The phone must show a notification.
+
+**Before a rollback, remove `push_gateway` and restart the relay.** An older relay refuses a config field
+that it does not know, and does not start. The pairing stays. When an older relay writes `pairing.json`, it
+removes the push key and the ticket. After the next update, add the line again and open the app once.
+
+The phone gives the relay a sealed ticket in place of its push address. When you add `push_gateway`, the relay
+removes the push addresses that it has. A ticket ends after 90 days, and the app renews it when you open it.
+`health` warns 14 days before the end.
+
+What the push service can see:
+
+| It sees | It does not see |
+|---------|-----------------|
+| The IP address of the relay, and the time of each push | The relay's name, URL, and ID |
+| The push address of the phone, from the ticket | The device's name |
+| A push key, which is different for each paired phone | The request: its ID, command, user, server, and data |
+| When the request expires | Your answer |
+
+The request ID and the relay ID are in the push, but sealed with a key that only the phone and the relay have.
+The service cannot sign or approve anything. It can hold back a banner or repeat an old one. The
+card in the app always comes from your relay.
+
+A banner stays on the phone after you answer on another device, until the app or its extension runs again.
+
+The relay must reach the push service on port 443. It follows no redirect. `agent-sign health` finds these problems:
+
+| Line | What to do |
+|------|------------|
+| `banners for "<device>" end at <time>` | Open the app on the device. |
+| `the push service does not answer since <time>` | Check the host in `push_gateway`, the DNS, and the firewall. |
+| `... the clock of this relay is wrong` | Set the clock, for example with `sudo timedatectl set-ntp true`. |
+| `push to device "<device>" is off since <time>` | Open the app on the device. |
+
 ## The config
 
 `/etc/agent-sign/config.json` on Linux, `~/.config/agent-sign/config.json` on macOS. Restart the relay
@@ -231,6 +296,7 @@ after a change.
 | `local_url` | none | macOS only. The loopback address in `listen`, for the desk on the same Mac. |
 | `apns` | none | `key_file`, `key_id`, `team_id`, and `topic`. All must be set. |
 | `apns.sandbox` | none | `key_file` and `key_id` of a key for builds from Xcode. Both must be set. |
+| `push_gateway` | none | The push service of the app's publisher: `https://` and a host name in small letters, with no port or path. Not together with `apns`. |
 | `ntfy_url` | none | An ntfy topic for alerts. Treat the URL as a password. Only the relay and root can read this file, and the relay never logs the URL. |
 | `timeout_seconds` | 60 | How long a request waits for an answer. It must be from 10 to 70, because the clients stop after 75 seconds. With another value the relay does not start. |
 | `rate.max`, `rate.window_seconds` | 20, 600 | The most requests in a window. One user gets half. |
@@ -239,7 +305,8 @@ A name or URL that the app refuses does not stop the relay. The relay logs a war
 `agent-sign health` reports it, and `agent-sign pair` refuses to make a link.
 
 The relay sends an ntfy message in these cases: too many requests in total or from one user, 3
-failed pushes in a row to one device, or a push token that Apple refuses.
+failed pushes in a row to one device, or a push token or
+ticket that ended.
 
 ## Automatic updates (Linux)
 

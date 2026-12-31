@@ -164,9 +164,12 @@ func serve(cfgPath, stateDir, runDir, updateState string, agentMode os.FileMode)
 	}
 	s.Version, s.Commit = version, commit
 	s.UpdateState, s.UpdateRequest = updateState, filepath.Join(runDir, "update-request")
-	if cfg.APNs != nil {
+	switch {
+	case cfg.APNs != nil:
 		s.Push, s.PushProblem = newPusher(*cfg.APNs, logger)
-	} else {
+	case cfg.PushGateway != "":
+		logger.Printf("push: through the push service %s", cfg.PushGateway)
+	default:
 		logger.Printf("apns: off, no apns block in the config")
 	}
 

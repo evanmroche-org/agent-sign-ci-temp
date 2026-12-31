@@ -455,6 +455,7 @@ Each developer's settings live in one file, `~/.config/agent-sign/build.env` (or
 | `AGENT_SIGN_DEVICE` | no | | Your iPhone's UDID, for an install from Xcode (`xcrun devicectl list devices`) |
 | `AGENT_SIGN_PROFILE_APP`, `AGENT_SIGN_PROFILE_SERVICE`, `AGENT_SIGN_PROFILE_CONTENT` | no | Xcode makes them | The name or UUID of the App Store profile of the app and of each extension. Set all three or none. |
 | `AGENT_SIGN_PRIVACY_URL`, `AGENT_SIGN_SUPPORT_URL` | for `archive` | | The `https` pages behind the privacy and support links in the app's settings |
+| `AGENT_SIGN_PUSH_GATEWAY`, `AGENT_SIGN_PUSH_GATEWAY_KEY` | no | no push service | The host name of the publisher's push service, and its public key as `<key ID>:<b64 key>`. Set both or none. With both, the app declares in its privacy manifest that it collects a device ID. |
 | `AGENT_SIGN_APPLE_ID` | for `upload` | | The number of the app in App Store Connect (App Information, Apple ID) |
 
 None of these is a secret. Never put a key, an issuer ID, or a password in this file.
@@ -562,6 +563,7 @@ Agent Sign Desk does these steps for you
 | `App/` | The app: waiting requests, relays, keys, trusted hosts, history. |
 | `Service/` | Notification service extension: opens the sealed push, fetches and checks the request, writes the banner. |
 | `Content/` | Notification content extension: the card, Approve with Face ID, Deny. |
+| `Gateway/` | The privacy manifest of the app in a build with a push service. `App/` has the one for a build without it. |
 | `desk/` | The scripts and files that bundle and install Agent Sign Desk. |
 | `ui/`, `tools/`, `UITests/` | The checks of the screens. See [Pictures of the screens](#pictures-of-the-screens). |
 | `build.sh`, `check-app.sh` | Build, install, check, and upload the iPhone app. |

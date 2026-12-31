@@ -67,7 +67,7 @@ struct RelayPage: View {
             }
         }
         .modifier(RemoveQuestion(words: RelayPageModel.removeQuestion(page.name), isAsking: asking(.remove)) { act(.remove) })
-        .modifier(RemoveQuestion(words: RelayPageModel.bannersOffQuestion(page.name), button: "Turn off", isAsking: asking(.bannersOff)) { act(.turnBannersOff) })
+        .modifier(RemoveQuestion(words: RelayPageModel.bannersOffQuestion(page.name, byService: page.bannersByService), button: "Turn off", isAsking: asking(.bannersOff)) { act(.turnBannersOff) })
     }
 
     private func asking(_ q: Question) -> Binding<Bool> { Binding(get: { asks == q }, set: { if !$0, asks == q { asks = nil } }) }
@@ -92,7 +92,10 @@ struct RelayPage: View {
             switch isRemoving ? nil : page.bannerAction {
             case .turnOn?: ActionRow("Turn on…") { act(.turnBannersOn) }
             case .askToTurnOff?: ActionRow("Turn off…") { asks = .bannersOff }
-            case .sendAddress?: ActionRow("Send now") { act(.sendAddress) }
+            case .sendAddress?:
+                ActionRow("Send now") { act(.sendAddress) }
+                // A relay that always says that it has no address must not get one again and again.
+                ActionRow("Turn off…") { asks = .bannersOff }
             case .openSettings?: ActionRow(CardText.turnOnInSettings) { act(.openSettings) }
             case nil: EmptyView()
             }
@@ -108,17 +111,19 @@ struct FailingBannersView: View {
     let rk: String
 
     var body: some View {
-        FailingBannersPage(relay: model.engine.relays.first { $0.rk == rk }?.name ?? "the relay") { Task { await model.engine.sendAddress(rk: rk) } }
+        FailingBannersPage(relay: model.engine.relays.first { $0.rk == rk }?.name ?? "the relay",
+                           byService: model.home().relays.first { $0.id == rk }?.bannersByService == true) { Task { await model.engine.sendAddress(rk: rk) } }
     }
 }
 
 /// What to do when the last banner did not go out.
 struct FailingBannersPage: View {
     let relay: String
+    var byService = false
     let sendAddress: () -> Void
 
     var body: some View {
-        let steps = RelayPageModel.failingHelp(relay)
+        let steps = RelayPageModel.failingHelp(relay, byService: byService)
         PageList(title: "Banners", isInline: true) {
             BareSection {
                 VStack(alignment: .leading, spacing: Theme.Space.s) {

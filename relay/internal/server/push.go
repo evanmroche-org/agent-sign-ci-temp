@@ -8,17 +8,19 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/evanmroche/agent-sign/relay/internal/pushwire"
 )
 
 // Push modes and states.
 const (
-	pushDirect = "direct" // the relay sends to Apple itself
-	pushNone   = "off"    // the config has no apns block. Also the state then.
+	pushDirect  = "direct"  // the relay sends to Apple itself
+	pushGateway = "gateway" // the relay sends through the push service
+	pushNone    = "off"     // the config has neither. Also the state then.
 
 	pushOK        = "ok"
-	pushNoAddress = "no_address" // no token, Apple said that it is dead, or no notification key
+	pushNoAddress = "no_address" // no token or ticket, Apple said that it is dead, or no notification key
 	pushFailing   = "failing"    // the last push failed
 )
 
@@ -27,7 +29,12 @@ type PushInfo struct {
 	Mode string `json:"mode"`
 	// Topic is the bundle ID of the app that this relay can push to.
 	Topic string `json:"topic,omitempty"`
-	State string `json:"state"`
+	// Host is the push service, and PushKey the key that the relay signs its calls with, b64.
+	Host    string `json:"host,omitempty"`
+	PushKey string `json:"push_key,omitempty"`
+	State   string `json:"state"`
+	// Ends is when the ticket ends, or 0 with no ticket. It is there only for the push service.
+	Ends  *int64 `json:"ends,omitempty"`
 	Error string `json:"error"` // why the last push failed, or ""
 }
 
@@ -81,6 +88,17 @@ func parseNotifyKey(s string) ([]byte, error) {
 
 // pushInfoLocked describes the push to d.
 func (s *Server) pushInfoLocked(d *Device) PushInfo {
+	if s.gateway != nil {
+		ends := d.TicketEnds
+		info := PushInfo{Mode: pushGateway, Host: s.gateway.host, PushKey: d.pushKey(), State: pushOK, Ends: &ends}
+		if p := s.pushes[d.Device]; p != nil && p.reason != "" {
+			info.State, info.Error = pushFailing, p.reason
+		}
+		if !s.hasAddress(d) {
+			info.State = pushNoAddress
+		}
+		return info
+	}
 	if s.cfg.APNs == nil {
 		return PushInfo{Mode: pushNone, State: pushNone}
 	}
@@ -103,17 +121,22 @@ func (s *Server) pushInfoLocked(d *Device) PushInfo {
 // pushProblemsLocked lists what is wrong with the push to d.
 func (s *Server) pushProblemsLocked(d *Device) []string {
 	var out []string
-	if s.cfg.APNs != nil && d.APNsToken == "" && d.PushOff == nil && !d.NoBanners && d.APNsEnv == "production" {
+	if (s.cfg.APNs != nil || s.gateway != nil) && !s.hasAddress(d) && d.PushOff == nil && !d.NoBanners && d.APNsEnv == "production" {
 		// The desk never has a token. It says "development", so it does not get here.
 		out = append(out, fmt.Sprintf("no banners for %q: the app has not sent its address", d.Device))
+	}
+	if s.gateway != nil && s.hasAddress(d) && d.TicketEnds-s.Now().Unix() <= int64(ticketWarning/time.Second) {
+		out = append(out, fmt.Sprintf("banners for %q end at %s: open the app on the device", d.Device, minuteUTC(time.Unix(d.TicketEnds, 0))))
 	}
 	p := s.pushes[d.Device]
 	if p == nil || p.reason == "" {
 		return out
 	}
-	at := p.at.UTC().Format("2006-01-02 15:04Z")
+	at := minuteUTC(p.at)
 	switch {
-	case d.APNsToken == "":
+	case s.gateway != nil && !s.hasAddress(d):
+		return append(out, fmt.Sprintf("push to device %q is off since %s: %s. Open the app on the device. If this line stays, pair the device again", d.Device, at, p.reason))
+	case !s.hasAddress(d):
 		return append(out, fmt.Sprintf("push to device %q is off since %s: %s. Open the app on the device. If this line stays, check the apns block in the config, then pair the device again", d.Device, at, p.reason))
 	case s.cfg.APNs != nil && s.cfg.APNs.Sandbox == nil && d.APNsEnv == "development" && strings.Contains(p.reason, "BadEnvironmentKey"):
 		// Apple's page has BadEnvironmentKeyIdInToken. The servers also send BadEnvironmentKeyInToken.

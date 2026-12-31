@@ -5,6 +5,13 @@ The newest changes are at the top. A release is a signed commit on `main` with t
 release gets fixes.
 
 ## Next release
+- **Banners without an Apple key.** A relay with no Apple key can send banners through the push service of the app's
+  publisher. The app must be built with the same service.
+  - **On the relay:** update it, then add `push_gateway` to its config. Remove the setting before a rollback.
+  - **In the app:** it asks first, and says what the push service sees. Open the app at least once in 90 days to keep the
+    banners on. A banner tells you when it is time.
+- **Turn off banners at any time.** The page of a relay has **Turn off…** also when the relay does not have the push
+  address.
 
 - **Logins at the Mac.** While you use the Mac, the relay lists its login keys first. So `ssh` asks the Mac before the
   iPhone when the server accepts both. Away from the Mac, `ssh` asks the iPhone first, as before.

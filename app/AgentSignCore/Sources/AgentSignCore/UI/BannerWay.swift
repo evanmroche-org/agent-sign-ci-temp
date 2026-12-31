@@ -11,9 +11,10 @@ public struct BannerWay: View {
 
     private let stations: [Station]
 
-    public init(relay: String) {
-        stations = [
-            Station(symbol: .relay, name: relay, does: "Locks the request, so that only this iPhone can read it"),
+    /// `byService`: the push service stands between the relay and Apple.
+    public init(relay: String, byService: Bool = false) {
+        let service = Station(symbol: .pushService, name: "Push service", does: "Passes it on. Cannot read it")
+        stations = [Station(symbol: .relay, name: relay, does: "Locks the request, so that only this iPhone can read it")] + (byService ? [service] : []) + [
             Station(symbol: .notifications, name: "Apple", does: "Delivers it. Cannot read it"),
             Station(symbol: .iPhone, name: "This iPhone", does: "Unlocks it and checks it"),
         ]

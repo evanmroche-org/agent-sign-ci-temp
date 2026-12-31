@@ -204,13 +204,18 @@ public struct RelayClient {
     struct TokenBody: Encodable {
         var apnsToken, apnsEnv: String
         var notifyKey: Data?
+        var ticket: Data?
+        var ticketEnds: Int?
         var app: AppBuild?
-        enum CodingKeys: String, CodingKey { case apnsToken = "apns_token", apnsEnv = "apns_env", notifyKey = "notify_key", app }
+        enum CodingKeys: String, CodingKey {
+            case apnsToken = "apns_token", apnsEnv = "apns_env", notifyKey = "notify_key", ticket, ticketEnds = "ticket_ends", app
+        }
     }
 
-    /// `token`: empty for no banners. `notifyKey` seals what the relay puts in its pushes.
-    public func sendToken(_ token: String, env: String, notifyKey: Data? = nil, app: AppBuild? = nil) async throws {
-        let body = TokenBody(apnsToken: token, apnsEnv: env, notifyKey: notifyKey, app: app)
+    /// `token`: empty for no banners, and with a ticket. `notifyKey` seals what the relay puts in its pushes.
+    /// `ticket`: for a relay that sends through the push service.
+    public func sendToken(_ token: String, env: String, notifyKey: Data? = nil, ticket: (sealed: Data, ends: Int)? = nil, app: AppBuild? = nil) async throws {
+        let body = TokenBody(apnsToken: token, apnsEnv: env, notifyKey: notifyKey, ticket: ticket?.sealed, ticketEnds: ticket?.ends, app: app)
         _ = try await confirmed("POST", "/v1/token", body: try JSONEncoder().encode(body))
     }
 

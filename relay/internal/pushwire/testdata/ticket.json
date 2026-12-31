@@ -1,0 +1,17 @@
+{
+  "host": "push.example.com",
+  "key_id": 7,
+  "private": "a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=",
+  "public": "hGL7PweY+f4sOfOCO7Qc0+/+cLtcgXNb5GoUMTXFhFQ=",
+  "now": 1797465600,
+  "secret": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+  "want": {
+    "v": 1,
+    "tok": "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a",
+    "pk": "O2onvM62pC1io6jQKm8Nc2UyFXcd4kOmOsBIoYtZ2ik=",
+    "id": "AAAAAAAAAAAAAAAAAAAAAA",
+    "exp": 1805241600,
+    "rev": "Zmh6rfhivXdsj8GLjp+OIAiXFIVu4jOzkCpZHQ1fKSU="
+  },
+  "sealed": "B5RLzaDKFGFP5zAUyznS/plTYkF30k0w1ETFIeOxNA5k1vhtkanh2fkWo/fe1zzwTWwr2V8pl8oLJUkJtkc+k7tAVjedXrg3/Xj5MReOQ/1llj/5LnDrwSQmk9wy1m83yM/638AR253K0teW2B8wx5xGr7YWvTRCWWo8CyT5XnjZLSNpfVTIfy0BA2/UVZkY88V4DnIiuuYsAJKfdXV0KYJqgXgSnoFeTh1BG3dWLtvHuE1W7pbMDBXEWI4kzfXxfvnI4iVa+dnTU07kzoR0Ot4G7cGWANfjVljo5050owquMcCqJb135LCKjB56MAfDnIQiV4ZXz2qU4S1sVMgi3nFPrjIFpXCvySNR+roI2AqO21ubKKIW6+A6L52/0E87Y/TrBq58X3NWj/dYxbhQh+9pDD325ZSownR//h6waQls6HSXjCkrhsDj3YSg57G4fCXlugnCA/3Zpstdkj9aOCqtWsJoc1nUG7EmtZPiOR6Xc1C91tJcp8n89BJrWyFGIZveg798UYYjghRqKZMZOHgxCnoJLqt8cgZNnmuwDLzAhYQsgHMpQS49JKSkHqe217FMpEO7y9v5Hkb7UX7yrnkLVttkRnNOxuSz89iNRhT88MKsUzVm6Ifgkd74p2PzHz2GS89Wpku8S/RzdYTIXRf0wJntyw2RQYUgz035mkqgWcsWtSgBTmOXat/LF1RZ1YR7TfohcPiGJ/PXofXruM2D4iXdU9m1baD4NVQd+jF1"
+}

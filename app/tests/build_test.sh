@@ -11,7 +11,7 @@ unset AGENT_SIGN_UPLOAD_SHA256 AGENT_SIGN_ASC_KEY_ID AGENT_SIGN_ASC_ISSUER API_P
 export TMPDIR="$T/tmp" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 mkdir -p "$TMPDIR" "$T/stub" "$T/tree/app" "$T/tree/relay/deploy" "$T/ctl" "$HOME/.config/agent-sign"
 cp "$here/build.sh" "$here/check-app.sh" "$here/build.env.example" "$T/tree/app/"
-for d in App Service Content; do
+for d in App Service Content Gateway; do
   mkdir "$T/tree/app/$d"
   cp "$here/$d/PrivacyInfo.xcprivacy" "$T/tree/app/$d/"
   echo "import UIKit" > "$T/tree/app/$d/A.swift"
@@ -30,7 +30,7 @@ S
 stub xcodegen <<'S'
 mkdir -p App
 echo '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict/></plist>' > App/AgentSign.entitlements
-echo "xcodegen $AGENT_SIGN_BUNDLE_ID profiles '${AGENT_SIGN_PROFILE_APP-not set}' '${AGENT_SIGN_PROFILE_SERVICE-not set}' '${AGENT_SIGN_PROFILE_CONTENT-not set}' links '${AGENT_SIGN_PRIVACY_URL-not set}' '${AGENT_SIGN_SUPPORT_URL-not set}'" >> "$T/log"
+echo "xcodegen $AGENT_SIGN_BUNDLE_ID profiles '${AGENT_SIGN_PROFILE_APP-not set}' '${AGENT_SIGN_PROFILE_SERVICE-not set}' '${AGENT_SIGN_PROFILE_CONTENT-not set}' links '${AGENT_SIGN_PRIVACY_URL-not set}' '${AGENT_SIGN_SUPPORT_URL-not set}' push '${AGENT_SIGN_PUSH_GATEWAY-not set}' '${AGENT_SIGN_PUSH_GATEWAY_KEY-not set}' manifest '${AGENT_SIGN_PRIVACY_FOLDER-not set}'" >> "$T/log"
 S
 stub security <<'S'
 cat "$T/ctl/identity"
@@ -257,11 +257,32 @@ for v in http://example.com example.com 'https://' 'https://example.com/a b' 'ht
   good; echo "AGENT_SIGN_SUPPORT_URL=$v" >> "$env"
   want 12 "is not an https address" "the page $v" build
 done
+# The push service: both settings or none.
+push_key=7:hGL7PweY+f4sOfOCO7Qc0+/+cLtcgXNb5GoUMTXFhFQ=
+good
+AGENT_SIGN_PUSH_GATEWAY=push.example.net AGENT_SIGN_PRIVACY_FOLDER=Gateway want 0 "" "a build with no push service" build
+logged "with an empty push service and the plain manifest" "push '' '' manifest 'App'"
+good; printf 'AGENT_SIGN_PUSH_GATEWAY=push.example.com\nAGENT_SIGN_PUSH_GATEWAY_KEY=%s\n' "$push_key" >> "$env"
+want 0 "" "a build with a push service" build
+logged "with its host, its key, and its manifest" "push 'push.example.com' '$push_key' manifest 'Gateway'"
+good; echo "AGENT_SIGN_PUSH_GATEWAY=push.example.com" >> "$env"
+want 12 "does not set AGENT_SIGN_PUSH_GATEWAY_KEY. Set both" "a push service with no key" build
+good; echo "AGENT_SIGN_PUSH_GATEWAY_KEY=$push_key" >> "$env"
+want 12 "does not set AGENT_SIGN_PUSH_GATEWAY. Set both" "a key with no push service" build
+for v in https://push.example.com Push.example.com push.example.com:443 push.example.com/ -a.example.com a..com "$(printf 'a.%.0s' {1..127})a"; do
+  good; printf 'AGENT_SIGN_PUSH_GATEWAY=%s\nAGENT_SIGN_PUSH_GATEWAY_KEY=%s\n' "$v" "$push_key" >> "$env"
+  want 12 "is not a host name in small letters" "the push service ${v:0:40}" build
+done
+for v in "${push_key#*:}" "256:${push_key#*:}" "07:${push_key#*:}" 7:AAAA "$push_key=" "7 ${push_key#*:}"; do
+  good; printf 'AGENT_SIGN_PUSH_GATEWAY=push.example.com\nAGENT_SIGN_PUSH_GATEWAY_KEY=%s\n' "$v" >> "$env"
+  want 12 "AGENT_SIGN_PUSH_GATEWAY_KEY is not" "the key $v" build
+done
 good
 # The Info.plist keeps production when the push right in the signature does not.
 # shellcheck disable=SC2016
 for line in 'AgentSignAPNSEnv: $(AGENT_SIGN_APNS_ENV)' 'aps-environment: $(AGENT_SIGN_APNS_RIGHT)' 'AGENT_SIGN_APNS_RIGHT: $(AGENT_SIGN_APNS_ENV)' \
-  'AgentSignPrivacyURL: ${AGENT_SIGN_PRIVACY_URL}' 'AgentSignSupportURL: ${AGENT_SIGN_SUPPORT_URL}'; do
+  'AgentSignPrivacyURL: ${AGENT_SIGN_PRIVACY_URL}' 'AgentSignSupportURL: ${AGENT_SIGN_SUPPORT_URL}' \
+  'AgentSignPushGateway: ${AGENT_SIGN_PUSH_GATEWAY}' 'AgentSignPushGatewayKey: ${AGENT_SIGN_PUSH_GATEWAY_KEY}' '- path: ${AGENT_SIGN_PRIVACY_FOLDER}/PrivacyInfo.xcprivacy'; do
   if grep -qF "  $line" "$here/project.yml"; then ok "project.yml: $line"; else bad "project.yml: $line"; fi
 done
 

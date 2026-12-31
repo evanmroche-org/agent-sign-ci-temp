@@ -382,6 +382,10 @@ func (s *Server) handlePair(w http.ResponseWriter, r *http.Request, path string,
 		s.fail(w, path, http.StatusBadRequest, err.Error())
 		return
 	}
+	if s.gateway != nil {
+		// This relay keeps no push address, also when an app sends one.
+		nd.APNsToken, nd.PushSeed = "", newPushSeed()
+	}
 	s.mu.Lock()
 	// The code must match, be under 10 minutes old, and not used yet.
 	if s.code == nil || !now.Round(0).Before(s.codeExp) || subtle.ConstantTimeCompare(s.code, code) != 1 {
@@ -426,7 +430,7 @@ func (s *Server) handlePair(w http.ResponseWriter, r *http.Request, path string,
 		return
 	}
 	s.code = nil
-	s.devices = next
+	s.setDevicesLocked(next)
 	for _, d := range gone {
 		s.failDeviceLocked(d, "pairing changed")
 		delete(s.pushes, d.Device)
@@ -441,18 +445,21 @@ func (s *Server) handlePair(w http.ResponseWriter, r *http.Request, path string,
 	s.writeJSON(w, path, http.StatusOK, map[string]any{"relay": s.cfg.Name, "rk": s.rk, "body_sha256": hex.EncodeToString(sum[:]), "protocol": protocol, "push": push})
 }
 
-// tokenBody is how a device wants its banners. No token: it wants none. No notification key: its
+// tokenBody is how a device wants its banners. No token and no ticket: it wants none. No notification key: its
 // app is from before the sealed push.
 type tokenBody struct {
 	APNsToken string          `json:"apns_token"`
 	APNsEnv   string          `json:"apns_env"`
 	NotifyKey string          `json:"notify_key"`
+	Ticket    string          `json:"ticket"`
+	Ends      int64           `json:"ticket_ends"`
 	App       json.RawMessage `json:"app"`
 	notifyKey []byte
+	ticket    []byte
 	app       *AppReport // nil: nothing new
 }
 
-// handleToken updates the push token of the device that signed the call.
+// handleToken updates the push token or the ticket of the device that signed the call.
 func (s *Server) handleToken(w http.ResponseWriter, path string, from phoneCall, body []byte) {
 	var b tokenBody
 	if err := strictJSON(body, &b); err != nil {
@@ -468,9 +475,41 @@ func (s *Server) handleToken(w http.ResponseWriter, path string, from phoneCall,
 		s.fail(w, path, http.StatusBadRequest, err.Error())
 		return
 	}
+	if b.ticket, err = parseTicket(b.Ticket); err != nil {
+		s.fail(w, path, http.StatusBadRequest, err.Error())
+		return
+	}
+	switch {
+	case b.ticket == nil:
+		b.Ends = 0
+	case b.notifyKey == nil:
+		s.fail(w, path, http.StatusBadRequest, "a ticket needs a notify_key")
+		return
+	case b.APNsEnv != "production":
+		// The push service sends only there.
+		s.fail(w, path, http.StatusBadRequest, "a ticket needs the apns_env production")
+		return
+	case b.Ends <= s.Now().Unix():
+		s.fail(w, path, http.StatusBadRequest, "ticket_ends is in the past")
+		return
+	}
 	if b.app, err = parseAppReport(b.App); err != nil {
 		// Only the version pages use the report. A later app must not lose its banners over it.
 		s.Log.Printf("token: device=%q: %v. Its report is left out", from.dev.Device, err)
+	}
+	// The choice must fit the way this relay sends. It never changes the way by itself.
+	why := ""
+	switch {
+	case s.gateway != nil && b.APNsToken != "":
+		why = "this relay sends banners through a push service, and takes no push address"
+	case s.gateway == nil && b.ticket != nil && s.cfg.APNs != nil:
+		why = "this relay sends banners itself, and takes no ticket"
+	case s.gateway == nil && b.ticket != nil:
+		why = "this relay sends no banners: its config has no push_gateway"
+	}
+	if why != "" {
+		s.fail(w, path, http.StatusConflict, why)
+		return
 	}
 	// An app from before the sealed push sends its token to every relay, and shows a refusal.
 	if s.cfg.APNs == nil && b.APNsToken != "" && b.NotifyKey != "" {
@@ -490,12 +529,13 @@ func (s *Server) setToken(from phoneCall, b tokenBody) (int, any) {
 		return http.StatusUnauthorized, unauthorized
 	}
 	nd := *cur
-	nd.APNsToken, nd.APNsEnv, nd.NoBanners = b.APNsToken, b.APNsEnv, b.APNsToken == ""
+	nd.APNsToken, nd.APNsEnv, nd.NoBanners = b.APNsToken, b.APNsEnv, b.APNsToken == "" && b.ticket == nil
+	nd.Ticket, nd.TicketEnds = b.ticket, b.Ends
 	nd.NotifyKey, nd.notifyKey = b.NotifyKey, b.notifyKey
 	if b.app != nil {
 		nd.App = b.app
 	}
-	changed := b.APNsToken != cur.APNsToken || b.APNsEnv != cur.APNsEnv || nd.NoBanners != cur.NoBanners
+	changed := b.APNsToken != cur.APNsToken || b.APNsEnv != cur.APNsEnv || nd.NoBanners != cur.NoBanners || !bytes.Equal(b.ticket, cur.Ticket)
 	if changed {
 		nd.PushOff = nil
 	}

@@ -906,7 +906,7 @@ func (s *Server) newGroupLocked(st *agentConn, ts []target, data []byte, flags u
 // now goes first. The others get their push after escalateAfter, unless the group has ended by
 // then. With nobody active, all go at once.
 func (s *Server) planPushesLocked(ts []target, g *reqGroup, now time.Time) []pushTo {
-	if s.Push == nil {
+	if s.Push == nil && s.gateway == nil {
 		return nil
 	}
 	anyActive := false
@@ -917,14 +917,15 @@ func (s *Server) planPushesLocked(ts []target, g *reqGroup, now time.Time) []pus
 	}
 	var pushes []pushTo
 	for i, t := range ts {
-		if t.d.APNsToken == "" {
+		if !s.hasAddress(t.d) {
 			continue
 		}
 		var delay time.Duration
 		if anyActive && !s.activeLocked(t.d, t.k.name, now) {
 			delay = s.escalateAfter
 		}
-		pushes = append(pushes, pushTo{t.d.Device, t.d.APNsEnv, t.d.APNsToken, t.d.notifyKey, g.members[i].ID, delay})
+		pushes = append(pushes, pushTo{device: t.d.Device, tk: t.d.tkRaw, env: t.d.APNsEnv, token: t.d.APNsToken,
+			ticket: t.d.Ticket, notifyKey: t.d.notifyKey, id: g.members[i].ID, delay: delay})
 	}
 	return pushes
 }
@@ -987,7 +988,9 @@ func (s *Server) waitGroup(st *agentConn, g *reqGroup) {
 // pushTo is one alert push a request sends.
 type pushTo struct {
 	device     string
+	tk         []byte // the transport key of the device
 	env, token string
+	ticket     []byte // only for the push service
 	notifyKey  []byte // nil: the app is from before the sealed push
 	id         string
 	delay      time.Duration
@@ -1026,6 +1029,10 @@ func (s *Server) pushRequest(ctx context.Context, g *reqGroup, p pushTo, expires
 	case <-g.done:
 		return
 	default:
+	}
+	if s.gateway != nil {
+		s.pushThrough(ctx, p, expires)
+		return
 	}
 	n, err := s.notification(p, pushwire.OpNew, expires)
 	if err != nil {

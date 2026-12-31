@@ -21,7 +21,7 @@ esac
 [ -n "$mode" ] || { sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 exec python3 -I - "$here" "$mode" "$target" <<'PY'
-import datetime, glob, hashlib, json, os, plistlib, re, signal, subprocess, sys, tempfile
+import base64, datetime, glob, hashlib, json, os, plistlib, re, signal, subprocess, sys, tempfile
 
 here, mode, target = sys.argv[1:]
 signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))  # so that the temporary folder goes
@@ -84,7 +84,37 @@ def reasons(manifest):
     return found
 
 
+# What the app collects with a push service. With none, it collects nothing.
+DEVICE_ID = [{"NSPrivacyCollectedDataType": "NSPrivacyCollectedDataTypeDeviceID", "NSPrivacyCollectedDataTypeLinked": True,
+              "NSPrivacyCollectedDataTypeTracking": False, "NSPrivacyCollectedDataTypePurposes": ["NSPrivacyCollectedDataTypePurposeAppFunctionality"]}]
+
+
+def collects(manifest, wanted):
+    d = plist(read(manifest))
+    return d.get("NSPrivacyCollectedDataTypes") == wanted and d.get("NSPrivacyTracking") is False and not d.get("NSPrivacyTrackingDomains")
+
+
+def gateway_problem(host, key):
+    """Why the two settings of the push service are bad, or an empty text."""
+    if not host and not key:
+        return ""
+    if not host or not key:
+        return "only one of the two settings of the push service"
+    label = "[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?"
+    if len(host) > 253 or not re.fullmatch(r"%s(\.%s)*" % (label, label), host):
+        return "a push service with a bad host name"
+    m = re.fullmatch(r"(0|[1-9][0-9]{0,2}):([A-Za-z0-9+/]{43}=)", key)
+    if not m or int(m.group(1)) > 255 or len(base64.b64decode(m.group(2))) != 32:
+        return "a push service with a bad key"
+    return ""
+
+
 def check_source():
+    for folder, wanted in (("App", []), ("Service", []), ("Content", []), ("Gateway", DEVICE_ID)):
+        if not collects(os.path.join(here, folder, "PrivacyInfo.xcprivacy"), wanted):
+            bad("%s/PrivacyInfo.xcprivacy does not declare %s" % (folder, "the device ID" if wanted else "that nothing is collected"))
+    if reasons(os.path.join(here, "Gateway/PrivacyInfo.xcprivacy")) != reasons(os.path.join(here, "App/PrivacyInfo.xcprivacy")):
+        bad("Gateway/PrivacyInfo.xcprivacy and App/PrivacyInfo.xcprivacy give different reasons")
     core = os.path.join(here, "AgentSignCore/Sources/AgentSignCore")
     for folder, _, _ in parts:
         declared = reasons(os.path.join(here, folder, "PrivacyInfo.xcprivacy"))
@@ -210,6 +240,12 @@ def check_app(app, package):
     keys = {"version": "CFBundleShortVersionString", "build": "CFBundleVersion", "commit": "AgentSignCommit", "release": "AgentSignRelease"}
     main = plist(read(os.path.join(app, "Info.plist")))
     result = {k: str(main.get(v, "")) for k, v in keys.items()}
+    host, key = str(main.get("AgentSignPushGateway", "")), str(main.get("AgentSignPushGatewayKey", ""))
+    why = gateway_problem(host, key)
+    if why:
+        bad("the app has " + why)
+    elif (host, key) != (os.environ.get("AGENT_SIGN_PUSH_GATEWAY", ""), os.environ.get("AGENT_SIGN_PUSH_GATEWAY_KEY", "")):
+        bad("the app has the push service %s, not the one of build.env" % (host or "none"))
     for folder, bid, _ in parts:
         path = expect[bid]
         name = os.path.basename(path)
@@ -236,6 +272,8 @@ def check_app(app, package):
             bad(name + " has no text for Face ID (NSFaceIDUsageDescription)")
         if reasons(os.path.join(path, "PrivacyInfo.xcprivacy")) != {"UserDefaults", "SystemBootTime", "FileTimestamp"}:
             bad(name + " has no good PrivacyInfo.xcprivacy")
+        elif not collects(os.path.join(path, "PrivacyInfo.xcprivacy"), DEVICE_ID if folder == "App" and host else []):
+            bad("the PrivacyInfo.xcprivacy of %s does not fit a build %s a push service" % (name, "with" if folder == "App" and host else "without"))
         if mode == "app":
             check_signature(path, name, bid, info)
     if main.get("ITSAppUsesNonExemptEncryption") is not False:

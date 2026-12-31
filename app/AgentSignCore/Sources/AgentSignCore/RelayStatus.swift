@@ -130,14 +130,19 @@ public struct RelayStatus: Decodable, Sendable, Equatable {
         public var mode: String
         /// In the mode "direct": the bundle ID of the app that the relay can reach.
         public var topic: String?
+        /// In the mode "gateway": the push service, and the key that this relay signs its calls to it with.
+        public var host: String?
+        public var pushKey: Data?
         /// "ok", "no_address", "failing", or "off".
         public var state: String
 
-        enum CodingKeys: String, CodingKey { case mode, topic, state }
+        enum CodingKeys: String, CodingKey { case mode, topic, host, pushKey = "push_key", state }
 
-        public init(mode: String, topic: String? = nil, state: String) {
+        public init(mode: String, topic: String? = nil, host: String? = nil, pushKey: Data? = nil, state: String) {
             self.mode = mode
             self.topic = topic
+            self.host = host
+            self.pushKey = pushKey
             self.state = state
         }
 
@@ -145,6 +150,8 @@ public struct RelayStatus: Decodable, Sendable, Equatable {
             let c = try d.container(keyedBy: CodingKeys.self)
             mode = c.text(.mode) ?? ""
             topic = c.text(.topic)
+            host = c.text(.host)
+            pushKey = c.text(.pushKey).flatMap { Data(base64Encoded: $0) }
             state = c.text(.state) ?? ""
         }
 
