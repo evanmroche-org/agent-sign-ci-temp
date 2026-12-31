@@ -7,7 +7,7 @@
 
 copy "$contrib/host/agent-sign-session-cap"
 # The file shift moves the time stamps of the log, no-log empties it, old.log has lines that come
-# before it, and age makes each connection older.
+# before it, age makes each connection older, and clock moves the clock of the cap.
 stub journalctl <<J
 #!/bin/bash
 [ ! -e "$T/journal-fails" ] || { echo "journalctl: stand-in failure" >&2; exit 1; }
@@ -30,6 +30,12 @@ stub ps <<J
 a=\$(/bin/ps "\$@") || exit
 [[ "\$*" != *etimes* ]] || a=\$((a + \$(cat "$T/age" 2>/dev/null || echo 0)))
 echo "\$a"
+J
+real_date=$(command -v date)
+stub date <<J
+#!/bin/bash
+[ "\$*" = +%s ] || exec $real_date "\$@"
+echo \$((\$($real_date +%s) + \$(cat "$T/clock" 2>/dev/null || echo 0)))
 J
 stub ss <<J
 #!/bin/bash
@@ -74,10 +80,14 @@ closed() { if alive "$2"; then bad "$1"; else ok "$1"; fi; }
 open() { if alive "$2"; then ok "$1"; else bad "$1"; fi; }
 drop() { kill "$@" 2>/dev/null; wait "$@" 2>/dev/null; sleep 0.5; }
 newkey() { ssh-keygen -q -t ed25519 -N '' -C '' -f "$T/$1"; }
+# later SECONDS: for the cap, this time has passed since the login. "now" ends that. The test of the dual-stack listener
+# waits for the real end of a window.
+later() { echo "$1" >"$T/clock"; echo "$1" >"$T/age"; }
+now() { rm "$T/clock" "$T/age"; }
 for k in window many busy; do newkey $k; done
 
 echo "== a certificate window"
-cert "$T/window" 8 reqWindow
+cert "$T/window" 60 reqWindow
 connect w "$T/window"
 until_w=$(grep -o 'req=reqWindow until=[0-9]*' "$T/sshd.log" | tail -n 1 | sed 's/.*=//')
 out=$(cap)
@@ -89,7 +99,7 @@ grep ': Accepted ' "$T/sshd.log" | tail -n 1 |
 has "the earlier line is a login from this port" "$(cat "$T/old.log")" "^$((now - 60))\..* port $port_w ssh2: .*req=reqEarlier until=$((now - 30)) "
 has "an earlier login from the same port does not count" "$(cap --dry-run)" "^keep: 127\.0\.0\.1:$port_w .* until $(date -d "@$until_w" +%H:%M)$"
 rm "$T/old.log"
-sleep 8
+later 60
 out=$(cap --dry-run)
 has "--dry-run names it" "$out" "^DRY RUN would end: 127\.0\.0\.1:$port_w "
 open "--dry-run ends nothing" "$pid_w"
@@ -106,6 +116,7 @@ closed "the connection is gone" "$pid_w"
 has "one ntfy message" "$(cat "$T/ntfy.log")" "Ended 1 SSH connection"
 eq "the URL is no argument of curl" "$(grep -c 127.0.0.1:1/t "$T/ntfy.log")" 0
 eq "curl reads the URL from its input" "$(cat "$T/ntfy.in")" 'url = "http://127.0.0.1:1/t"'
+now
 
 echo "== a certificate of the pinned CA with another key ID"
 newkey odd
@@ -131,9 +142,9 @@ rm "$T/age"
 drop "$pid_g"
 
 echo "== many expired connections, and a slow ntfy server"
-cert "$T/many" 6 reqMany
+cert "$T/many" 60 reqMany
 for i in 1 2 3 4 5 6 7 8; do connect "m$i" "$T/many"; done
-sleep 6
+later 60
 : >"$T/ntfy.log"; touch "$T/curl-slow"
 t0=$SECONDS
 out=$(cap)
@@ -143,6 +154,7 @@ eq "all end in one run" "$(grep -c '^ending: ' <<<"$out")" 8
 if [ "$took" -lt 12 ]; then ok "in $took s"; else bad "took $took s"; fi
 eq "with one message" "$(grep -c 'Ended 8 SSH' "$T/ntfy.log")" 1
 closed "the last one is gone" "$pid_m8"
+now
 
 echo "== missing data is not silent"
 cert "$T/busy" 600 reqBusy
