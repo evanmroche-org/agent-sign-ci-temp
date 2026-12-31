@@ -30,6 +30,7 @@ This release fixes the findings of a security review. Update every part. The upd
 - **Banners with a push service.** One user of a server causes at most 10 banners in 10 minutes and 150 a day on
   each phone. Further requests wait in the app, with no banner. The push service keeps a few banners for each relay that
   you use, when other relays used up the limit of your phone.
+- **Long command lines.** On Linux, the relay reads only the part of a command line that it keeps.
 
 ### Updates
 
