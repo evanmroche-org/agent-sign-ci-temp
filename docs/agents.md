@@ -3,11 +3,42 @@
 Connect Claude Code or the Codex CLI to the relay, so that its `ssh` and `git commit -S` ask on your iPhone or your Mac.
 Agent Sign is not a product of Anthropic or OpenAI.
 
-## Every agent
+## Connect
 
-1. [Install and pair the relay](../README.md#start). As the user of the agent, set `SSH_AUTH_SOCK` to
-   `/run/agent-sign/agent.sock` and run `agent-sign-git-setup`. A relay on a Mac has
-   [other steps](../relay/README.md#agents-only-or-everything).
+[The one command](operations.md#install-with-one-command) connects your agents at its end. To do it later, or for another
+user, run this as the user that runs the agent. Do not use `sudo`:
+
+```sh
+agent-sign connect
+```
+
+Then start your agent again from a new login. A relay on a Mac has
+[other steps](../relay/README.md#agents-only-or-everything).
+
+| Command | What it does |
+|---|---|
+| `agent-sign connect` | Finds your agents, connects them, and asks for a test commit |
+| `agent-sign connect --status` | Shows the state of each agent, and changes nothing |
+| `agent-sign connect --undo` | Takes back its own changes. Your later changes stay. |
+
+It writes these settings, and only for an agent that you have:
+
+| Agent | What it writes |
+|---|---|
+| Claude Code | `SSH_AUTH_SOCK` in `~/.claude/settings.json`, and the file `~/.claude/rules/agent-sign.md` |
+| Codex | A marked part at the end of `~/.codex/config.toml` and of `~/.codex/AGENTS.md` |
+| Grok Build, Cursor, OpenCode, Pi, Amp, GitHub Copilot CLI, Antigravity | One file with the text of [What to tell your agent](#what-to-tell-your-agent) |
+| Your shell | One line in its startup file. It sets `SSH_AUTH_SOCK` only when it is empty, so a forwarded agent still works. |
+| Git | The settings of `agent-sign-git-setup`. It asks first when you already sign with another key. |
+
+When your login already uses another SSH agent, it asks before Claude Code and Codex get this one.
+
+A request waits for 60 seconds. For many logins to one server, use
+[SSH access for a chosen time](../contrib/README.md).
+
+## By hand
+
+1. As the user of the agent, set `SSH_AUTH_SOCK` to `/run/agent-sign/agent.sock` and run `agent-sign-git-setup`.
 2. Log in again as that user. This command lists the paired keys, and sends no request:
 
    ```sh
@@ -16,13 +47,10 @@ Agent Sign is not a product of Anthropic or OpenAI.
 
 3. Start your agent again from that login.
 
-A request waits for 60 seconds. For many logins to one server, use
-[SSH access for a chosen time](../contrib/README.md).
-
 ## Before you change a sandbox
 
 Both agents have a sandbox that can block the socket of the relay. The settings below let `git commit -S` and `ssh` run
-outside it. **They open a way out of the sandbox.** A git hook, or an option such as `ProxyCommand` of `ssh`, also after
+outside it. `agent-sign connect` writes only the one for `git commit -S`, and only after a clear yes. **They open a way out of the sandbox.** A git hook, or an option such as `ProxyCommand` of `ssh`, also after
 the host name, can start any program there, before Agent Sign asks you. The same is true when you approve one such command.
 Agent Sign guards the keys, not the sandbox. When you need a strict sandbox, do not use these settings. Then signing and
 `ssh` do not work inside it. In Claude Code, use the Manual permission mode too: other modes, or a saved allow
@@ -70,6 +98,8 @@ Put this into `CLAUDE.md` or `AGENTS.md`:
 ```
 
 ## If nothing appears
+
+First run `agent-sign connect --status`. It names the problem.
 
 | You see | Do this |
 |---|---|

@@ -1,0 +1,82 @@
+#!/usr/bin/python3
+"""A stand-in for the command tailscale, for e2e/onboarding.sh. It knows only what agent-sign setup calls.
+
+Its state is /var/lib/fake-tailscale/serve.json, in the form of "tailscale serve status --json". For each https port it
+starts a proxy that ends TLS with the certificate of the test, as tailscaled does.
+"""
+import json
+import pathlib
+import socket
+import ssl
+import subprocess
+import sys
+import threading
+
+HOST = "build-vm.tail0000.ts.net"
+IP = "100.101.102.103"
+STATE = pathlib.Path("/var/lib/fake-tailscale/serve.json")
+
+
+def read():
+    return json.loads(STATE.read_text()) if STATE.exists() else {}
+
+
+def pump(a, b):
+    try:
+        while data := a.recv(65536):
+            b.sendall(data)
+    except OSError:
+        pass
+    for s in (a, b):
+        try:
+            s.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+
+
+def proxy(port, target):
+    context = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
+    context.load_cert_chain("/t/tls/cert.pem", "/t/tls/key.pem")
+    listener = socket.create_server((IP, port))
+    host, target_port = target.removeprefix("http://").split(":")
+
+    def serve(raw):
+        try:
+            client = context.wrap_socket(raw, server_side=True)
+            relay = socket.create_connection((host, int(target_port)))
+        except OSError:
+            raw.close()
+            return
+        back = threading.Thread(target=pump, args=(relay, client), daemon=True)
+        back.start()
+        pump(client, relay)
+        back.join()
+        client.close()
+        relay.close()
+
+    while True:
+        threading.Thread(target=serve, args=(listener.accept()[0],), daemon=True).start()
+
+
+def main(args):
+    if args[:2] == ["status", "--json"]:
+        print(json.dumps({"BackendState": "Running", "Self": {"DNSName": HOST + ".", "TailscaleIPs": [IP]}}))
+    elif args == ["serve", "status", "--json"]:
+        print(json.dumps(read(), indent=2))
+    elif len(args) == 4 and args[:2] == ["serve", "--bg"] and args[2].startswith("--https="):
+        port, target = args[2].removeprefix("--https="), args[3]
+        state = read()
+        state.setdefault("TCP", {})[port] = {"HTTPS": True}
+        state.setdefault("Web", {})[f"{HOST}:{port}"] = {"Handlers": {"/": {"Proxy": target}}}
+        STATE.parent.mkdir(exist_ok=True)
+        STATE.write_text(json.dumps(state))
+        subprocess.run(["systemd-run", "--quiet", f"--unit=fake-tailscale-{port}", sys.argv[0], "proxy", port, target], check=True)
+        suffix = "" if port == "443" else ":" + port
+        print(f"Available within your tailnet:\n\nhttps://{HOST}{suffix}/\n|-- proxy {target}\n\nServe started and running in the background.")
+    elif len(args) == 3 and args[0] == "proxy":
+        proxy(int(args[1]), args[2])
+    else:
+        sys.exit(f"the stand-in for tailscale does not know: {args}")
+
+
+main(sys.argv[1:])

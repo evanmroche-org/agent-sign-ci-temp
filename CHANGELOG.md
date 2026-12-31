@@ -5,6 +5,12 @@ The newest changes are at the top. A release is a signed commit on `main` with t
 release gets fixes.
 
 ## Next release
+- **One command installs the relay.** It finds the address, shows the code, waits for your phone, and connects your
+  agents. [docs/operations.md](docs/operations.md#install-with-one-command) has its options.
+- **`agent-sign connect`** connects Claude Code, Codex, and other agents of a user. `--status` shows their state, and
+  `--undo` takes the changes back.
+- **Git finds the relay on Linux without `SSH_AUTH_SOCK`.** When it is set, git uses it as before.
+- **`agent-sign pair` needs no `qrencode`.** On a terminal, it also waits and says when the device is paired.
 - **A guide for Claude Code and Codex.** [docs/agents.md](docs/agents.md) has the settings of each agent and of its sandbox.
 - **A first install with no build.** The README and the guides start with the iPhone app from the App Store and the
   download of the relay.
