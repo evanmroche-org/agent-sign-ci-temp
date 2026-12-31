@@ -137,7 +137,7 @@ func TestTwoDevices(t *testing.T) {
 	h.mustPair(a)
 	h.mustPair(b)
 
-	// Every key of every device, sorted by name.
+	// Every key of every device, sorted by name, because no device reports presence.
 	want := []string{"16-Pro-git", "16-Pro-login", "16-Pro-ssh-ca", "desk-yk-git", "desk-yk-login"}
 	if got := listNames(t, h); strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("list: %v", got)

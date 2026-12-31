@@ -8,6 +8,10 @@ release gets fixes.
 
 - **Logins at the Mac.** While you use the Mac, the relay lists its login keys first. So `ssh` asks the Mac before the
   iPhone when the server accepts both. Away from the Mac, the order is by name, as before.
+  - If a login now fails with `Too many authentication failures`, give that host one certain key.
+    [docs/operations.md](docs/operations.md#where-each-key-is-trusted) says how.
+  - `LOGIN_FP_FILE` of the session cap holds one key. A login with another login key, for example from the Mac, gets
+    `MAX_AGE`. That is longer by default.
 
 ## 1.0.1, 2026-12-30
 

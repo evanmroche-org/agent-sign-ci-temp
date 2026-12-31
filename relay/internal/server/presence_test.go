@@ -267,9 +267,14 @@ func TestIdentitiesOrderByPresence(t *testing.T) {
 // A label does not change what a key signs. A name that the design does not have stays in the rest.
 func TestIdentitiesOrderByKeyName(t *testing.T) {
 	h := newHarness(t, nil)
-	h.mustPair(newSigner(t, "iphone", "git-oss", "login", "login-work"))
+	phone := newSigner(t, "iphone", "git-oss", "login", "login-work")
+	h.mustPair(phone)
 	mac := newSigner(t, "mac", "mac-git-login", "mac-git-oss", "mac-login-home-2", "mac-login-work", "mac-login-", "mac-login--x", "mac-logins", "yk-login-2")
 	h.mustPair(mac)
 	h.mustReport(mac, `{"active":true,"keys":["mac-git-login","mac-git-oss","mac-login-home-2","mac-login-work","mac-login-","mac-login--x","mac-logins","yk-login-2"]}`)
 	h.checkOrder("labels", "mac-login-home-2 mac-login-work git-oss login login-work mac-git-login mac-git-oss mac-login- mac-login--x mac-logins yk-login-2")
+
+	// The rule is the same for the names of the iPhone keys.
+	h.mustReport(phone, `{"active":true,"keys":["git-oss","login","login-work"]}`)
+	h.checkOrder("iPhone names", "login login-work mac-login-home-2 mac-login-work git-oss mac-git-login mac-git-oss mac-login- mac-login--x mac-logins yk-login-2")
 }
