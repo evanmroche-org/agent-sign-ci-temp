@@ -16,18 +16,31 @@ case "$2" in
   create)
     [ ! -s "$T/busy" ] || { sed -i.bak 1d "$T/busy"; exit 1; }
     echo "${ID:-}" ;;
-  list) cat "$T/devices" ;;
+  list) if [ "${3:-}" = -j ]; then cat "$T/json"; else cat "$T/devices"; fi ;;
   boot)
+    [ -f "$T/data/Library/Preferences/com.apple.migration.plist" ] || touch "$T/no-note"
     [ -f "$AGENT_SIGN_SIMULATOR_STATE/com.apple.CoreSimulator.SimDevice.$3/disabled.plist" ] || touch "$T/no-list"
     [ ! -s "$T/no-boot" ] || { sed -i.bak 1d "$T/no-boot"; exit 1; } ;;
-  bootstatus) [ ! -e "$T/no-status" ] ;;
+  bootstatus) cat "$T/status"; [ ! -e "$T/no-status" ] ;;
   spawn) [ "$3" = "$ID" ] && cat "$T/disabled" ;;
 esac
 STUB
 chmod +x "$T/bin/xcrun"
 export T ID=$id PATH="$T/bin:$PATH" AGENT_SIGN_SIMULATOR_STATE=$T/state AGENT_SIGN_SIMULATOR_WAIT=0
 echo "    iPhone 17 (FFFFFFFF-0000-1111-2222-333344445555) (Shutdown)" >"$T/devices"
-run() { : >"$T/log"; rc=0; "$here/ui/simulator.sh" "$@" >"$T/out" 2>&1 || rc=$?; }
+# A new simulator has a data folder, and no note of a data migration.
+everything() {
+  cat <<JSON
+{"devices": {"runtime.iOS-18": [{"udid": "FFFFFFFF-0000-1111-2222-333344445555", "dataPath": "$T/other"}],
+  "runtime.iOS-26-5": [{"udid": "$id", "dataPath": "$T/data"}]},
+ "runtimes": [{"identifier": "runtime.iOS-18", "buildversion": "22A1"}, {"identifier": "runtime.iOS-26-5", "buildversion": "23F77"}]}
+JSON
+}
+everything >"$T/json"
+note=$T/data/Library/Preferences/com.apple.migration.plist
+echo "Device already booted, nothing to do." >"$T/status"
+run() { : >"$T/log"; rm -rf "$T/data" "$T/no-note"; mkdir "$T/data"; again "$@"; }
+again() { : >"$T/log"; rc=0; "$here/ui/simulator.sh" "$@" >"$T/out" 2>&1 || rc=$?; }
 
 names | sed 's/.*/  "&" => disabled/' >"$T/disabled"
 echo '  "com.apple.other" => enabled' >>"$T/disabled"
@@ -37,6 +50,14 @@ run my-phone
 ! grep -q '^::warning' "$T/out" || fail "a warning with all services off"
 [ ! -e "$T/no-list" ] || fail "it writes the list after the boot"
 [ "$(grep -c '^simctl create my-phone iPhone 17$' "$T/log")" = 3 ] || fail "it does not try again: $(cat "$T/log")"
+[ ! -e "$T/no-note" ] || fail "it writes the note about the data migration after the boot"
+[ ! -e "$T/other" ] || fail "it writes to another simulator"
+python3 -I - "$note" <<'PY' || fail "the note about the data migration"
+import plistlib, sys
+with open(sys.argv[1], "rb") as f:
+    got = plistlib.load(f)
+sys.exit(got != {"LastSystemVersion": "23F77", "DMLastMigrationResults": {"buildVersion": "23F77", "success": True}})
+PY
 for step in "boot $id" "bootstatus $id"; do grep -qx "simctl $step" "$T/log" || fail "no $step"; done
 python3 -I - "$T/state/com.apple.CoreSimulator.SimDevice.$id/disabled.plist" <(names) <<'PY' || fail "the list of the simulator"
 import plistlib, sys
@@ -46,6 +67,26 @@ with open(sys.argv[2]) as f:
     want = f.read().split()
 sys.exit(not (want and got == {n: True for n in want}))
 PY
+
+# Without the note, the boot is as before, with a warning. A note of iOS itself stays.
+for json in "" "no json" '{"devices": {}, "runtimes": []}'; do
+  echo "$json" >"$T/json"
+  run my-phone
+  if [ "$rc" != 0 ] || [ -e "$note" ] || ! grep -q '^::warning.*No note' "$T/out"; then fail "no note, with '$json': $(cat "$T/out")"; fi
+  for step in "boot $id" "bootstatus $id"; do grep -qx "simctl $step" "$T/log" || fail "no $step without the note"; done
+done
+everything >"$T/json"
+run my-phone
+echo "of iOS" >"$note"
+again my-phone
+if [ "$rc" != 0 ] || [ "$(cat "$note")" != "of iOS" ]; then fail "it writes over a note of iOS"; fi
+rm -rf "$T/data"
+again my-phone
+if [ "$rc" != 0 ] || [ -e "$T/data" ] || ! grep -q '^::warning.*No note' "$T/out"; then fail "it makes the data folder of a simulator"; fi
+printf '\tWaiting on Data Migration\n\t\tReason:Running plugin com.apple.-0LaunchServicesMigrator\n' >"$T/status"
+run my-phone
+if [ "$rc" != 0 ] || ! grep -q '^::warning.*moved data' "$T/out"; then fail "no warning when the note has no effect"; fi
+echo "Device already booted, nothing to do." >"$T/status"
 
 # The older form of launchctl, and too few services.
 names | sed '1d;s/.*/  "&" => true/' >"$T/disabled"
