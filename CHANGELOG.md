@@ -62,6 +62,8 @@ This release fixes the findings of a security review. Update every part. The upd
   Install the cap again. It now needs `getconf`.
 - **An unlock works after a killed connection.** `agent-sign-unlock` removes the control socket that is left.
   Install the helper again.
+- **Logins with OpenSSH 10.7.** [docs/operations.md](docs/operations.md#requests) has the ssh setting for logins to a
+  server with an ML-DSA host key.
 
 ## 1.1.0, 2026-12-31
 - **Banners without an Apple key.** A relay with no Apple key can send banners through the push service of the app's

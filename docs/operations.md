@@ -1005,6 +1005,7 @@ Start with `sudo agent-sign health` and `sudo journalctl -u agent-sign -n 50`.
 | `result=refused(no candidate key can sign now)` | No paired device can sign now: the YubiKey is out, or the Mac is locked |
 | `This key no longer works` | Your Face ID enrolment changed. See "Replace a key". |
 | `Agent Sign may not use Face ID` | iOS does not let the app use Face ID. In the Settings app of the iPhone, open **Agent Sign** and turn on **Face ID**. |
+| `Permission denied` and no card, and `ssh -V` on the relay's machine says OpenSSH 10.7 or later | The host key is of a new type, `ssh-mldsa...`, that the relay cannot check yet. Add `HostKeyAlgorithms -ssh-mldsa*` for that host to the ssh config on the relay's machine. ssh then uses another host key of the server. |
 | `Unknown host key` | The app does not know this server. Compare the fingerprint with those on the server: `for k in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf $k; done`. |
 | `Not the key you trust for <name>` | The server has a new or a second host key, or another server uses the name. Compare before you trust it. |
 | `Through a forwarded agent` | The request came over `ssh -A`. If you did not ask from another machine, deny, and stop the forwarding. |
