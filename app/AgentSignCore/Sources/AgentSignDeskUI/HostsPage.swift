@@ -30,8 +30,9 @@ struct DeskHost: Equatable, Identifiable {
 
     var second: String? { keys.count > 1 ? "\(keys.count) keys" : nil }
 
-    static func trusted(_ k: DeskSnapshot.HostInfo, _ time: ListTime) -> String {
-        guard let d = k.trusted else { return "Trusted before this version" }
+    /// nil: an older version did not write it down.
+    static func trusted(_ k: DeskSnapshot.HostInfo, _ time: ListTime) -> String? {
+        guard let d = k.trusted else { return nil }
         let day = time.day(d)
         return "Trusted \(["Today", "Yesterday"].contains(day) ? day.lowercased() : day)" + (k.relay.map { ", on a request from \($0)" } ?? "")
     }
@@ -61,9 +62,10 @@ struct HostsPage: View {
         let hosts = DeskHost.all(desk), time = ListTime(now: now(), locale: locale, timeZone: timeZone)
         DeskPage("Trusted hosts", rows: hosts.map(\.row)) {
             if hosts.isEmpty {
-                EmptyPage(symbol: .trustedHost, title: HostsModel.empty.fact, text: HostsModel.empty.sentence ?? "")
+                EmptyPage(title: HostsModel.empty.fact, text: HostsModel.empty.sentence)
             } else {
-                DeskGroup { DeskRows(hosts) { $0.row } row: { row($0, time) } }
+                // Every row is a host, so none has a symbol.
+                DeskGroup { DeskRows(hosts) { $0.row } row: { row($0, time) } }.environment(\.rowEdge, Theme.rowPadding.leading)
             }
         }
         .sheet(item: $sheet) { s in
@@ -77,7 +79,10 @@ struct HostsPage: View {
 
     private func row(_ h: DeskHost, _ time: ListTime) -> some View {
         OpenRow(h.row, copies: h.keys.map(\.fingerprint).joined(separator: "\n")) { _ in
-            RowLabel(h.name, h.second) { RowSymbol(.trustedHost) }
+            HStack(spacing: Theme.Space.s) {
+                NameText(h.name).textRole(.row).frame(maxWidth: .infinity, alignment: .leading)
+                if let second = h.second { Text(verbatim: second).textRole(.note) }
+            }
         } facts: {
             ForEach(h.keys) { k in
                 OpenFact("Host key", k.fingerprint, second: DeskHost.trusted(k, time), mono: true, copies: true)
@@ -156,7 +161,7 @@ struct RemoveHostSheet: View {
                         RadioRow(isOn: only == k.fingerprint, choose: { only = k.fingerprint }) {
                             VStack(alignment: .leading, spacing: 1) {
                                 Text("Only this key").textRole(.row)
-                                NameText(DeskHost.trusted(k, time)).textRole(.note)
+                                if let trusted = DeskHost.trusted(k, time) { NameText(trusted).textRole(.note) }
                                 MachineText(k.fingerprint)
                             }
                         }

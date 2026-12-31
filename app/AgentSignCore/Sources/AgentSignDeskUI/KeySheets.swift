@@ -45,7 +45,8 @@ struct KeySheet: View {
                 }
             }
         case .end(let end):
-            DeskSheet(action.title) {
+            // The result names the key and the change, so no title stands over it.
+            Group {
                 SheetEnd(end.words, tryAgain: end.next == .nothing ? nil : again, close: close) {
                     // The way to the file that stops every change.
                     if !end.isGood, let path = desk.unreadableFile {
@@ -55,6 +56,7 @@ struct KeySheet: View {
                     if let key = end.publicKey { CopyKeyButton(publicKey: key).padding(.leading, Theme.Size.sheetSymbol + Theme.Space.m) }
                 }
             }
+            .modifier(SheetSize())
         }
     }
 
@@ -83,7 +85,7 @@ struct KeySheet: View {
         } else if desk.yubiKey.isEmpty, action.needsPIN {
             // Before the PIN: no PIN helps here.
             let slot = KeyNames.yubiKeySlot(named: action.keyName) ?? KeyNames.yubiKeySlots[0]
-            DeskSheet(words.fact, "This YubiKey has no keys yet. Agent Sign cannot make the first one. Run this in Terminal, then come back here:") {
+            DeskSheet(words.fact, "This YubiKey is empty. Make its first key in Terminal:") {
                 CommandRow(DeskKeyRules.firstKeyCommand(slot))
                 SheetButtons("Look again", run: { actions.readYubiKey() }, cancel: close)
             }
@@ -178,7 +180,7 @@ struct NewMacKeyForm: View {
         FactGroup([CheckedRow("Kind", kind.shortLabel), CheckedRow("Name", name(kind, label).name ?? "")])
         VStack(alignment: .leading, spacing: Theme.Space.s) {
             NoticeNote(text: why)
-            FieldNote("Or make a key that the login password guards. Anyone who knows the password can use it, for the whole life of the key.")
+            FieldNote("With the login password, anyone who knows it can use the key, for the whole life of the key.")
         }
         HStack(spacing: Theme.Space.s) {
             if isRunning { ProgressView().controlSize(.small) }

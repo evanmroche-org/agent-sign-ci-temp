@@ -68,9 +68,8 @@ struct HomePage: View {
 
     @ViewBuilder private var waiting: some View {
         let rows = home.waitingRows.filter { !$0.hasEnded }, ended = home.waitingRows.filter(\.hasEnded)
-        if !rows.isEmpty || home.waitingText != nil {
+        if !rows.isEmpty {
             Section {
-                if let text = home.waitingText { NameText(text).textRole(.value, color: Theme.Ink.secondary) }
                 ForEach(rows) { r in
                     Button { open(r.id) } label: { row(r, r.tone == .danger || r.tone == .notice ? .mark(r.tone) : .symbolName(r.symbol)) }
                         .accessibilityAddTraits(.isButton)
@@ -101,7 +100,7 @@ struct HomePage: View {
                 }
                 if home.accessFooter == nil {
                     NavigationLink(value: Route.unexpected(.request(rk: first.rk, rid: first.rid))) {
-                        ListRow(lead: .none, title: HomeSnapshot.accessHelpLink)
+                        ListRow(lead: .mark(.plain), title: HomeSnapshot.accessHelpLink)
                     }
                 }
             } header: {
@@ -125,9 +124,11 @@ struct HomePage: View {
     private var relaySection: some View {
         Section {
             ForEach(home.relayRows) { r in
-                NavigationLink(value: Route.relay(r.id)) { ListRow(lead: .mark(r.tone), title: r.name, second: r.text) }
+                NavigationLink(value: Route.relay(r.id)) { ListRow(lead: r.tone == .ok ? .symbol(.relay) : .mark(r.tone), title: r.name, second: r.text) }
+                    // Its mark is the only sign of it.
+                    .accessibilityValue(r.tone == .busy ? "Checking" : "")
             }
-            Button { act(.pair) } label: { ListRow(lead: .action(.add), title: "Pair a relay") }
+            Button { act(.pair) } label: { ListRow(lead: .action(.add), title: "Pair a relay…") }
         } header: {
             ListHeader("Relays")
         }

@@ -77,7 +77,7 @@ final class GalleryUITests: XCTestCase {
         },
         .init(kind: .dynamicType, says: "partially", states: cards,
               why: "Theme.TextLimit: the header, the time, the pinned line and the band stop growing, so that Deny and Approve stay on the screen.",
-              fits: label("SSH login|SSH access|Git commit|Git tag|Request|build.vm|mac.mini|Demo|DEMO|Nothing here is real|[0-9]+ s left|[0-9]+ warnings|Closing does not deny.*")),
+              fits: label("(SSH login|SSH access|Git commit|Git tag|Request)((, | from ).*)?|build.vm|mac.mini|Demo|DEMO|Nothing here is real|[0-9]+ s left|[0-9]+ warnings|Closing does not deny.*")),
         .init(kind: .dynamicType, says: "partially",
               why: "The text over it grows and pushes it off the screen, so the audit cannot follow it to the last size.") { e, screen in
             guard let e else { return false }
@@ -91,7 +91,7 @@ final class GalleryUITests: XCTestCase {
             guard let e else { return false }
             return e.elementType == .button && !e.isEnabled
         },
-        .init(kind: .contrast, approveIsOff: true, why: "The same: the text inside of Approve.") { e, _ in e.map { $0.label.hasPrefix("Approve ") } ?? true },
+        .init(kind: .contrast, approveIsOff: true, why: "The same: the text inside of Approve.") { e, _ in e.map { $0.label == "Approve" || $0.label.hasPrefix("Approve ") } ?? true },
         .init(kind: .contrast, why: "The switch of a warning. Its text has 13 to 1. The audit takes the gray track, which has 3.9 to 1, and a control needs 3.") { e, _ in
             e?.identifier.hasPrefix("card.switch.") == true
         },
@@ -105,7 +105,6 @@ final class GalleryUITests: XCTestCase {
         .init(kind: .contrast, states: ["detail.about", "detail.key.end"], why: "Dark text on white. The row begins at the soft edge of the bar of iOS.") { e, _ in
             e.map { $0.frame.minY < 130 } ?? false
         },
-        .init(kind: .contrast, states: ["detail.version.testflight.required"], why: "Black on white, in a gray ring. The audit takes the ring for the text.", fits: label("2")),
         .init(kind: .contrast, states: ["sheet.scan"], why: "The title in the dark bar of iOS: white, 17 to 1 on the picture. The audit takes the color of the light look.",
               fits: label("Scan the code")),
         .init(kind: .contrast, states: ["sheet.newkey"], why: "Primary text on white, over 15 to 1 on the picture. The row begins at the soft edge of the bar of iOS.",
@@ -325,8 +324,8 @@ final class GalleryUITests: XCTestCase {
     /// With no buttons, the card ends under its last text. It keeps no empty room for them.
     func testNoGapUnderTheResultWithoutButtons() throws {
         // The symbol goes lower than one line of text, and not lower than two.
-        let oneLine = ["phase.approved.login", "phase.sending", "phase.sending.deny", "phase.elsewhere.approved"]
-        let twoLines = ["phase.approved.git", "phase.waiting.faceid", "phase.timeup"]
+        let oneLine = ["phase.approved.login", "phase.sending", "phase.sending.deny", "phase.elsewhere.approved", "phase.approved.git"]
+        let twoLines = ["phase.waiting.faceid", "phase.timeup"]
         // This one has a link under its text.
         let states = oneLine + twoLines + ["phase.denied"]
         var gaps: [String: CGFloat] = [:]

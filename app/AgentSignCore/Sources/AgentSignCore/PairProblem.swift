@@ -90,11 +90,6 @@ public struct PairProblem: Equatable {
     public static let scanTitle = "Scan the code"
     private static let look = CardText.beforePairingAgain.command
 
-    /// What a new pairing does, under the form.
-    public static func note(relay: String) -> String {
-        "\(relay) can then ask you. Nothing is signed without your yes."
-    }
-
     /// The address of a link as the owner reads it: https is always there, so it says nothing.
     public static func address(_ url: URL) -> String {
         let s = url.absoluteString

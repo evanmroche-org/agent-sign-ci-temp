@@ -41,16 +41,16 @@ struct DeleteKeyForm: View {
 
     var body: some View {
         let title = "Delete \(key.raw)?"
-        FitSheet("Delete key") {
+        FitSheet(refusal == nil ? title : "Delete \(key.raw)") {
             if let refusal {
                 VStack(alignment: .leading, spacing: Theme.Space.l) {
-                    ResultLine(.init(Words(.notice, "\(key.raw) was not deleted", refusal)))
+                    NameText(refusal).textRole(.value)
                     SheetButton("Close", .neutral, action: close)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             } else {
-                TypedConfirm(Words(.plain, title, KeyRules.deleteText), field: "Type \(key.raw) to delete it", word: key.raw,
-                             button: "Delete \(key.raw)", running: "Deleting", typed: typed, run: delete, cancel: close)
+                TypedConfirm(Words(.plain, title, KeyRules.deleteText), showsTitle: false, field: "Type \(key.raw)", word: key.raw,
+                             button: "Delete", running: "Deleting", typed: typed, run: delete, cancel: close)
             }
         }
     }
@@ -92,7 +92,8 @@ struct ReplaceKeysForm: View {
     let close: () -> Void
 
     var body: some View {
-        FitSheet("Replace all keys") {
+        let title = "Replace \(count) key\(count == 1 ? "" : "s")?"
+        FitSheet(result == nil ? title : "Replace keys") {
             if let result {
                 VStack(alignment: .leading, spacing: Theme.Space.l) {
                     ResultLine(.init(result.words))
@@ -103,9 +104,8 @@ struct ReplaceKeysForm: View {
                     }
                 }
             } else {
-                TypedConfirm(Words(.plain, "Make \(count) new key\(count == 1 ? "" : "s")?",
-                                   "The old keys stop working when the new ones are ready. Then install the new public keys on every server and on GitHub."),
-                             field: "Type \(KeyRules.replaceWord) to go on", word: KeyRules.replaceWord, button: "Replace all keys",
+                TypedConfirm(Words(.plain, title, "The old keys stop working when the new ones are ready. Then install the new ones on every server and on GitHub."),
+                             showsTitle: false, field: "Type \(KeyRules.replaceWord)", word: KeyRules.replaceWord, button: "Replace",
                              running: "Making keys", run: replace, cancel: close)
             }
         }

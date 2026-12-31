@@ -47,19 +47,11 @@ enum DeskTab: String, CaseIterable, Identifiable {
         }
     }
 
-    /// The number beside the name.
+    /// The number beside the name: only what needs the owner. The pages count the rest.
     func count(_ desk: DeskSnapshot, now: Date = Date()) -> Int? {
-        func cannotRead(_ file: String) -> Bool { desk.unreadableFile.map { ($0 as NSString).lastPathComponent == "\(file).json" } == true }
-        switch self {
-        case .overview, .history: return nil
-        // 0 says that they are gone. A file that cannot be read says nothing.
-        case .relays: return cannotRead("relays") ? nil : desk.relays.count
-        case .keys: return cannotRead("keys") ? nil : desk.keys.count
-        case .hosts: return cannotRead("pins") ? nil : Set(desk.hosts.map(\.name)).count
-        case .updates:
-            let open = FleetText.count(desk.fleet, ListTime(now: now, locale: .current, timeZone: .current))
-            return open == 0 ? nil : open
-        }
+        guard self == .updates else { return nil }
+        let open = FleetText.count(desk.fleet, ListTime(now: now, locale: .current, timeZone: .current))
+        return open == 0 ? nil : open
     }
 }
 

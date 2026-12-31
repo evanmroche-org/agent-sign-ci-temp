@@ -13,10 +13,10 @@ struct PartRow: View {
         let version = FleetText.version(part.version)
         OpenRow(DeskNavigation.partRow(part.id), copies: row.command ?? version) { _ in
             HStack(alignment: .top, spacing: Theme.Size.leadGap) {
-                besideTwoLines { if let level = StatusMark.Level(row.tone) { StatusMark(level) } }
+                besideTwoLines { mark }
                 VStack(alignment: .leading, spacing: 1) {
                     NameText(FleetText.name(part)).textRole(.row)
-                    NameText(row.state).textRole(.note)
+                    if hasState { NameText(row.state).textRole(.note) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 besideTwoLines { Text(verbatim: version).textRole(.note).monospacedDigit().lineLimit(1).fixedSize() }
@@ -28,12 +28,27 @@ struct PartRow: View {
         }
     }
 
-    /// In the middle of the name and one line of state, also when the state has more lines.
+    /// A part that has the release says only its version.
+    private var hasState: Bool { row.shown != nil }
+
+    @ViewBuilder private var mark: some View {
+        if row.tone == .ok || row.tone == .plain {
+            switch part.kind {
+            case .relay, .macRelay: RowSymbol(.relay)
+            case .mac: RowSymbol(.mac)
+            case .phone: RowSymbol(.iPhone)
+            }
+        } else if let level = StatusMark.Level(row.tone) {
+            StatusMark(level)
+        }
+    }
+
+    /// In the middle of the name and its one line of state, if it has one, also when the state has more lines.
     private func besideTwoLines<V: View>(@ViewBuilder _ content: () -> V) -> some View {
         ZStack {
             VStack(spacing: 1) {
                 Text(verbatim: "X").textRole(.row)
-                Text(verbatim: "X").textRole(.note)
+                if hasState { Text(verbatim: "X").textRole(.note) }
             }
             .frame(width: 0)
             .hidden()
@@ -63,7 +78,8 @@ struct PartRow: View {
             if let at = part.started { OpenFact("Started", "\(time.day(at)), \(time.clock(at))") }
             if let build = part.build { OpenFact("Build", build) }
         } else if !isAway || part.state == .current {
-            OpenFact("Version", part.version.isEmpty ? "Not known" : FleetText.version(part.version))
+            // The row has the version. The commit is the rest of it.
+            if version?.commit == nil { OpenFact("Version", part.version.isEmpty ? "Not known" : FleetText.version(part.version)) }
             if let commit = version?.commit { OpenFact("Commit", commit, mono: true, copies: true) }
             if let at = part.updated { OpenFact("Updated", "\(time.day(at)), \(time.clock(at))") }
         }

@@ -22,7 +22,7 @@ public struct UploadKeyForm {
             case .issuer: return "That is not an issuer ID. Copy it from the page Integrations."
             case .noEnclave: return "This Mac has no Secure Enclave, so it cannot keep the key."
             case .damaged: return "The key was not added. Correct the file phone-delivery.json first, or delete it."
-            case .notSaved: return "The key was not added. This Mac could not save it."
+            case .notSaved: return "This Mac could not save the key."
             }
         }
     }
@@ -98,7 +98,7 @@ struct UploadKeySheet: View {
             .disabled(isRunning)
             SheetFooter {
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction).disabled(isRunning)
-                Button("Add key", action: save).mainButton().disabled(!isReady || isRunning || [.keyID, .issuer].contains(problem))
+                Button("Add", action: save).mainButton().disabled(!isReady || isRunning || [.keyID, .issuer].contains(problem))
             }
         }
         // The file gives the key ID, so the owner types the other one. A sheet takes the focus only after it is there.

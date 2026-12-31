@@ -45,7 +45,7 @@ struct PasteForm: View {
         VStack(alignment: .leading, spacing: Theme.Space.m) {
             FieldNote("On your server, run:")
             CommandRow("sudo agent-sign pair")
-            FormField("Paste the link that it shows.", text: $text, prompt: "agentsign://pair?...")
+            FormField("Pairing link", showsLabel: false, text: $text, prompt: "agentsign://pair?...")
             if case .failure(let e) = result, !text.isEmpty {
                 let why = PhoneText.badLink(e)
                 FieldNote([why.fact, why.sentence].compactMap { $0 }.joined(separator: " "), isError: true)
@@ -112,7 +112,7 @@ struct PairedPage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Space.l) {
-            PairedHeader(relay: relay, text: nil, role: .act)
+            PairedHeader(relay: relay)
             VStack(spacing: Theme.Space.s) {
                 if !isConnected { SheetButton("Connect your agent", action: connect) }
                 SheetButton("Done", isConnected ? .primary : .neutral, action: done)

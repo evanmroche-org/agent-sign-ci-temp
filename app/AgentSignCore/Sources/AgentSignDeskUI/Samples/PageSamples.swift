@@ -63,8 +63,8 @@ final class RelaySamples: SampleSet {
         let first = DeskNavigation.relayRow("3fa9c1d07be24856"), second = DeskNavigation.relayRow("b80e52a4917cd36f")
         return [
             page("desk.relays.empty", .relays, ends: ["Pair a relay..."]) { $0.relays = [] },
-            page("desk.relay.open", .relays, open: [first], ends: ["Up to date"]) { $0.relays[1].viaLocal = false },
-            page("desk.relay.behind", .relays, open: [first], ends: ["is behind.", "release is 1.4.0."]) { s in
+            page("desk.relay.open", .relays, open: [first], ends: ["1.4.0"]) { $0.relays[1].viaLocal = false },
+            page("desk.relay.behind", .relays, open: [first], ends: ["is behind", "release is 1.4.0."]) { s in
                 s.relays[1].viaLocal = false
                 s.fleet = .sample(behind: true, automatic: false)
                 for i in 0..<2 { (s.fleet.parts[i].id, s.fleet.parts[i].kind) = (s.relays[i].rk, .relay) }
@@ -72,7 +72,7 @@ final class RelaySamples: SampleSet {
                 (s.fleet.parts[1].state, s.fleet.parts[1].phase) = (.current, .current)
             },
             page("desk.vialocal", .relays, open: [second], ends: ["without the internet"]),
-            page("desk.relay.trouble", .relays, open: [first], ends: ["every 30 seconds.", "Pair it again."]) { s in
+            page("desk.relay.trouble", .relays, open: [first], ends: ["every 30 seconds.", "know this Mac"]) { s in
                 s.relays[0].reachable = false
                 s.relays[0].lastAnswer = Sample.now.addingTimeInterval(-29 * 60)
                 s.relays[0].trouble = .behindProxy
@@ -83,7 +83,7 @@ final class RelaySamples: SampleSet {
                 s.relays[1].trouble = .unpaired
                 s.relays[1].problem = "unauthorized"
             },
-            sheet("desk.relay.remove", .relays, ends: ["again on the server."]) { s in
+            sheet("desk.relay.remove", .relays, ends: ["pair it again."]) { s in
                 RemoveRelaySheet(relay: s.relays[0], actions: DeskActions(), close: {})
             },
             sheet("desk.relay.finish", .relays, ends: ["Run this on build-vm:"], behind: { $0.relays.removeFirst() }) { s in
@@ -96,7 +96,7 @@ final class RelaySamples: SampleSet {
             pairing("desk.sheet.agent", ends: ["Connect your agent", "sudo -iu agent"]) { _ in ServerHelpSheet(topic: .agent, close: {}) },
             pairing("desk.sheet.pair.empty", ends: ["Pairing link"]) { PairSheet(desk: $0, actions: DeskActions(), close: {}) },
             pairing("desk.sheet.pair.badlink", ends: ["agentsign://pair."]) { PairSheet(desk: $0, actions: DeskActions(), text: "https://signer.example.com", close: {}) },
-            pairing("desk.sheet.pair.nokeys", ends: ["one key first."], keys: false) { PairSheet(desk: $0, actions: DeskActions(), close: {}) },
+            pairing("desk.sheet.pair.nokeys", ends: ["a key first."], keys: false) { PairSheet(desk: $0, actions: DeskActions(), close: {}) },
             pairing("desk.sheet.pair.working", ends: ["Pairing"]) { PairSheet(desk: $0, actions: DeskActions(), text: Self.link, isPairing: true, close: {}) },
             pairing("desk.sheet.pair.error", ends: ["remove the old one on build-vm:"]) {
                 PairSheet(desk: $0, actions: DeskActions(), text: Self.link, error: PairError(.deviceTaken, ""), close: {})
@@ -122,7 +122,7 @@ final class HostSamples: SampleSet {
     override var samples: [Sample] {
         [
             page("desk.hosts", .hosts, ends: ["2 keys"]),
-            page("desk.hosts.open", .hosts, open: ["host.web-01"], ends: ["Trusted before this version"]) { s in
+            page("desk.hosts.open", .hosts, open: ["host.web-01"], ends: ["from lab-vm"]) { s in
                 var e = HistoryEntry.sampleUnknownHost
                 if case .request(var r) = e.content {
                     r.unknownHostKey = "SHA256:9m3v8Kq1rT5yUeWx0aBcDfGhJkLmNpQsTuVwXyZ2469"
@@ -131,7 +131,7 @@ final class HostSamples: SampleSet {
                 }
                 s.history = [e]
             },
-            page("desk.hosts.empty", .hosts, ends: ["from the request."]) { $0.hosts = [] },
+            page("desk.hosts.empty", .hosts, ends: ["No trusted hosts"]) { $0.hosts = [] },
             sheet("desk.hosts.rename", .hosts, ends: ["Check each letter."]) { s in
                 RenameHostSheet(host: DeskHost.all(s)[1], desk: s, typed: "web-0l", rename: { _, _ in nil }, close: {})
             },
@@ -154,7 +154,7 @@ final class KeySamples: SampleSet {
         return [
             page("desk.keys", .keys, open: [KeyList.row("mac-git")], ends: ["Not on this YubiKey yet"]),
             page("desk.yubikey.out", .keys, ends: ["not plugged in"], out),
-            page("desk.yubikey.unloaded", .keys, ends: ["not loaded"]) { $0.yubiKey.loaded = [] },
+            page("desk.yubikey.unloaded", .keys, ends: ["to use its keys"]) { $0.yubiKey.loaded = [] },
             page("desk.slots.free", .keys, ends: ["Not on this YubiKey yet"]) { $0.keys.removeFirst(2) },
             page("desk.slots.inagent", .keys, ends: ["does not use it."]) { $0.yubiKey.loaded.insert("yk-ca") },
             page("desk.slots.unknown", .keys, ends: ["to see its keys"]) { s in
@@ -235,7 +235,7 @@ final class KeySamples: SampleSet {
                 s.keys.append(.init(name: "yk-ca", fingerprint: s.keys[0].fingerprint, isEnclave: false))
                 s.yubiKey.loaded.insert("yk-ca")
             }),
-            change("desk.sheet.ykmake.empty", .createOnYubiKey("yk-login"), ends: ["come back here:"]) { s in
+            change("desk.sheet.ykmake.empty", .createOnYubiKey("yk-login"), ends: ["first key in Terminal:"]) { s in
                 s.keys.removeLast(2)
                 (s.yubiKey.loaded, s.yubiKey.used) = ([], [])
             },

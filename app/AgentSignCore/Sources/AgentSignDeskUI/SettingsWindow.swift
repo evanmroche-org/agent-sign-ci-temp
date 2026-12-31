@@ -206,8 +206,16 @@ private struct GeneralSettings: View {
             SettingSwitch("Show in menu bar", showIcon ? nil : "Open Agent Sign Desk again to see its window.", on: $showIcon)
             SettingSwitch("Play a sound for a request", on: $sound)
             SettingSwitch("Shortcut for “Show request”", "Control-Option-Command-S",
-                          problem: shortcutTaken ? "It does not work now, because another app uses this shortcut. Turn it off there, or use Show request in the menu." : nil, on: $shortcut)
+                          problem: shortcutTaken ? "Another app uses this shortcut. Turn it off there first." : nil, on: $shortcut)
             SettingSwitch("Always show details", on: $showDetails)
+            // Without the icon there is no menu, and the app never has a menu bar.
+            if !showIcon {
+                LabeledContent {
+                    Button("Quit") { DeskQuit.quit(waiting: desk.waiting.count) }.accessibilityLabel("Quit Agent Sign Desk")
+                } label: {
+                    Text("Quit Agent Sign Desk").textRole(.row)
+                }
+            }
         }
         Section {
             DeviceNameRow(saved: desk.device, save: actions.setDeviceName)
@@ -223,12 +231,6 @@ private struct GeneralSettings: View {
                 .contentShape(HitArea(margin: Theme.Space.s))
             }
             .buttonStyle(DimStyle())
-            LabeledContent {
-                Button("Quit") { DeskQuit.quit(waiting: desk.waiting.count) }
-                    .accessibilityLabel("Quit Agent Sign Desk")
-            } label: {
-                SettingText("Quit Agent Sign Desk", "Requests then go to your other devices only.")
-            }
         } header: {
             Text("This Mac").textRole(.groupHeader)
         }
@@ -283,15 +285,16 @@ private struct YubiKeySettings: View {
     @AppStorage(DeskSettings.allowYubiKeyDeleteKey) private var allowDelete = false
 
     var body: some View {
-        let state = yubiKey.long
         Section {
-            MarkedRow(level: state.level, title: state.title, second: state.second)
-            if yubiKey.hasYkman == true {
-                MarkedRow(level: .ok, title: "ykman", second: "Installed")
-            } else if yubiKey.hasYkman == false {
+            if yubiKey.count > 1 {
+                SettingText("YubiKey", problem: "\(yubiKey.long.title). \(yubiKey.long.second)")
+            } else {
+                SettingValue("YubiKey", yubiKey.count == 0 ? "Not plugged in" : yubiKey.serial ?? "Plugged in", spoken: yubiKey.count == 0 ? nil : yubiKey.serial.map { "serial \($0)" })
+            }
+            if yubiKey.hasYkman == false {
                 VStack(alignment: .leading, spacing: Theme.Space.s) {
-                    MarkedRow(level: .off, title: "ykman is not installed", second: "Agent Sign needs it to make or delete keys on the YubiKey.")
-                    CommandRow("brew install ykman").padding(.leading, Theme.Size.leadColumn + Theme.Size.leadGap)
+                    SettingText("ykman is not installed", "It makes and deletes the keys on the YubiKey.")
+                    CommandRow("brew install ykman")
                 }
             }
         }
@@ -304,22 +307,27 @@ private struct YubiKeySettings: View {
     }
 }
 
-private struct MarkedRow: View {
-    let level: StatusMark.Level
-    let title: String
-    let second: String
+/// A fact, with its value at the end of the row.
+struct SettingValue: View {
+    private let title: String
+    private let value: String
+    private let spoken: String?
+
+    init(_ title: String, _ value: String, spoken: String? = nil) { (self.title, self.value, self.spoken) = (title, value, spoken) }
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: Theme.Size.leadGap) {
-            StatusMark(level)
-            SettingText(title, second)
+        LabeledContent {
+            Text(verbatim: value).textRole(.note).monospacedDigit().textSelection(.enabled)
+        } label: {
+            Text(verbatim: title).textRole(.row)
         }
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: "\(title), \(spoken ?? value)"))
     }
 }
 
 /// The name of a setting, and what it does.
-private struct SettingText: View {
+struct SettingText: View {
     private let title: String?
     private let second: String?
     private let problem: String?

@@ -17,15 +17,15 @@ struct ServerSetupPage: View {
         PageList(title: "Set up a server") {
             Section {
                 let setup = ServerSetup()
-                row(1, .relay, setup.page(.relay).title, setup.page(.relay).use, .serverPage(.relay))
-                row(2, .login, setup.page(.agent).title, setup.page(.agent).use, .serverPage(.agent))
-                row(3, .key, "Install the keys", "So that your servers and GitHub accept them", .installKeys)
+                row(1, setup.page(.relay).title, .serverPage(.relay))
+                row(2, setup.page(.agent).title, .serverPage(.agent))
+                row(3, "Install the keys", .installKeys)
             }
         }
     }
 
-    private func row(_ n: Int, _ symbol: Symbols, _ title: String, _ use: String, _ route: Route) -> some View {
-        NavigationLink(value: route) { ListRow(lead: .symbol(symbol), title: "\(n). \(title)", second: use) }
+    private func row(_ n: Int, _ title: String, _ route: Route) -> some View {
+        NavigationLink(value: route) { ListRow(lead: .none, title: "\(n). \(title)") }
     }
 }
 
@@ -36,10 +36,7 @@ struct ServerTopicPage: View {
     var agent: StateLine?
 
     var body: some View {
-        PageList(title: "Set up a server", isInline: true) {
-            BareSection {
-                NameText(page.title).textRole(.act).accessibilityAddTraits(.isHeader)
-            }
+        PageList(title: page.title) {
             if let agent { Section { StateRow(line: agent) } }
             StepSections(steps: page.steps, script: page.script, guide: page.guide)
         }
@@ -48,10 +45,9 @@ struct ServerTopicPage: View {
 
 /// Commands are for a computer, so each page can send them there.
 struct SendRow: View {
-    var title = "Send these steps to your computer"
     let text: String
 
-    var body: some View { ShareLink(item: text) { ListRow(lead: .action(.share), title: title) } }
+    var body: some View { ShareLink(item: text) { ListRow(lead: .action(.share), title: "Send to your computer") } }
 }
 
 struct StepSections: View {
@@ -72,7 +68,7 @@ struct GuideRow: View {
     var body: some View {
         Link(destination: url) {
             HStack {
-                Text("Full guide, with other ways").textRole(.row, color: Theme.Ink.link)
+                Text("Full guide").textRole(.row, color: Theme.Ink.link)
                 Spacer(minLength: Theme.Space.s)
                 Icon(.opensSafari, .accessory, color: Theme.Ink.secondary).accessibilityHidden(false).accessibilityLabel("Opens in Safari")
             }

@@ -35,9 +35,9 @@ struct PairSheet: View {
 
     var body: some View {
         if let paired {
-            DeskSheet("Pair a relay") { PairedEnd(paired: paired, isFirst: isFirst, close: close) }
+            PairedEnd(paired: paired, isFirst: isFirst, close: close).modifier(SheetSize())
         } else if desk.keys.isEmpty {
-            DeskSheet("Pair a relay", "This Mac needs at least one key first.") {
+            DeskSheet("Pair a relay", "This Mac needs a key first.") {
                 SheetButtons("Show keys", run: {
                     close()
                     navigation.go(.keys)
@@ -52,7 +52,7 @@ struct PairSheet: View {
                         HStack {
                             Text("On your server, run:").textRole(.value, color: Theme.Ink.secondary)
                             Spacer()
-                            Button("Install the relay first…") { installsRelay = true }
+                            Button("Install the relay…") { installsRelay = true }
                         }
                         CommandRow("sudo agent-sign pair")
                     }
@@ -102,7 +102,7 @@ private struct PairedEnd: View {
 
     var body: some View {
         let name = paired.relay.name
-        SheetEnd(Words(.ok, "\(name) is paired", isFirst ? "One thing is left: your servers must accept the new keys." : nil), close: close) {
+        SheetEnd(Words(.ok, "\(name) is paired", isFirst ? "Now add your public keys:" : nil), close: close) {
             if paired.notice != nil {
                 FieldNote(CardText.trouble(.relayIsNewer, relay: name, .mac).fact)
             }

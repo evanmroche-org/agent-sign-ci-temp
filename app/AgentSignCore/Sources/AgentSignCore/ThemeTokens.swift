@@ -61,7 +61,7 @@ public enum ThemeTokens {
     // Text and small symbols: 4.5:1 or more on every surface.
     public static let textPrimary = ColorToken(0x1C1C1E, 0xF5F5F7, 0x000000, 0xFFFFFF)
     public static let textSecondary = ColorToken(0x5F6068, 0xA9AAB2, 0x44454C, 0xD0D1D8)
-    public static let textLink = ColorToken(0x3355C4, 0x9DB1F7, 0x2440A0, 0xB9C7FA)
+    public static let textLink = ColorToken(0x0058BD, 0x74B7FF, 0x004494, 0xA6D0FF)
     public static let textOK = ColorToken(0x1A7F37, 0x3DD36B, 0x11622A, 0x7BE89B)
     public static let textWarning = ColorToken(0x8A5700, 0xF5B13D, 0x6B4300, 0xFFCB74)
     public static let textDanger = ColorToken(0xBC2525, 0xFF8080, 0x9C1717, 0xFFABAB)
@@ -75,8 +75,9 @@ public enum ThemeTokens {
     /// The rule beside what a relay claims. 3:1 or more, because it carries a meaning.
     public static let claimRule = ColorToken(0x85868F, 0x81828B, 0x5F6068, 0xC4C5CC)
 
+    // The blue is close to the blue of the system, so a button matches the selection beside it.
     // Button fills. onAccent goes on accentFill, textPrimary on neutralFill, onStrong on strongFill.
-    public static let accentFill = ColorToken(0x4A6BD9, 0x4A6BD9, 0x2F4FB8, 0x3457C4)
+    public static let accentFill = ColorToken(0x0066D6, 0x0066D6, 0x0055B8, 0x0055B8)
     public static let onAccent = ColorToken(0xFFFFFF)
     public static let neutralFill = ColorToken(0xDFDFE5, 0x48484B, 0xDFDFE5, 0x48484B)
     /// Deny on a high-risk card.
@@ -85,7 +86,7 @@ public enum ThemeTokens {
 
     // The switch on a notice. 3:1 or more on both tinted blocks, on and off.
     public static let switchOff = ColorToken(0x6E6F78, 0x8E8F98, 0x4F5058, 0xC4C5CC)
-    public static let switchOn = ColorToken(0x3F60CF, 0x7089EC, 0x2F4FB8, 0xB9C7FA)
+    public static let switchOn = ColorToken(0x0062CC, 0x3D8FEA, 0x0055B8, 0xA6D0FF)
     public static let switchKnob = ColorToken(0xFFFFFF, 0xFFFFFF, 0xFFFFFF, 0x1C1C1E)
 
     // The band on every demo screen and card. With Increase Contrast it is plain, without stripes.
@@ -101,7 +102,7 @@ public enum ThemeTokens {
     // The tinted blocks.
     public static let tintWarning = TintToken(color: dotWarning, opacity: .init(light: 0.10, dark: 0.13))
     public static let tintDanger = TintToken(color: dotDanger, opacity: .init(light: 0.09, dark: 0.14))
-    public static let tintAccent = TintToken(color: ColorToken(0x4A6BD9, 0x9DB1F7, 0x2440A0, 0xB9C7FA),
+    public static let tintAccent = TintToken(color: ColorToken(0x0066D6, 0x6CB2FF, 0x004494, 0xA6D0FF),
                                              opacity: .init(light: 0.10, dark: 0.16))
 
     public static let hairline = TintToken(color: textPrimary,

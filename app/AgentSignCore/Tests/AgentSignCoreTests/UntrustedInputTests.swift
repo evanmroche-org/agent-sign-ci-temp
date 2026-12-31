@@ -67,7 +67,7 @@ final class UntrustedInputTests: XCTestCase {
             XCTAssertEqual(m.notices.map(\.fact), card(v).notices.map(\.fact))
             XCTAssertEqual(m.notices.compactMap(\.toggle), [])
             XCTAssertEqual(m.footer.buttons.map(\.text), ["Deny", "Unlock"])
-            XCTAssertEqual(m.footer.result?.words.sentence, "Agent Sign loads it, then asks you again.")
+            XCTAssertEqual(m.footer.result?.words.sentence, "Then Agent Sign asks you again.")
         }
         XCTAssertEqual(card(checks.git(checks.commit()), .pin(.first)).footer.buttons.map(\.text), ["Deny", "Unlock and approve"])
         XCTAssertFalse(checks.git(checks.commit()).signsAfterPIN(deniedMinutesAgo: 2))
