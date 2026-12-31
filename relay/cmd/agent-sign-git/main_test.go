@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -21,6 +22,8 @@ import (
 
 // TestMain lets the test binary run as agent-sign-git, so the tests can exec it.
 func TestMain(m *testing.M) {
+	// Never the socket of a real relay on this machine.
+	defaultSock = os.Getenv("AGENT_SIGN_TEST_DEFAULT_SOCK")
 	if os.Getenv("AGENT_SIGN_GIT_AS_MAIN") == "1" {
 		main()
 		return
@@ -138,6 +141,47 @@ func TestNoAgentSignsNothing(t *testing.T) {
 	}
 	if _, err := os.Stat(out); err == nil {
 		t.Fatal("ssh-keygen ran without an agent")
+	}
+}
+
+// Without SSH_AUTH_SOCK, git still finds the relay of a Linux server, and ssh-keygen gets the same
+// socket. A socket that somebody chose stays.
+func TestDefaultSocket(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux only")
+	}
+	sock, ch := fakeAgent(t, 6)
+	other, otherCh := fakeAgent(t, 6)
+	dir := t.TempDir()
+	out := filepath.Join(dir, "sock")
+	keygen := filepath.Join(dir, "ssh-keygen")
+	if err := os.WriteFile(keygen, []byte("#!/bin/sh\nprintf %s \"$SSH_AUTH_SOCK\" > "+out+"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, c := range map[string]struct {
+		set, def, want string
+		got            chan []byte
+	}{
+		"not set":           {"", sock, sock, ch},
+		"set":               {other, sock, other, otherCh},
+		"set to a dead one": {"/nonexistent", sock, "", nil},
+		"no relay here":     {"", "/nonexistent", "", nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			os.Remove(out)
+			env := append([]string{"AGENT_SIGN_PREFER=", "AGENT_SIGN_TEST_DEFAULT_SOCK=" + c.def}, noGitConfig...)
+			err := runEnv(t, c.set, keygen, env, "-Y", "sign", "-n", "git", "-f", "/nonexistent/key", payloadFile(t, "x"))
+			b, _ := os.ReadFile(out)
+			if string(b) != c.want || (err == nil) != (c.want != "") {
+				t.Fatalf("ssh-keygen got %q, error %v", b, err)
+			}
+			if c.got != nil {
+				<-c.got
+			}
+			if len(ch)+len(otherCh) != 0 {
+				t.Fatal("the wrong agent got the payload")
+			}
+		})
 	}
 }
 

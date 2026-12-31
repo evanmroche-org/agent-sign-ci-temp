@@ -399,6 +399,7 @@ make_files() {
   for f in darwin-amd64.tar.gz darwin-arm64.tar.gz linux-amd64.tar.gz linux-arm64.tar.gz; do echo "$f $1" >"$files/agent-sign-$1-$f"; done
   echo c >"$files/agent-sign-contrib-$1.tar.gz"
   for f in arm64 x86_64; do echo "$f" >"$files/agent-sign-desk-$1-macos-$f.zip"; done
+  case $1 in 1.0* | 1.1 | 1.1.0) ;; *) echo get >"$files/get.sh" ;; esac
   "$here/release-publish.sh" sums "$files" "$1"
 }
 publish() { "$here/release-publish.sh" publish "$files" "${1:-1.5.0}" "${2:-$commit}" "$T/notes"; }
@@ -407,17 +408,25 @@ is() { jq -e "$2" "$GH/$1.json"; }
 tag_on() { jq -n --arg r "refs/tags/$1" --arg c "$2" '[{ref: $r, object: {type: "commit", sha: $c}}]' >"$GH/refs.json"; }
 
 want 0 "agent-sign-contrib-1.5.0.tar.gz" "SHA256SUMS has every file" make_files 1.5.0
-want 0 "7" "SHA256SUMS has 7 lines" grep -c . "$files/SHA256SUMS"
+want 0 "8" "SHA256SUMS has 8 lines" grep -c . "$files/SHA256SUMS"
+want 0 "" "SHA256SUMS has get.sh" grep -q '  get.sh$' "$files/SHA256SUMS"
 echo x >"$files/extra"
 want 1 "exactly the files" "a file too many fails" "$here/release-publish.sh" sums "$files" 1.5.0
 rm "$files/extra" "$files/agent-sign-1.5.0-linux-arm64.tar.gz"
 want 1 "exactly the files" "a missing file fails" "$here/release-publish.sh" sums "$files" 1.5.0
+make_files 1.5.0 >/dev/null
+rm "$files/get.sh"
+want 1 "exactly the files" "a release without get.sh fails" "$here/release-publish.sh" sums "$files" 1.5.0
+for v in 1.0.1 1.1 1.1.0; do want 0 "" "version $v has no get.sh" make_files $v; done
+echo x >"$files/get.sh"
+want 1 "exactly the files" "get.sh in version 1.1.0 fails" "$here/release-publish.sh" sums "$files" 1.1.0
+for v in 1.1.1 1.2 2; do want 0 "get.sh" "version $v has get.sh" make_files $v; done
 
 make_files 1.5.0 >/dev/null
 github
 want 0 "none" "nothing is published at first" state
 want 0 "Published v1.5.0" "the release is published" publish
-want 0 "" "it is one published release with 8 files, and the latest" is releases 'length == 1 and (.[0] | (.draft | not) and .latest == "true" and (.assets | length) == 8)'
+want 0 "" "it is one published release with 9 files, and the latest" is releases 'length == 1 and (.[0] | (.draft | not) and .latest == "true" and (.assets | length) == 9)'
 want 0 "" "the tag is on the commit" is refs ".[0].ref == \"refs/tags/v1.5.0\" and .[0].object.sha == \"$commit\""
 want 0 "published" "the state is published" state
 want 0 "release=false" "a published release is not built again" verify
@@ -441,7 +450,7 @@ GH_FAIL=upload want 1 "cannot make the draft" "an upload that stops fails" publi
 want 0 "" "it leaves a draft and no tag" is releases 'length == 1 and .[0].draft'
 want 0 "none" "a draft is not published" state
 want 0 "delete the draft" "the next run replaces the draft" publish
-want 0 "" "one complete release is left" is releases 'length == 1 and (.[0] | (.draft | not) and (.assets | length) == 8)'
+want 0 "" "one complete release is left" is releases 'length == 1 and (.[0] | (.draft | not) and (.assets | length) == 9)'
 github
 GH_FAIL=damage want 1 "does not hold the files" "a damaged upload fails" publish
 want 0 "" "a damaged upload stays a draft" is releases '.[0].draft'
@@ -504,6 +513,34 @@ want 1 "shallow" "a shallow clone cannot publish" bash -c 'cd "$1" && shift && "
 echo x >>"$files/agent-sign-contrib-1.5.0.tar.gz"
 github
 want 1 "do not match SHA256SUMS" "a file that changed after SHA256SUMS fails" publish
+
+# A release from before get.sh is still complete. So a second run for it is a success.
+github
+make_files 1.1.0 >/dev/null
+want 0 "Published v1.1.0" "a release without get.sh can be published" publish 1.1.0
+want 0 "published" "and it is complete" "$here/release-publish.sh" state 1.1.0 "$commit"
+
+# --- get.sh. relay/deploy/tests/get_test.sh runs it. Here the template is the one of the source folder.
+mkdir -p "$T/src/relay/deploy" "$T/get"
+printf '%s\n' '# own template' 'version=@VERSION@' 'sha256_amd64=@SHA256_AMD64@' 'sha256_arm64=@SHA256_ARM64@' >"$T/src/relay/deploy/get.sh.in"
+get() { "$here/release-build.sh" get "$T/src" "$1" "$T/get"; }
+want 1 "build relay-linux-amd64 first" "get.sh needs the archives" get 1.6.0
+echo amd64 >"$T/get/agent-sign-1.6.0-linux-amd64.tar.gz"
+want 1 "build relay-linux-arm64 first" "get.sh needs both archives" get 1.6.0
+echo arm64 >"$T/get/agent-sign-1.6.0-linux-arm64.tar.gz"
+want 0 "built" "get.sh is built" get 1.6.0
+sum() { { sha256sum 2>/dev/null || shasum -a 256; } <"$1" | cut -c 1-64; }
+want 0 "" "get.sh has the version and both hashes" cmp - "$T/get/get.sh" <<GET
+# own template
+version=1.6.0
+sha256_amd64=$(sum "$T/get/agent-sign-1.6.0-linux-amd64.tar.gz")
+sha256_arm64=$(sum "$T/get/agent-sign-1.6.0-linux-arm64.tar.gz")
+GET
+rm "$T/get/get.sh"
+sed -i.old '/ARM64/d' "$T/src/relay/deploy/get.sh.in"
+want 1 "no line for sha256_arm64" "a template without a hash fails" get 1.6.0
+want 0 "has no get.sh" "version 1.1.0 gets no get.sh" get 1.1.0
+want 1 "" "and none is there" test -e "$T/get/get.sh"
 
 # --- Build. The archives need GNU tar, so this part runs on Linux only.
 if [[ "$(tar --version 2>/dev/null)" == *"GNU tar"* ]]; then

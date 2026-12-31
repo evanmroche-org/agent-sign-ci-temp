@@ -3,8 +3,9 @@
 #   .github/scripts/release-build.sh <part> <source folder> <version> <out folder>
 #   relay-linux-amd64, relay-linux-arm64, relay-darwin-amd64, relay-darwin-arm64   needs Go and GNU tar
 #   contrib    the unlock helper and the session cap. Needs GNU tar
+#   get        get.sh, with the hashes of the two Linux relays. Build them into the same out folder first
 #   desk       the Mac app for the processor of this Mac
-# The same commit gives the same tar.gz on each Linux machine. The zip of the Mac app differs each time.
+# The same commit gives the same tar.gz, and so the same get.sh, on each Linux machine. The zip of the Mac app differs each time.
 set -euo pipefail
 # Go settings of this machine can change the binaries.
 # Go writes its git details into a build from a clone, but not from a worktree. The version names the commit already.
@@ -61,6 +62,17 @@ case "$part" in
     mv "$T/contrib/README.md" "$T/contrib/host" "$T/contrib/vm" "$T/LICENSE" "$T/$name/"
     echo "$version+$commit" >"$T/$name/VERSION"
     pack "$name" ;;
+  get)
+    has_get "$version" || { echo "version $version has no get.sh"; exit 0; }
+    amd64=$(sha256 <"$out/agent-sign-$version-linux-amd64.tar.gz") || die "build relay-linux-amd64 first"
+    arm64=$(sha256 <"$out/agent-sign-$version-linux-arm64.tar.gz") || die "build relay-linux-arm64 first"
+    sed -e "s/@VERSION@/$version/g" -e "s/@SHA256_AMD64@/${amd64%% *}/g" -e "s/@SHA256_ARM64@/${arm64%% *}/g" \
+      "$src/relay/deploy/get.sh.in" >"$T/get.sh"
+    for line in "version=$version" "sha256_amd64=${amd64%% *}" "sha256_arm64=${arm64%% *}"; do
+      grep -qxF "$line" "$T/get.sh" || die "get.sh.in has no line for ${line%%=*}"
+    done
+    mv "$T/get.sh" "$out/get.sh"
+    echo "built $out/get.sh" ;;
   desk)
     name=agent-sign-desk-$version-macos-$(uname -m).zip
     (cd "$src" && ./install.sh --mac --stage "$T/stage" --commit "$(git rev-parse HEAD)")

@@ -91,7 +91,7 @@ warning, `agent-sign health` reports it, and `agent-sign pair` refuses.
 The name goes into every certificate, so a renamed relay refuses certificates from the devices
 that paired under the old name. Each device must pair again. Logins and git signatures still work.
 
-`agent-sign pair` prints a pairing link, and a QR code of it if `qrencode` is installed:
+`agent-sign pair` prints a pairing link and a QR code of it:
 
 ```
 agentsign://pair?v=1&name=<relay name>&url=<base URL>&key=<b64url Ed25519 public key>&code=<b64url 16 random bytes>[&local=<local URL>]
