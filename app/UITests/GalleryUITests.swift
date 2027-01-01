@@ -188,11 +188,11 @@ final class GalleryUITests: XCTestCase {
             print("no audit of \(name): it shows a text with %s")
             return []
         }
-        // The audit goes through all text sizes. Its large title can then move the page by 52 points, and the audit of the
-        // contrast looks beside the text: it finds faults that are none, and it misses real ones. An audit of the contrast
-        // alone has no other sizes.
-        return twice(name, sameElement: true) { self.findings(app, screen, state, name, self.checks(state).subtracting(.contrast)) }
-            + twice(name, sameElement: false) { self.findings(app, screen, state, name, .contrast) }
+        // The audit goes through all text sizes. Its large title can then move the page by 52 points, also after its end. An
+        // audit of the contrast that looks beside the text, or at a text that the screen cuts, finds faults that are none, and
+        // it misses real ones. So the contrast comes first and alone, when nothing has moved the page yet.
+        return twice(name, sameElement: false) { self.findings(app, screen, state, name, .contrast) }
+            + twice(name, sameElement: true) { self.findings(app, screen, state, name, self.checks(state).subtracting(.contrast)) }
     }
 
     /// Two audits of the contrast can name another element for the same fault, so nothing compares their names.
