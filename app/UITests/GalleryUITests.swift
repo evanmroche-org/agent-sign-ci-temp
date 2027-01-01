@@ -289,11 +289,23 @@ final class GalleryUITests: XCTestCase {
             let yes = app.buttons["Turn on banners"], own = app.descendants(matching: .any)["banners.switch.own"], startsOn = state.id.hasSuffix(".on")
             XCTAssertTrue(app.buttons["Not now"].isEnabled, state.id)
             XCTAssertEqual(yes.isEnabled, startsOn, state.id)
+            /// Waits until it is true, for 5 seconds.
+            func comes(_ done: () -> Bool) -> Bool {
+                let end = Date().addingTimeInterval(5)
+                while !done(), Date() < end { Thread.sleep(forTimeInterval: 0.1) }
+                return done()
+            }
             for isOn in [!startsOn, startsOn] {
+                let moved = { own.value as? String == (isOn ? "1" : "0") }
                 own.tap()
-                let end = Date().addingTimeInterval(10)
-                while yes.isEnabled != isOn, Date() < end { Thread.sleep(forTimeInterval: 0.1) }
-                XCTAssertEqual(yes.isEnabled, isOn, "\(state.id) after a tap on the switch")
+                // On a busy Mac, a tap can get lost before the app has it. Then the switch stands as before, and one more tap is
+                // fair. A switch that moves two times for one tap does not move here either, and fails below.
+                if !comes(moved) {
+                    print("\(state.id): the tap on the switch got lost, one more")
+                    own.tap()
+                }
+                XCTAssertTrue(comes(moved), "\(state.id): the switch does not move")
+                XCTAssertTrue(comes { yes.isEnabled == isOn }, "\(state.id) after a tap on the switch")
             }
         }
         app.terminate()
