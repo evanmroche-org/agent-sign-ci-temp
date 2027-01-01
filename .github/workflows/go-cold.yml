@@ -1,0 +1,48 @@
+name: go-cold
+on:
+  push:
+    branches: ["ci-perf/go-pair-*"]
+permissions:
+  contents: read
+jobs:
+  go:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]
+    env:
+      GOTOOLCHAIN: local
+      TMPDIR: /dev/shm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: 6a3bd3e6b29e88a398956766d50d8274abfb7b9c
+          path: main
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: 29930e96d97388762d850a64b9220c7b02691c46
+          path: fast
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: main/relay/go.mod
+          cache: false
+      - name: Measure
+        env:
+          N: ${{ matrix.n }}
+        run: |
+          cpu=$(sed -n 's/^model name.*: //p' /proc/cpuinfo | head -n 1)
+          for v in main fast; do (cd "$v/relay" && go test -race -run '^$' ./... >/dev/null); done
+          if [ $((N % 2)) = 0 ]; then order=(main fast main fast main fast); else order=(fast main fast main fast main); fi
+          bad=0
+          for v in "${order[@]}"; do
+            s=$SECONDS code=0
+            (cd "$v/relay" && go test -race -shuffle=on -count=1 -v ./...) >all.log 2>&1 || code=$?
+            [ "$code" = 0 ] || bad=1
+            echo "RESULT $v $N tests $((SECONDS - s)) exit $code flood $(sed -nE 's/^--- (PASS|FAIL): TestCallsDuringAFlood \((.*)s\)/\1 \2/p' all.log) cpu $cpu"
+            grep -A6 -E '^ *--- FAIL' all.log | head -30 || true
+          done
+          exit "$bad"
