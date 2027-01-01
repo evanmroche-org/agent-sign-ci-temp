@@ -191,7 +191,7 @@ git diff --exit-code "$result" HEAD && .github/scripts/allowed-signers.sh --tip 
   git push origin HEAD:refs/heads/land-pr-<number>
 ```
 
-Wait until the job `check` is green. Then push `main`:
+Wait until the jobs `check` and `signed` are green. Then push `main`:
 
 ```sh
 git fetch origin
@@ -240,7 +240,7 @@ what the updaters check.
    git push origin HEAD:refs/heads/release-next
    ```
 
-6. Wait until `check` is green for that commit too.
+6. Wait until the jobs `check` and `signed` are green for that commit.
 7. Move `main` forward to the same commit. `--tip` looks at the new `origin/main` first. The push fails when it is
    not a fast-forward. Then look at `main`, do not force the push:
 
@@ -292,7 +292,8 @@ workflow refuses the next release, because no key of the last one signed it. The
 
 ### Settings on GitHub
 
-- A ruleset for `main`: no force pushes, no deletion, and the required check `check`.
+- A ruleset for `main`: no force pushes, no deletion, and the required checks `check` and `signed`. The workflow
+  `signed` runs only for `land-pr-<number>` and `release-next`. So the newest commit of a pull request cannot go to `main`.
 - A ruleset for the tags `v*`: no updates and no deletion. Do not block their creation, because the workflow
   `release` makes them.
 - Releases: turn on release immutability.

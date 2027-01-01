@@ -1,0 +1,26 @@
+# Checks that the owner signed the commit that moves main. The ruleset of main requires the job "signed". The run of a
+# pull request never has this job, so its newest commit cannot go to main, also when its job "check" is green.
+name: signed
+on:
+  push:
+    branches: ["land-pr-*", release-next]
+permissions:
+  contents: read
+concurrency:
+  group: signed-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  signed:
+    # release-next first gets the changelog, with no signature. That commit gets a job with another name, and not a
+    # skipped one: GitHub takes a skipped job as passed.
+    name: ${{ (github.ref_name != 'release-next' || startsWith(github.event.head_commit.message, 'Agent Sign release:')) && 'signed' || 'not the release commit' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # origin/main, and the history for allowed-signers.sh
+      - name: The newest commit has a signature that the updaters take
+        if: ${{ github.ref_name != 'release-next' || startsWith(github.event.head_commit.message, 'Agent Sign release:') }}
+        run: .github/scripts/allowed-signers.sh --tip
