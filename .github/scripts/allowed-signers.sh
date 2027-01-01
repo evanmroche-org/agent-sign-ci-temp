@@ -6,6 +6,8 @@
 #                                               the updaters refuse a newest commit without one. When
 #                                               HEAD is a release, its subject must have a version. And
 #                                               origin/main must be on the line of first parents of HEAD
+#   .github/scripts/allowed-signers.sh --land   the same as --tip, and a key that origin/main already has must
+#                                               have signed HEAD. The required job "signed" uses this
 #   .github/scripts/allowed-signers.sh --since-release
 #                                               no checks: shows what the next release installs. Run it
 #                                               before you make the release commit, and take the script from
@@ -146,7 +148,7 @@ log() { git -c gpg.format=ssh -c gpg.ssh.allowedSignersFile="$PWD/allowed_signer
 good=$(log HEAD | sed -n 's/^G //p')
 [ -n "$good" ] || { echo "no commit in the history has a signature by a key in allowed_signers" >&2; exit 1; }
 echo "newest commit signed by a key in allowed_signers: ${good%%$'\n'*}"
-if [ "${1:-}" = --tip ]; then
+if [ "${1:-}" = --tip ] || [ "${1:-}" = --land ]; then
   # The updaters see no keys in a link or in a file with another mode.
   [[ "$(git ls-tree HEAD -- allowed_signers)" == "100644 blob "* ]] ||
     { echo "allowed_signers must be a plain file with the mode 100644. Run: chmod 644 allowed_signers" >&2; exit 1; }
@@ -166,6 +168,15 @@ if [ "${1:-}" = --tip ]; then
   fi
   tip=$(log -1 HEAD)
   [ "${tip%% *}" = G ] || { echo "the newest commit has no signature by a key in allowed_signers: ${tip#* }" >&2; exit 1; }
+  # HEAD can add a key to allowed_signers and sign itself with it. A new key counts only after another key brought it in.
+  if [ "$1" = --land ]; then
+    [ -n "$main" ] || { echo "there is no origin/main here" >&2; exit 1; }
+    old=$(mktemp)
+    git cat-file blob "$main:allowed_signers" >"$old" || { rm -f "$old"; echo "origin/main has no allowed_signers" >&2; exit 1; }
+    by=$(git -c gpg.format=ssh -c gpg.ssh.allowedSignersFile="$old" log -1 --format='%G?' HEAD)
+    rm -f "$old"
+    [ "$by" = G ] || { echo "no key in the allowed_signers of origin/main signed the newest commit: ${tip#* }" >&2; exit 1; }
+  fi
   # Without a version, every part reports "dev", and app/build.sh archive stops.
   subject=${tip#* }; subject=${subject#* }
   if [[ "$subject" == "Agent Sign release: "* ]] && ! grep -Eqx '[0-9]+(\.[0-9]+){0,2}' <<<"$(awk '{ print $4 }' <<<"$subject")"; then

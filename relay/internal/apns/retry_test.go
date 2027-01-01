@@ -46,11 +46,11 @@ func fakeAPNs(t *testing.T, answers ...answer) (c *Client, tokens func() []strin
 		}
 	}))
 	srv.EnableHTTP2 = true
-	srv.StartTLS()
+	client := startTLS(t, srv)
 	t.Cleanup(srv.Close)
 	c = New(testKey(t), "KID", "TEAM", "com.example.agentsign")
 	c.DevURL = srv.URL
-	c.HTTP = srv.Client()
+	c.HTTP = client
 	return c, func() []string {
 		mu.Lock()
 		defer mu.Unlock()
@@ -73,13 +73,11 @@ func repeat(a answer, n int) []answer {
 }
 
 // silentProxy forwards TCP to addr. After kill, the connections that are open then stay open
-// but carry nothing, as after a network change. New connections work.
+// but carry nothing, as after a network change. New connections work. It is in the memNet of the test.
 func silentProxy(t *testing.T, addr string) (proxy string, kill func(), conns func() int) {
 	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	n := netOf(t)
+	l := n.listen("127.0.0.1:1")
 	var mu sync.Mutex
 	var all []net.Conn
 	var dead []*atomic.Bool
@@ -97,7 +95,7 @@ func silentProxy(t *testing.T, addr string) (proxy string, kill func(), conns fu
 			if err != nil {
 				return
 			}
-			b, err := net.Dial("tcp", addr)
+			b, err := n.dial(context.Background(), "tcp", addr)
 			if err != nil {
 				a.Close()
 				return
@@ -139,8 +137,7 @@ func silentProxy(t *testing.T, addr string) (proxy string, kill func(), conns fu
 }
 
 // deadConnClient returns a client from New whose one warm HTTP/2 connection has gone silent.
-// setup changes the transport before its first use.
-func deadConnClient(t *testing.T, setup ...func(*http.Transport)) (c *Client, conns func() int) {
+func deadConnClient(t *testing.T) (c *Client, conns func() int) {
 	t.Helper()
 	fake, _ := fakeAPNs(t)
 	proxy, kill, conns := silentProxy(t, strings.TrimPrefix(fake.DevURL, "https://"))
@@ -148,9 +145,7 @@ func deadConnClient(t *testing.T, setup ...func(*http.Transport)) (c *Client, co
 	c.DevURL = proxy
 	tr := c.HTTP.Transport.(*http.Transport)
 	tr.TLSClientConfig = &tls.Config{InsecureSkipVerify: true}
-	for _, f := range setup {
-		f(tr)
-	}
+	tr.DialContext = netOf(t).dial
 	if err := push(c, 5*time.Second); err != nil {
 		t.Fatalf("warm-up push: %v", err)
 	}
@@ -163,52 +158,55 @@ func deadConnClient(t *testing.T, setup ...func(*http.Transport)) (c *Client, co
 
 // A push on a dead HTTP/2 connection moves to a new one, and later pushes stay there.
 func TestSendLeavesADeadHTTP2Connection(t *testing.T) {
-	t.Parallel()
-	c, conns := deadConnClient(t)
-	start := time.Now()
-	if err := push(c, 15*time.Second); err != nil {
-		t.Fatalf("push on the dead connection: %v", err)
-	}
-	if d := time.Since(start); d > 8*time.Second {
-		t.Errorf("the push took %v", d)
-	}
-	start = time.Now()
-	if err := push(c, 15*time.Second); err != nil {
-		t.Fatalf("next push: %v", err)
-	}
-	if d := time.Since(start); d > 2*time.Second {
-		t.Errorf("the next push took %v", d)
-	}
-	if n := conns(); n != 2 {
-		t.Errorf("%d connections, want 2", n)
-	}
+	waits(t, func(t *testing.T) {
+		c, conns := deadConnClient(t)
+		start := time.Now()
+		if err := push(c, 15*time.Second); err != nil {
+			t.Fatalf("push on the dead connection: %v", err)
+		}
+		if d := time.Since(start); d > 8*time.Second {
+			t.Errorf("the push took %v", d)
+		}
+		start = time.Now()
+		if err := push(c, 15*time.Second); err != nil {
+			t.Fatalf("next push: %v", err)
+		}
+		if d := time.Since(start); d > 2*time.Second {
+			t.Errorf("the next push took %v", d)
+		}
+		if n := conns(); n != 2 {
+			t.Errorf("%d connections, want 2", n)
+		}
+	})
 }
 
 // Parallel pushes that share a dead connection all arrive.
 func TestParallelSendsLeaveADeadHTTP2Connection(t *testing.T) {
-	t.Parallel()
-	c, _ := deadConnClient(t)
-	var wg sync.WaitGroup
-	for range 5 {
-		wg.Go(func() {
-			if err := push(c, 15*time.Second); err != nil {
-				t.Errorf("push: %v", err)
-			}
-		})
-	}
-	wg.Wait()
+	waits(t, func(t *testing.T) {
+		c, _ := deadConnClient(t)
+		var wg sync.WaitGroup
+		for range 5 {
+			wg.Go(func() {
+				if err := push(c, 15*time.Second); err != nil {
+					t.Errorf("push: %v", err)
+				}
+			})
+		}
+		wg.Wait()
+	})
 }
 
 // A push whose own time runs out on a dead connection still frees the next push from it.
 func TestShortSendLeavesADeadHTTP2Connection(t *testing.T) {
-	t.Parallel()
-	c, _ := deadConnClient(t)
-	if err := push(c, 200*time.Millisecond); err == nil {
-		t.Fatal("a push on the dead connection worked")
-	}
-	if err := push(c, 2*time.Second); err != nil {
-		t.Fatalf("next push: %v", err)
-	}
+	waits(t, func(t *testing.T) {
+		c, _ := deadConnClient(t)
+		if err := push(c, 200*time.Millisecond); err == nil {
+			t.Fatal("a push on the dead connection worked")
+		}
+		if err := push(c, 2*time.Second); err != nil {
+			t.Fatalf("next push: %v", err)
+		}
+	})
 }
 
 // sleepClock is a clock of a machine that slept: the wall time is ahead by d and the monotonic
@@ -303,14 +301,15 @@ func TestTemporaryErrorsAreRetried(t *testing.T) {
 		{{status: 429, reason: "TooManyRequests"}},
 	} {
 		t.Run(a[0].reason, func(t *testing.T) {
-			t.Parallel()
-			c, tokens := fakeAPNs(t, a...)
-			if err := push(c, 15*time.Second); err != nil {
-				t.Fatal(err)
-			}
-			if n := len(tokens()); n != len(a)+1 {
-				t.Fatalf("%d attempts, want %d", n, len(a)+1)
-			}
+			waits(t, func(t *testing.T) {
+				c, tokens := fakeAPNs(t, a...)
+				if err := push(c, 15*time.Second); err != nil {
+					t.Fatal(err)
+				}
+				if n := len(tokens()); n != len(a)+1 {
+					t.Fatalf("%d attempts, want %d", n, len(a)+1)
+				}
+			})
 		})
 	}
 }
@@ -328,38 +327,40 @@ func TestRetriesEnd(t *testing.T) {
 		{answer{status: 403, reason: "Forbidden"}, 1},
 	} {
 		t.Run(tc.a.reason, func(t *testing.T) {
-			t.Parallel()
-			c, tokens := fakeAPNs(t, repeat(tc.a, 10)...)
-			err := push(c, 15*time.Second)
-			if err == nil || !strings.Contains(err.Error(), tc.a.reason) || errors.Is(err, ErrUnregistered) {
-				t.Fatalf("err %v", err)
-			}
-			if got := tokens(); len(got) != tc.want || distinct(got) != 1 {
-				t.Fatalf("%d attempts with %d tokens, want %d with 1", len(got), distinct(got), tc.want)
-			}
+			waits(t, func(t *testing.T) {
+				c, tokens := fakeAPNs(t, repeat(tc.a, 10)...)
+				err := push(c, 15*time.Second)
+				if err == nil || !strings.Contains(err.Error(), tc.a.reason) || errors.Is(err, ErrUnregistered) {
+					t.Fatalf("err %v", err)
+				}
+				if got := tokens(); len(got) != tc.want || distinct(got) != 1 {
+					t.Fatalf("%d attempts with %d tokens, want %d with 1", len(got), distinct(got), tc.want)
+				}
+			})
 		})
 	}
 }
 
 func TestRetryAfter(t *testing.T) {
-	t.Parallel()
-	c, _ := fakeAPNs(t, answer{status: 503, reason: "ServiceUnavailable", retryAfter: "2"})
-	start := time.Now()
-	if err := push(c, 10*time.Second); err != nil {
-		t.Fatal(err)
-	}
-	if d := time.Since(start); d < 2*time.Second {
-		t.Errorf("tried again after %v, want 2s", d)
-	}
-	// A wait that does not fit ends the push at once.
-	c, tokens := fakeAPNs(t, answer{status: 503, reason: "ServiceUnavailable", retryAfter: "60"})
-	start = time.Now()
-	if err := push(c, 10*time.Second); err == nil || len(tokens()) != 1 {
-		t.Fatalf("err %v after %d attempts", err, len(tokens()))
-	}
-	if d := time.Since(start); d > 2*time.Second {
-		t.Errorf("gave up after %v", d)
-	}
+	waits(t, func(t *testing.T) {
+		c, _ := fakeAPNs(t, answer{status: 503, reason: "ServiceUnavailable", retryAfter: "2"})
+		start := time.Now()
+		if err := push(c, 10*time.Second); err != nil {
+			t.Fatal(err)
+		}
+		if d := time.Since(start); d < 2*time.Second {
+			t.Errorf("tried again after %v, want 2s", d)
+		}
+		// A wait that does not fit ends the push at once.
+		c, tokens := fakeAPNs(t, answer{status: 503, reason: "ServiceUnavailable", retryAfter: "60"})
+		start = time.Now()
+		if err := push(c, 10*time.Second); err == nil || len(tokens()) != 1 {
+			t.Fatalf("err %v after %d attempts", err, len(tokens()))
+		}
+		if d := time.Since(start); d > 2*time.Second {
+			t.Errorf("gave up after %v", d)
+		}
+	})
 }
 
 func TestErrUnregistered(t *testing.T) {

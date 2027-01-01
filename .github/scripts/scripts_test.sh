@@ -138,7 +138,19 @@ git update-ref refs/remotes/origin/main HEAD
 git checkout -q --detach HEAD~1
 want 0 "" "allowed-signers.sh --tip accepts a commit that main has already" "$here/allowed-signers.sh" --tip
 git checkout -q main
+# A commit brings its own key, and signs itself with it.
+want 0 "" "allowed-signers.sh --land accepts a key of main" "$here/allowed-signers.sh" --land
+cp allowed_signers "$T/before"
+echo "owner namespaces=\"git\" $(cat "$T/other.pub")" >> allowed_signers
+git add . && git -c gpg.format=ssh -c user.signingkey="$T/other" commit -q -S -m "my own key"
+want 0 "" "allowed-signers.sh --tip alone takes a key that the commit brings" "$here/allowed-signers.sh" --tip
+want 1 "no key in the allowed_signers of origin/main" "allowed-signers.sh --land refuses it" "$here/allowed-signers.sh" --land
+git reset -q --soft HEAD~1 && signed "the old key brings the new one"
+want 0 "" "allowed-signers.sh --land accepts a new key that an old one brings" "$here/allowed-signers.sh" --land
+git reset -q --hard HEAD~1
+cmp -s allowed_signers "$T/before"
 git update-ref -d refs/remotes/origin/main
+want 1 "no origin/main" "allowed-signers.sh --land needs origin/main" "$here/allowed-signers.sh" --land
 chmod +x allowed_signers && git add . && signed "a mode"
 want 1 "must be a plain file with the mode 100644" "allowed-signers.sh --tip refuses another file mode" "$here/allowed-signers.sh" --tip
 git reset -q --hard HEAD~1
