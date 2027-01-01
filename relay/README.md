@@ -13,7 +13,9 @@ troubleshooting are in [../docs/operations.md](../docs/operations.md).
 | Command | What it does |
 |---------|--------------|
 | `agent-sign serve` | The daemon (systemd unit in `deploy/agent-sign.service`, LaunchAgent in `deploy/macos/`) |
-| `agent-sign pair` | Prints a one-time `agentsign://pair` link and the relay's `rk`. It also shows a code to scan when the package `qrencode` is installed. The link works once, for 10 minutes. |
+| `agent-sign pair` | Prints a one-time `agentsign://pair` link and the relay's `rk`. It also shows a code to scan. On a terminal, it waits until the device is paired. The link works once, for 10 minutes. |
+| `agent-sign setup` | Installs and pairs on Linux, and connects the agents. [One command](../docs/operations.md#install-with-one-command) starts it. |
+| `agent-sign connect` | Connects the agents of the user who runs it. [agents.md](../docs/agents.md) says what it writes. |
 | `agent-sign unpair [device]` | Removes one device, or every device with no argument. Its pending requests fail. |
 | `agent-sign devices` | Lists the paired devices: key names, push, pairing time, version, last call, transport key fingerprint, and the last push error. After a restart, the last call shows `<time> or later` until the device calls again. |
 | `agent-sign status` | Prints 3 lines: `pending N` (the requests that wait for a device), the version, and the state of the updates |
@@ -55,11 +57,12 @@ binaries, the units, the updater, `install.sh`, `VERSION`, and `SHA256SUMS`.
 
 ## Install on a Linux server
 
-The server needs systemd. The clients use `git`, `ssh-add`, and `ssh-keygen`. `qrencode` is optional: with it,
-`agent-sign pair` shows a code that the iPhone can scan. On Debian 13, Ubuntu 24.04, or newer:
+Most people need only [one command](../docs/operations.md#install-with-one-command). These are the steps by hand.
+
+The server needs systemd. The clients use `git`, `ssh-add`, and `ssh-keygen`. On Debian 13, Ubuntu 24.04, or newer:
 
 ```sh
-sudo apt install git golang-go openssh-client curl qrencode libnss-systemd
+sudo apt install git golang-go openssh-client curl libnss-systemd
 ```
 
 `golang-go` is necessary only to build on this machine.

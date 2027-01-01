@@ -99,6 +99,7 @@ AGENT_SIGN_GO=local "$w/relay/deploy/build.sh" "$tmp/bundle" >/dev/null
 (cd "$w/relay" && go mod download)
 mkdir -p "$tmp/modproxy/golang.org"
 cp -R "$modcache/cache/download/golang.org/x" "$tmp/modproxy/golang.org/"
+cp -R "$modcache/cache/download/rsc.io" "$tmp/modproxy/"
 chmod -R a+rX "$tmp/modproxy"
 wait "$go_copy"
 chmod -R a+rX "$tmp/goroot" "$tmp/gocache"

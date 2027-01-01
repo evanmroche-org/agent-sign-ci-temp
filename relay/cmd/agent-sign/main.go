@@ -1,5 +1,7 @@
 // Command agent-sign is the Agent Sign relay daemon and its small CLI.
 //
+//	agent-sign setup [--url URL] [--proxy-ip IP] [--name NAME] [--user USER] [--yes] [--no-pair] [--no-connect]
+//	agent-sign connect [--status | --undo] [--yes] [--no-test] [--allow-outside-sandbox]
 //	agent-sign serve [-config /etc/agent-sign/config.json] [-state /var/lib/agent-sign] [-run /run/agent-sign] [-agent-mode 0660]
 //	agent-sign pair [-run /run/agent-sign]
 //	agent-sign unpair [-run /run/agent-sign] [device]
@@ -26,7 +28,6 @@ import (
 	"log"
 	"net"
 	"os"
-	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"strconv"
@@ -37,6 +38,7 @@ import (
 
 	"github.com/evanmroche/agent-sign/relay/internal/apns"
 	"github.com/evanmroche/agent-sign/relay/internal/certcmd"
+	"github.com/evanmroche/agent-sign/relay/internal/connect"
 	"github.com/evanmroche/agent-sign/relay/internal/server"
 )
 
@@ -48,7 +50,7 @@ var version, commit = "dev", "dev"
 func fullVersion() string { return version + "+" + commit }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: agent-sign serve|pair|unpair|devices|status|health|cert|version [flags]")
+	fmt.Fprintln(os.Stderr, "usage: agent-sign setup|connect|serve|pair|unpair|devices|status|health|cert|version [flags]")
 	os.Exit(2)
 }
 
@@ -59,6 +61,10 @@ func main() {
 	cmd, args := os.Args[1], os.Args[2:]
 	defCfg, defState, defRun := defaultPaths()
 	switch cmd {
+	case "setup":
+		os.Exit(runSetup(args))
+	case "connect":
+		os.Exit(connect.Run(args, os.Stdin, os.Stdout, os.Stderr))
 	case "serve":
 		fl := flag.NewFlagSet("serve", flag.ExitOnError)
 		cfg := fl.String("config", defCfg, "config file")
@@ -84,6 +90,9 @@ func main() {
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "agent-sign:", err)
 			os.Exit(2)
+		}
+		if cmd == "pair" {
+			os.Exit(runPair(*run))
 		}
 		if err := control(filepath.Join(*run, "control.sock"), line); err != nil {
 			if errors.Is(err, errUnhealthy) {
@@ -279,30 +288,39 @@ func controlLine(cmd string, args []string) (string, error) {
 // errUnhealthy means that agent-sign health printed at least one problem.
 var errUnhealthy = errors.New("the relay has a problem")
 
-// control sends one command line to the daemon and prints its answer.
-func control(sock, line string) error {
+// ask sends one command line to the daemon and returns its answer.
+func ask(sock, line string) (server.ControlReply, error) {
+	var r server.ControlReply
 	if err := checkSockPath(sock); err != nil {
-		return err
+		return r, err
 	}
 	c, err := net.DialTimeout("unix", sock, 5*time.Second)
 	if err != nil {
-		return fmt.Errorf("cannot reach the daemon: %w", err)
+		return r, fmt.Errorf("cannot reach the daemon: %w", err)
 	}
 	defer c.Close()
 	c.SetDeadline(time.Now().Add(15 * time.Second))
 	if _, err := c.Write([]byte(line + "\n")); err != nil {
-		return err
+		return r, err
 	}
 	answer, err := bufio.NewReader(c).ReadBytes('\n')
 	if err != nil {
-		return err
+		return r, err
 	}
-	var r server.ControlReply
 	if err := json.Unmarshal(answer, &r); err != nil {
-		return err
+		return r, err
 	}
 	if !r.OK {
-		return errors.New(r.Error)
+		return r, errors.New(r.Error)
+	}
+	return r, nil
+}
+
+// control sends one command line to the daemon and prints its answer. runPair does the same for "pair".
+func control(sock, line string) error {
+	r, err := ask(sock, line)
+	if err != nil {
+		return err
 	}
 	switch {
 	case line == "unpair":
@@ -340,21 +358,7 @@ func control(sock, line string) error {
 		fmt.Println("ok")
 		return nil
 	}
-	fmt.Println(r.Link)
-	fmt.Println("The link works once, for 10 minutes.")
-	// The link has the rk, so the device checks it by itself. It shows it later as "Relay ID".
-	fmt.Printf("Relay ID (rk): %s\n", r.RK)
-	if q, err := exec.LookPath("qrencode"); err == nil {
-		// The link is a secret, and every user can read the arguments of a program.
-		qc := exec.Command(q, "-t", "ansiutf8")
-		qc.Stdin, qc.Stdout, qc.Stderr = strings.NewReader(r.Link), os.Stdout, os.Stderr
-		if err := qc.Run(); err != nil {
-			fmt.Fprintln(os.Stderr, "qrencode:", err)
-		}
-	} else {
-		fmt.Println("To show a code that the iPhone can scan, install the package qrencode. Then run this command again.")
-	}
-	return nil
+	return fmt.Errorf("unknown command %q", line)
 }
 
 // updateLine says what the updater does.

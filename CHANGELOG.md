@@ -66,6 +66,15 @@ This release fixes the findings of a security review. Update every part. The upd
 - **A check that cannot work.** When `ssh-keygen` fails, the check ends with an error.
 - **A full disk.** A build that fills the disk of the server no longer blocks the next checks for updates.
 
+### Install and connect
+
+- **One command installs the relay.** It finds the address, shows the code, waits for your phone, and connects your
+  agents. [docs/operations.md](docs/operations.md#install-with-one-command) has its options.
+- **`agent-sign connect`** connects Claude Code, Codex, and other agents of a user. You choose which ones.
+  `--status` shows their state, and `--undo` takes the changes back.
+- **Git finds the relay on Linux without `SSH_AUTH_SOCK`.** When it is set, git uses it as before.
+- **`agent-sign pair` needs no `qrencode`.** On a terminal, it also waits and says when the device is paired.
+
 ### Helpers and guides
 
 - **A guide for Claude Code and Codex.** [docs/agents.md](docs/agents.md) has the settings of each agent and of its sandbox.

@@ -47,7 +47,7 @@ struct ServerTopicPage: View {
 struct SendRow: View {
     let text: String
 
-    var body: some View { ShareLink(item: text) { ListRow(lead: .action(.share), title: "Send to your computer") } }
+    var body: some View { ShareLink(item: text) { ListRow(lead: .action(.share), title: "Send to your computer").multilineTextAlignment(.leading) } }
 }
 
 struct StepSections: View {
@@ -57,7 +57,7 @@ struct StepSections: View {
 
     var body: some View {
         Section { SendRow(text: script) }
-        Section { ForEach(Array(steps.enumerated()), id: \.offset) { StepRow(number: $0.offset + 1, step: $0.element) } }
+        Section { ForEach(Array(steps.enumerated()), id: \.offset) { StepRow(number: steps.count > 1 ? $0.offset + 1 : nil, step: $0.element) } }
         if let guide { Section { GuideRow(url: guide) } }
     }
 }

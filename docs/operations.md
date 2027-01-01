@@ -14,6 +14,7 @@ healthy, and recover after a loss. The examples use these names. Replace them wi
 
 Contents:
 
+- [Install with one command](#install-with-one-command)
 - [First install](#first-install)
 - [Update](#update)
 - [The iPhone app through TestFlight](#the-iphone-app-through-testflight)
@@ -28,7 +29,68 @@ Contents:
 - [Troubleshooting](#troubleshooting)
 - [Uninstall](#uninstall)
 
+## Install with one command
+
+The server needs systemd, `git`, and the OpenSSH client. On the Linux server:
+
+```sh
+curl -fsSL https://github.com/evanmroche/agent-sign/releases/latest/download/get.sh | sudo sh
+```
+
+It does these steps, and tells you about each one:
+
+1. It finds a name for the relay, your user, and the https address. With Tailscale, it runs `tailscale serve` on a free
+   port. It never replaces a service that you already serve.
+2. It shows these values and asks before it installs.
+3. It installs the relay, and checks that the https address works from the server.
+4. It shows a code, and waits until your device is paired.
+5. It shows the agents that it finds. Press Enter to connect all of them, or type `choose` to pick.
+   [agents.md](agents.md) says what it writes.
+6. It asks for a test commit. Approve it on your device.
+
+**Give your agent a user of its own.** Run the command from your own account, with `--user agent`. The code on the
+screen can pair any device for 10 minutes. An agent that runs as you can read your screen in `tmux`, and can replace
+`sudo` in your shell. After the pairing, compare the name on the screen with the name of your device.
+
+You can run it again at any time. It keeps the config, the pairing, and your own settings. It asks before it changes
+something. To go on after a stop, you can also use `sudo agent-sign setup`.
+
+Options come after `sh -s --`. For example, with your own https proxy:
+
+```sh
+curl -fsSL https://github.com/evanmroche/agent-sign/releases/latest/download/get.sh | sudo sh -s -- --url https://signer.example.com --user agent
+```
+
+| Option | What it does |
+|--------|--------------|
+| `--url <address>` | Uses this https address, and not Tailscale. Your proxy must send it to port 7443 of the server. |
+| `--proxy-ip <address>` | The address from which your proxy calls the relay. Without it: `127.0.0.1`. |
+| `--name <name>` | The name of the relay. Without it: the name of the server. |
+| `--user <user>` | The user that runs your agent. Without it: the user that ran `sudo`. |
+| `--yes` | Asks no question about the install. It does not open a sandbox, and does not replace your signing key. |
+| `--agents <list>` | Connects only these agents, for example `claude,codex`. Without it, setup asks. With `--yes`: all. |
+| `--no-pair`, `--no-connect` | Leaves out that step |
+
+### Check the script first
+
+The command runs a script as root. You trust GitHub, the GitHub account of this project, and its release workflow. The
+script holds the hash of each download, and stops when a file differs. That does not help when somebody replaces the
+script itself. To check the script before it runs:
+
+```sh
+curl -fsSLO https://github.com/evanmroche/agent-sign/releases/latest/download/get.sh
+gh attestation verify get.sh --repo evanmroche/agent-sign \
+  --signer-workflow evanmroche/agent-sign/.github/workflows/release.yml --source-ref refs/heads/main
+less get.sh
+sudo sh get.sh
+```
+
+The second command proves that the workflow `release` of this repo made the script. `gh` needs a sign-in to GitHub.
+
 ## First install
+
+This is the long way, with each step by hand. Use it for a relay that you build yourself, or when
+[one command](#install-with-one-command) does not fit your server.
 
 You need these before you start:
 
@@ -48,8 +110,7 @@ Does a relay of an older version run on the server? Do "Remove an older relay" f
 
 Do the parts in this order. Steps 1 to 7 bring you to the first approved request.
 
-1. **Tools.** On the server, install git, the OpenSSH client, curl, and `qrencode`. With `qrencode`, the relay shows
-   a code that the iPhone can scan: `sudo apt install git openssh-client curl qrencode`.
+1. **Tools.** On the server, install git, the OpenSSH client, and curl: `sudo apt install git openssh-client curl`.
    - **To build the relay, and for automatic updates,** the server also needs Go. The automatic updates need
      `libnss-systemd` too. On Debian 13, Ubuntu 24.04, or newer: `sudo apt install golang-go libnss-systemd`. On an
      older system, leave out `golang-go`, and install Go from [go.dev/dl](https://go.dev/dl/).
@@ -102,7 +163,8 @@ Do the parts in this order. Steps 1 to 7 bring you to the first approved request
    then choose **Pair**. After that, the page of the relay shows its **Relay ID**. It must be the `rk` that
    `pair` printed.
 7. **Connect the agent.** On the server, become the user of the agent with a new login. `install.sh` added this user
-   to the group `agent-sign`, and a new group counts only after a new login. The app shows the same steps:
+   to the group `agent-sign`, and a new group counts only after a new login. In place of the other lines below,
+   `agent-sign connect` does all of this, and connects your agents too:
 
    ```sh
    sudo -iu agent
@@ -145,6 +207,7 @@ app is not one of the files. Get it from the [App Store](https://apps.apple.com/
 | `agent-sign-<version>-darwin-arm64.tar.gz`, `-darwin-amd64` | The relay for a Mac with Apple silicon, or with Intel |
 | `agent-sign-desk-<version>-macos-arm64.zip`, `-macos-x86_64` | Agent Sign Desk for the same two kinds of Mac |
 | `agent-sign-contrib-<version>.tar.gz` | The unlock helper and the session cap |
+| `get.sh` | The script of [the one command](#install-with-one-command) for a Linux server |
 | `SHA256SUMS` | The hash of each file |
 
 #### Check a download
@@ -1070,9 +1133,12 @@ Start with `sudo agent-sign health` and `sudo journalctl -u agent-sign -n 50`.
 **First, take away the trust.** Remove the keys from every place in "Where each key is trusted".
 Make sure that your second way in works.
 
-**Linux relay.** As each user that ran the git setup, run `agent-sign-git-setup --undo`. Do it first,
-because the uninstall removes the script. Take the `SSH_AUTH_SOCK` line out of `~/.profile`, or out of the unit of the
-agent. Else ssh asks a relay that is gone. Then, in the bundle folder:
+**Linux relay.** As each user whose agents you connected, run `agent-sign connect --undo`. Do it first, because the
+uninstall removes the program. After a setup by hand, run `agent-sign-git-setup --undo`, and take the `SSH_AUTH_SOCK`
+line out of `~/.profile`, or out of the unit of the agent. Else ssh asks a relay that is gone.
+
+Then go to the folder of the download. The one command leaves no folder, so
+[download and unpack](#install-from-a-download) the version that `agent-sign version` prints. In it:
 
 - `sudo ./install.sh --uninstall` keeps the config, `relay.key`, and the pairing.
 - `sudo ./install.sh --uninstall --purge` deletes them too, and the user `agent-sign`.
