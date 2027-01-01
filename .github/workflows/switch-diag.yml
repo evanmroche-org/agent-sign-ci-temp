@@ -1,0 +1,60 @@
+name: switch-diag
+on:
+  push:
+    branches: ["ci-perf/switch-*"]
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+env:
+  XCODEGEN_VERSION: 2.49.1
+  XCODEGEN_SHA256: 85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b
+  DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+jobs:
+  measure:
+    runs-on: macos-26
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {n: 1, plant: none}
+          - {n: 2, plant: faults}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install XcodeGen
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o xcodegen.zip "https://github.com/yonaskolb/XcodeGen/releases/download/$XCODEGEN_VERSION/xcodegen.zip"
+          echo "$XCODEGEN_SHA256  xcodegen.zip" | shasum -a 256 -c
+          unzip -q xcodegen.zip
+          echo "$PWD/xcodegen/bin" >> "$GITHUB_PATH"
+      - name: The switch test, as it is and with planted faults
+        env:
+          PLANT: ${{ matrix.plant }}
+        run: |
+          app/ui/simulator.sh agent-sign-ui | tail -n 1
+          export AGENT_SIGN_SIMULATOR=agent-sign-ui
+          # one <name> <times>: builds the files as they are, and runs the test
+          one() {
+            local code=0
+            app/build.sh ui-build ARCHS=arm64 >build.log 2>&1 || { tail -n 30 build.log; echo "RESULT $1 no build"; exit 1; }
+            for n in $(seq 1 "$2"); do
+              code=0
+              app/build.sh ui-test app/build/dd/Build/Products -only-testing:AgentSignUITests/GalleryUITests/testTheSwitchUnlocksTheBanners >all.log 2>&1 || code=$?
+              echo "RESULT $1 $n exit $code lost $(grep -c 'got lost, one more' all.log) $(grep -oE "does not move|after a tap on the switch|no sample|Test Case .*(passed|failed) \\([0-9.]+" all.log | sort | uniq -c | tr '\n' ' ')"
+            done
+          }
+          state=app/AgentSignCore/Sources/AgentSignCore/Phone/BannerState.swift switch=app/AgentSignCore/Sources/AgentSignCore/UI/CardSwitch.swift
+          if [ "$PLANT" = none ]; then
+            for _ in 1 2 3; do yes >/dev/null & done
+            one clean 12
+            exit
+          fi
+          perl -0pi -e 's/self != \.notPossible && \(isOwnRelay \|\| !needsSwitch\(hasGateway: hasGateway\)\)/self != .notPossible/ or die' "$state"; one always-unlocked 2; git checkout -q "$state"
+          perl -0pi -e 's/self != \.notPossible && \(isOwnRelay \|\| !needsSwitch\(hasGateway: hasGateway\)\)/self != .notPossible \&\& !needsSwitch(hasGateway: hasGateway)/ or die' "$state"; one never-unlocked 2; git checkout -q "$state"
+          perl -0pi -e 's/configuration\.isOn\.toggle\(\)/configuration.isOn.toggle(); configuration.isOn.toggle()/ or die' "$switch"; one twice 2; git checkout -q "$switch"
+          perl -0pi -e 's/configuration\.isOn\.toggle\(\)/configuration.isOn = true/ or die' "$switch"; one only-on 2; git checkout -q "$switch"
