@@ -5,6 +5,8 @@ The newest changes are at the top. A release is a signed commit on `main` with t
 release gets fixes.
 
 ## Next release
+- **The upload to the App Store runs on GitHub.** After a release, the workflow `app-store` waits for the yes of the owner.
+  Then it builds, signs, and uploads the iPhone app. It cannot submit the app to App Review.
 
 ## 1.2.0, 2027-01-01
 

@@ -69,8 +69,11 @@ case "$cmd" in
   archive-check) [ $# = 0 ] || die 2 "archive-check takes no arguments" ;;
   check) [ $# = 0 ] || [ "$*" = --unsigned ] || die 2 "check takes one path and --unsigned" ;;
 esac
-# An upload needs a person or the desk, so it never runs in CI.
-case "$cmd" in upload|upload-xcode) [ -z "${CI+x}" ] || die 40 "no upload in CI" ;; esac
+# An upload needs a person or the desk. In CI, only the workflow app-store sets AGENT_SIGN_UPLOAD_IN_CI, in a job that
+# waits for the yes of the owner. It also needs the hash of the package, because CI has no terminal.
+case "$cmd" in upload|upload-xcode)
+  [ -z "${CI+x}" ] || { [ "$cmd" = upload ] && [ "${AGENT_SIGN_UPLOAD_IN_CI:-}" = 1 ]; } || die 40 "no upload in CI" ;;
+esac
 
 # ui_options: sets `more`, and gives the settings of the gallery to the test.
 simulator="platform=iOS Simulator,name=${AGENT_SIGN_SIMULATOR:-iPhone 17}"
