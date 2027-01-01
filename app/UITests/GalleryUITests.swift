@@ -191,24 +191,49 @@ final class GalleryUITests: XCTestCase {
         // The audit goes through all text sizes. Its large title can then move the page by 52 points, also after its end. An
         // audit of the contrast that looks beside the text, or at a text that the screen cuts, finds faults that are none, and
         // it misses real ones. So the contrast comes first and alone, when nothing has moved the page yet.
-        return twice(name, sameElement: false) { self.findings(app, screen, state, name, .contrast) }
-            + twice(name, sameElement: true) { self.findings(app, screen, state, name, self.checks(state).subtracting(.contrast)) }
+        let contrast = twice(name, sameElement: false) { self.findings(app, screen, state, name, .contrast) }
+        let others = twice(name, sameElement: true) { self.findings(app, screen, state, name, self.checks(state).subtracting(.contrast)) }
+        // Last, because it scrolls.
+        return (contrast.filter { !Self.isCut($0, screen) } + others).map(\.line) + contrast.filter { Self.isCut($0, screen) }.compactMap { inView($0, app, state, name) }
+    }
+
+    /// The end of the screen goes through the text, so the audit measures a part of it.
+    private static func isCut(_ f: Finding, _ screen: Screen) -> Bool {
+        guard let e = f.element, !e.label.isEmpty else { return false }
+        return e.frame.minY < screen.frame.maxY && e.frame.maxY > screen.frame.maxY
+    }
+
+    /// Scrolls a text that the end of the screen cuts into view, and looks at its contrast there. Nil: it is good. A text
+    /// that does not come into view is a fault, as before.
+    private func inView(_ f: Finding, _ app: XCUIApplication, _ state: SampleState, _ name: String) -> String? {
+        let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
+        // The finger stops before it goes up, so the page does not roll on.
+        from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -200)), withVelocity: .slow, thenHoldForDuration: 0.3)
+        guard let label = f.element?.label, let type = f.element?.elementType, let screen = try? Screen(app),
+              case let same = screen.elements.filter({ $0.label == label && $0.elementType == type }), same.count == 1, let now = same.first?.frame,
+              now.minY > screen.frame.height / 4, now.maxY < screen.frame.maxY - 60 else { return "\(f.line), and it does not come into view" }
+        // Nil here: no audit ended. That must not pass the text.
+        guard let again = findings(app, screen, state, name, .contrast) else { return "\(f.line), and no audit of it in view ended" }
+        // A finding with no element can be this text too.
+        if let bad = again.first(where: { $0.element == nil || $0.element?.label == label }) { return "\(bad.line), in view" }
+        print("audit, good in view at \(now): \(f.line)")
+        return nil
     }
 
     /// Two audits of the contrast can name another element for the same fault, so nothing compares their names.
-    private func twice(_ name: String, sameElement: Bool, _ look: () -> [Finding]?) -> [String] {
+    private func twice(_ name: String, sameElement: Bool, _ look: () -> [Finding]?) -> [Finding] {
         guard let first = look(), !first.isEmpty else { return [] }
-        guard let second = look() else { return first.map(\.line) }
+        guard let second = look() else { return first }
         let again = Set(second.map(\.key))
         let (both, once) = (first.filter { sameElement ? again.contains($0.key) : !second.isEmpty }, first.filter { sameElement ? !again.contains($0.key) : second.isEmpty })
         for f in once { print("audit, found only once: \(f.line)") }
-        return both.map(\.line)
+        return both
     }
 
     /// Screens with no picture, or whose audit never ended. A few can happen on a busy machine.
     private var slow: [String] = []
 
-    private typealias Finding = (key: String, line: String)
+    private typealias Finding = (key: String, line: String, element: XCUIElementAttributes?)
 
     /// Nil: the audit did not end in time, twice.
     private func findings(_ app: XCUIApplication, _ screen: Screen, _ state: SampleState, _ name: String, _ checks: XCUIAccessibilityAuditType) -> [Finding]? {
@@ -220,7 +245,7 @@ final class GalleryUITests: XCTestCase {
                     let e = issue.element.map(Self.look)
                     let key = "\(name): \(issue.compactDescription) [\(e?.identifier ?? "") \(e?.label ?? "no element")"
                     let line = "\(key) \(e.map { "type \($0.elementType.rawValue) \($0.frame)" } ?? "")] \(issue.detailedDescription)"
-                    if let x = self.exception(issue, e, state, name, screen) { print("audit, only reported: \(line) \(x.why)") } else { found.append((key, line)) }
+                    if let x = self.exception(issue, e, state, name, screen) { print("audit, only reported: \(line) \(x.why)") } else { found.append((key, line, e)) }
                     return true // Handled: the list has it, and the walk goes on.
                 }
                 return found
