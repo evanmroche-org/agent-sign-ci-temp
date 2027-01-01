@@ -489,7 +489,7 @@ Then run `./install.sh --phone` from the root of the source. It checks the tools
 | `app/build.sh archive <dir>` | Build for the App Store. Writes `<dir>/AgentSign.ipa` and `<dir>/build.json`. It sends nothing. |
 | `app/build.sh archive-check` | The same build, unsigned, with `build.env.example` |
 | `app/build.sh check <app or ipa> [--unsigned]` | Runs `check-app.sh` with your settings |
-| `app/build.sh upload <ipa>` | Checks the package, then sends it to App Store Connect. It always stops in CI. |
+| `app/build.sh upload <ipa>` | Checks the package, then sends it to App Store Connect. In CI, only the workflow `app-store` can use it. |
 | `app/build.sh upload-xcode <dir>` | Checks the package of `archive`, then sends its archive with the account in Xcode. It needs no key, and it always stops in CI. |
 
 `app/build.sh --help` lists the exit codes. The last line on stderr after a failure is the reason.
@@ -504,6 +504,9 @@ Then run `./install.sh --phone` from the root of the source. It checks the tools
   again before that. The keys stay on the phone.
 
 ### For the App Store, with the account in Xcode
+
+For Agent Sign itself, the workflow `app-store` does this on GitHub: see
+[../CONTRIBUTING.md](../CONTRIBUTING.md#upload-to-the-app-store). The steps here are for your own copy.
 
 You make no certificate, no profile, and no key. Use a second settings file, so your daily app stays as it is.
 

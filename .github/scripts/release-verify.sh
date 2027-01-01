@@ -1,10 +1,12 @@
 #!/bin/bash
 # Decides if a commit of main is a release that GitHub gets files for.
-#   .github/scripts/release-verify.sh <commit> <notes file>
+#   .github/scripts/release-verify.sh <commit> <notes file> [published]
 # It writes release=true or release=false to $GITHUB_OUTPUT, and for a release also version=, commit=, and the notes.
 #   no release subject                 exit 0, release=false
 #   a release that is published        exit 0, release=false
 #   a release with a problem           exit 1
+# With "published", it is the other way around: only a good release that is published gives release=true, and
+# everything else is exit 1. The workflow app-store uses this.
 # The rules are those of agent-sign-update: is_release, verify, and check_revoked. The keys come from the
 # trusted release before this one, so a commit does not vouch for its own new key. Only the first release of
 # this project has no release before it, and this script names it. The version must also be higher than the last one, and the key must still be on main.
@@ -16,7 +18,7 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 # shellcheck disable=SC1091
 . "$here/release-lib.sh"
-commit=$1 notes=$2 repo=$GITHUB_REPOSITORY
+commit=$1 notes=$2 mode=${3:-} repo=$GITHUB_REPOSITORY
 marker="Agent Sign release: "
 # Release 1.0.0. Only release_test.sh names another one.
 first=${AGENT_SIGN_FIRST_RELEASE:-d22e8f3849b0a7a07526c30f67cab1f99bac56b4}
@@ -80,6 +82,7 @@ ci_passed() {
 is_commit "$commit" || die "the commit must have 40 lower-case hex digits"
 fetch_main
 if ! is_release "$commit"; then
+  [ "$mode" != published ] || die "$commit is not a release"
   notice "$commit is not a release. There is nothing to publish."
   echo "release=false" >>"$GITHUB_OUTPUT"
   exit 0
@@ -123,7 +126,9 @@ is_version "$version" || die "the release $commit has no version of 1 to 3 numbe
 [ -z "$last" ] || newer "$version" "$last" || die "version $version is not higher than the last version $last"
 
 state=$("$here/release-publish.sh" state "$version" "$commit") || { echo "$state"; exit 1; }
-if [ "$state" = published ]; then
+if [ "$mode" = published ]; then
+  [ "$state" = published ] || die "version $version is not published"
+elif [ "$state" = published ]; then
   notice "Version $version is published from $commit. There is nothing to do."
   echo "release=false" >>"$GITHUB_OUTPUT"
   exit 0

@@ -1,7 +1,7 @@
 # Publishes the files of a release on GitHub Releases: the relay, the Mac app, and contrib/. The owner has no
 # extra step: a signed release commit on main with a green ci run starts it. See CONTRIBUTING.md.
 # This file and its scripts come from the newest commit of main. The source comes from the release commit.
-# Only the last job can write, and it runs no code of the release.
+# Only the job "publish" can write to the repo, and it runs no code of the release. The last job starts app-store.yml.
 name: release
 on:
   # The danger of this trigger is a run of code from a fork with rights. The job "verify" takes only a push to
@@ -212,3 +212,20 @@ jobs:
         run: >-
           .github/scripts/release-publish.sh publish
           "$RUNNER_TEMP/files" "$VERSION" "$COMMIT" "$RUNNER_TEMP/notes/notes.md"
+
+  app-store:
+    # Another workflow, so that this run ends while the upload waits for the yes of the owner. A failure here does
+    # not stop the release: start the workflow app-store by hand.
+    needs: [verify, publish]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write # the start of app-store.yml
+    steps:
+      - name: Ask the owner about the App Store
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: >-
+          gh workflow run app-store.yml --repo "$GITHUB_REPOSITORY" --ref main -f "version=$VERSION" ||
+          echo "::warning::cannot start app-store.yml. Start it by hand for version $VERSION"

@@ -246,8 +246,50 @@ After "All old keys are gone" in [docs/operations.md](docs/operations.md#a-key-t
 workflow refuses the next release, because no key of the last one signed it. Then publish by hand, or change
 `.github/scripts/release-verify.sh`.
 
+### Upload to the App Store
+
+The workflow `release` starts the workflow `app-store` for each release. Its job `upload` waits until you approve it on
+GitHub. Then it builds and signs the iPhone app, checks it, and uploads it to App Store Connect. It never submits the
+app to App Review. To skip a release, reject the job.
+
+To start it by hand, for example after Apple refused a build:
+
+```sh
+gh workflow run app-store.yml --ref main -f version=1.4.0 -f rebuild=1
+```
+
+- Apple takes each build number only once, so use a higher `rebuild` for each new try. When the result of an upload is
+  not known, look in App Store Connect first.
+- `-f send=false` only builds, signs, and checks the app. It sends nothing to Apple. Use it to test new credentials.
+- The upload needs a release that has this workflow in its source. For an older release, only `send=false` works.
+
+#### The credentials from Apple
+
+Do this once, and again each year before the certificate and the profiles end. You need the settings file of the store
+app, `~/.config/agent-sign/store.env`, with `AGENT_SIGN_APPLE_ID`.
+
+1. Run `.github/scripts/store-secrets.sh request`. It makes a private key and a request for a certificate.
+2. Make an **Apple Distribution** certificate with that request, and download it:
+   https://developer.apple.com/account/resources/certificates/add
+3. Make three **App Store Connect** profiles with this certificate, and download them. They are for the bundle ID of the
+   app, for `.service`, and for `.content`: https://developer.apple.com/account/resources/profiles/add
+4. Make a team key with the role **Developer**, and download it. This role can upload, but it cannot submit to App Review:
+   https://appstoreconnect.apple.com/access/integrations/api
+5. Put the five files in one folder. Then check them and send them to GitHub:
+
+   ```sh
+   .github/scripts/store-secrets.sh save <folder> <key ID> <issuer ID>
+   ```
+
+6. Delete the folder. Test the credentials with `-f send=false`.
+
+Never put a key with the role Admin or App Manager there. When a secret can be known to another person, revoke the
+certificate and the key at Apple first.
+
 ### Settings on GitHub
 
+- The environment `app-store`: you as the required reviewer, no bypass for administrators, and only the branch `main`.
+  It holds the secrets of the upload.
 - A ruleset for `main`: no force pushes, no deletion, and the required check `check`.
 - A ruleset for the tags `v*`: no updates and no deletion. Do not block their creation, because the workflow
   `release` makes them.
