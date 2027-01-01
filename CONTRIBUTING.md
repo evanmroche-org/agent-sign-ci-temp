@@ -50,6 +50,10 @@ A draft does not run the macOS jobs: `macos`, `apps`, `ui-build`, and `ui`. GitH
 full run has eight. The job `check` of a draft is red when one of them still has to run, so a draft is never the proof for a
 landing. Look at the other jobs. `gh pr ready <number>` starts the full run.
 
+`.github/scripts/preflight.sh` runs the jobs that your change can break on your own machines, also before you commit. It takes
+the commands from `ci.yml`. It needs Linux, Go, Docker, and Python with PyYAML. The macOS jobs also need a Mac that `ssh`
+reaches: `git config agent-sign.mac <host>`. The UI tests run only on GitHub.
+
 `release-next` and the weekly run always run every job. To run all of them on `main`, use
 `gh workflow run ci.yml --ref main`.
 
@@ -147,6 +151,7 @@ The steps by hand follow.
 3. GitHub shows each pull request as merged. One that is still open was left out, or got a newer commit.
    Put it in the next batch.
 
+- The script takes a pull request only when `handover.sh` accepts it: see "Ready" in [AGENTS.md](AGENTS.md#ready).
 - The script says which pull requests it left out, and why. Land a change of `.github/` or `allowed_signers`, and a pull
   request of another person, alone.
 - There is one batch at a time, and none during a landing or a release. Do not start a release while a batch is open. When
@@ -368,7 +373,9 @@ certificate and the key at Apple first.
 - The environments `app-store` and `app-store-submit`: you as the required reviewer, no bypass for administrators, and
   only the branch `main`. They hold the secrets of the upload and of the submission.
 - A ruleset for `main`: no force pushes, no deletion, and the required checks `check` and `signed`. The workflow
-  `signed` runs only for `land-pr-<number>` and `release-next`. So the newest commit of a pull request cannot go to `main`.
+  `signed` runs only for `land-pr-<number>` and `release-next`. So the newest commit of a pull request cannot go to `main` by
+  mistake. This does not stop somebody who changes the workflows on purpose. `signed` wants a key that
+  `main` already has. When all old keys are gone, take it out of the ruleset for one landing.
 - A ruleset for the tags `v*`: no updates and no deletion. Do not block their creation, because the workflow
   `release` makes them.
 - Releases: turn on release immutability.
