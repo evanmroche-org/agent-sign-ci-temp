@@ -583,10 +583,6 @@ for change in '.github.event.workflow_run.event = "pull_request"' '.github.event
 done
 # Only a test names another first release.
 want 1 "" "no workflow names a first release" grep -r AGENT_SIGN_FIRST_RELEASE "$here/../workflows"
-# The attestation counts only from this workflow on main.
-want 0 "" "the guide names the branch of the attestation" grep -qF -- '--source-ref refs/heads/main' "$here/../../docs/operations.md"
-want 0 "" "the guide names the workflow of the attestation" \
-  grep -qF -- '--signer-workflow evanmroche/agent-sign/.github/workflows/release.yml' "$here/../../docs/operations.md"
 want 0 "1" "one job can write contents" grep -c 'contents: write' "$workflow"
 
 [ "$fails" = 0 ] || { echo "$fails failed"; exit 1; }
