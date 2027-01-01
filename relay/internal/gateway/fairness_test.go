@@ -51,8 +51,8 @@ func slowCall(t *testing.T, server, line, addr string) (status int, took time.Du
 	return resp.StatusCode, time.Since(start)
 }
 
+// Not parallel, as the next one: they have a limit of one second, so no other test may use the processors.
 func TestSlowBodiesOfOneAddress(t *testing.T) {
-	t.Parallel()
 	e, server := listen(t)
 	var mu sync.Mutex
 	got := map[int]int{}
@@ -87,7 +87,6 @@ func TestSlowBodiesOfOneAddress(t *testing.T) {
 }
 
 func TestSlowBodiesOfManyAddresses(t *testing.T) {
-	t.Parallel()
 	e, server := listen(t)
 	var mu sync.Mutex
 	got := map[int]int{}

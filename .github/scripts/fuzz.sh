@@ -22,7 +22,7 @@ while IFS= read -r mod; do
   ) >>"$list"
 done < <(git ls-files --cached --others --exclude-standard -- 'go.mod' '*/go.mod')
 [ -s "$list" ] || { echo "fuzz.sh: found no Fuzz tests" >&2; exit 1; }
-total=$(wc -l <"$list")
+total=$(($(wc -l <"$list"))) # a Mac puts spaces before the number
 [ "$parts" -le "$total" ] || { echo "fuzz.sh: $parts parts, but only $total Fuzz tests" >&2; exit 1; }
 failed='' n=0
 while read -r dir pkg name <&3; do
