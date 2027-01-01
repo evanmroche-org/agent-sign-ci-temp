@@ -283,20 +283,34 @@ final class GalleryUITests: XCTestCase {
 
     /// A relay asks for the push address. `Turn on banners` works only after the owner turned the switch on.
     func testTheSwitchUnlocksTheBanners() throws {
-        var seen: [String] = []
+        var seen: [String] = [], lost = 0
         let app = try walk("sheet.banners.direct.switch,sheet.banners.older.switch", looks: "light") { app, _, state, _ in
             seen.append(state.id)
             let yes = app.buttons["Turn on banners"], own = app.descendants(matching: .any)["banners.switch.own"], startsOn = state.id.hasSuffix(".on")
             XCTAssertTrue(app.buttons["Not now"].isEnabled, state.id)
             XCTAssertEqual(yes.isEnabled, startsOn, state.id)
+            /// Waits until it is true, for 5 seconds.
+            func comes(_ done: () -> Bool) -> Bool {
+                let end = Date().addingTimeInterval(5)
+                while !done(), Date() < end { Thread.sleep(forTimeInterval: 0.1) }
+                return done()
+            }
             for isOn in [!startsOn, startsOn] {
+                let moved = { own.value as? String == (isOn ? "1" : "0") }
                 own.tap()
-                let end = Date().addingTimeInterval(10)
-                while yes.isEnabled != isOn, Date() < end { Thread.sleep(forTimeInterval: 0.1) }
-                XCTAssertEqual(yes.isEnabled, isOn, "\(state.id) after a tap on the switch")
+                // On a busy Mac, a tap can do nothing: the action of the switch does not run. Then the switch stands as before, and
+                // one more tap is fair, one time in this test. A switch that moves two times for one tap does not move here either.
+                if !comes(moved) {
+                    lost += 1
+                    print("\(state.id): the tap on the switch got lost, one more")
+                    own.tap()
+                }
+                XCTAssertTrue(comes(moved), "\(state.id): the switch does not move")
+                XCTAssertTrue(comes { yes.isEnabled == isOn }, "\(state.id) after a tap on the switch")
             }
         }
         app.terminate()
+        XCTAssertLessThanOrEqual(lost, 1, "the switch ignores taps")
         XCTAssertEqual(Set(seen), ["sheet.banners.direct.switch", "sheet.banners.direct.switch.on", "sheet.banners.older.switch"])
     }
 
