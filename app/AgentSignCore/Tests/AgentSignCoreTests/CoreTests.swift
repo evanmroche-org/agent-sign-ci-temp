@@ -149,6 +149,23 @@ final class CoreTests: XCTestCase {
         sb.string("ecdsa-sha2-nistp384")
         sb.string(inner.data)
         XCTAssertTrue(try SSHPublicKey(blob: kb.data).verify(signatureBlob: sb.data, over: Data("x".utf8)))
+        // OpenSSH takes a signature with more zero bytes, and other servers can write one.
+        var wide = SSHWriter()
+        wide.string(Data([0, 0]) + raw.prefix(48))
+        wide.string(Data([0, 0]) + raw.suffix(48))
+        var wb = SSHWriter()
+        wb.string("ecdsa-sha2-nistp384")
+        wb.string(wide.data)
+        XCTAssertTrue(try SSHPublicKey(blob: kb.data).verify(signatureBlob: wb.data, over: Data("x".utf8)))
+        // One key has one form of its point.
+        let point = k.publicKey.x963Representation, odd = point.last! & 1
+        for other in [Data([6 + odd]) + point.dropFirst(), Data([2 + odd]) + point.dropFirst().prefix(48), point + Data([0])] {
+            var w = SSHWriter()
+            w.string("ecdsa-sha2-nistp384")
+            w.string("nistp384")
+            w.string(other)
+            XCTAssertNotEqual(try? SSHPublicKey(blob: w.data).verify(signatureBlob: sb.data, over: Data("x".utf8)), true)
+        }
     }
 
     func testRSAVerifiesSHA256AndRefusesSHA1() throws {
@@ -177,6 +194,25 @@ final class CoreTests: XCTestCase {
         sb.string("rsa-sha2-256")
         sb.string(sig)
         XCTAssertTrue(pk.verify(signatureBlob: sb.data, over: msg))
+        // One key has one blob, so it has one fingerprint.
+        func blob(_ e: Data, _ n: Data) -> Data {
+            var w = SSHWriter()
+            for part in [Data("ssh-rsa".utf8), e, n] { w.string(part) }
+            return w.data
+        }
+        let top = n.first == 0 ? n : Data([0]) + n
+        XCTAssertEqual(blob(e, top), kb.data)
+        for (what, other) in [("e", blob(Data([0]) + e, top)), ("n", blob(e, Data([0]) + top)), ("both", blob(Data([0, 0]) + e, Data([0]) + top))] {
+            XCTAssertThrowsError(try SSHPublicKey(blob: other), "a zero byte too many in \(what)")
+            XCTAssertThrowsError(try SSHPublicKey(line: "ssh-rsa \(other.base64EncodedString())"), what)
+            var b = bind(session: msg)
+            (b.hostKey, b.signature) = (other.base64EncodedString(), sb.data.base64EncodedString())
+            let r = request(key: "login", data: userAuth(session: msg), publicKey: loginBlob, binds: [b])
+            XCTAssertEqual(Checks.review(r, relay: relay, context: context()).refusal, .hostKeyType, what)
+            b.hostKey = kb.data.base64EncodedString()
+            let good = request(key: "login", data: userAuth(session: msg), publicKey: loginBlob, binds: [b])
+            XCTAssertEqual(Checks.review(good, relay: relay, context: context()).status, .approvable)
+        }
         var sha1 = SSHWriter()
         sha1.string("ssh-rsa")
         sha1.string(sig)
@@ -245,6 +281,30 @@ final class CoreTests: XCTestCase {
         let v = Checks.review(r, relay: relay, context: context())
         XCTAssertEqual(v.status, .approvable)
         XCTAssertTrue(v.rows.contains { $0.value == "Through a forwarded agent" && $0.style == .danger })
+    }
+
+    /// The same danger for every kind of request, wherever in the chain the forwarded agent is.
+    func testAForwardedAgentIsADangerForEachKind() {
+        let checks = CheckHardeningTests(), s = checks.session
+        let far = checks.core.bind(session: Data(repeating: 9, count: 32), forwarding: true), near = checks.core.bind(session: s)
+        let tag = "object \(checks.objectID)\ntype commit\ntag v1\n\nx\n"
+        func all(_ binds: [SignRequest.Bind]?) -> [Review] {
+            [checks.login { $0.binds = (binds ?? []) + [near] }, checks.git(commit) { $0.binds = binds }, checks.git(Data(tag.utf8)) { $0.binds = binds },
+             checks.cert { $0.binds = binds }, checks.cert("yk-ca") { $0.binds = binds }]
+        }
+        for v in all([far]) + all([far, near]) + all([near, far, near]) {
+            XCTAssertEqual(v.status, .approvable)
+            XCTAssertEqual(Notice.all(v).filter { $0 == .forwardedAgent }.count, 1, v.title)
+            XCTAssertEqual(RiskLevel.of(v), .high, v.title)
+            XCTAssertFalse(v.signsAfterPIN(deniedMinutesAgo: nil))
+            XCTAssertEqual(v.rows.filter { $0.value == "Through a forwarded agent" && $0.style == .danger }.count, 1, v.title)
+        }
+        // A request of this machine is as before.
+        for v in all(nil) + all([]) + all([near]) {
+            XCTAssertFalse(Notice.all(v).contains(.forwardedAgent), v.title)
+            XCTAssertFalse(v.rows.contains { $0.label == "Path" }, v.title)
+        }
+        for v in all(nil).dropFirst() { XCTAssertEqual(RiskLevel.of(v), .routine, v.title) }
     }
 
     func testExpiredAndAnsweredAreNotApprovable() {

@@ -4,7 +4,7 @@
 # It stops at the first thing that it does not expect. Start the same command again to go on: it finds what is
 # done on GitHub, and it keeps a signed commit that is not pushed yet below refs/release-sh/.
 # --dry-run asks for no signature and pushes nothing. It makes unsigned commits in a temporary worktree only.
-# It never forces a push, and it moves main only after the job "check" passed for the same commit.
+# It never forces a push, and it moves main only after the jobs "check" and "signed" passed for the same commit.
 # It needs git 2.38, gh with a sign-in, jq, and the git signing of the owner.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -134,7 +134,7 @@ tip() {
 # pull <number>: its state, "true" for a draft, its base, and its newest commit.
 pull() { gh api "repos/$repo/pulls/$1" | jq -r '"\(.state) \(.draft) \(.base.ref) \(.head.sha)"' || die "cannot read pull request $1"; }
 land() { # <pull request>
-  local n=$1 head old c tree want state
+  local n=$1 head old c tree want state page read
   echo
   echo "== Pull request $n"
   fetch "refs/pull/$n/head"
@@ -157,11 +157,29 @@ land() { # <pull request>
   if [ -z "$commit" ]; then
     # Compare main with the merge. "main...head" can leave out a change when the two have more than one merge base.
     changes --stat=400,350 "$main" "$tree" >"$T/stat"
-    show "All files that pull request $n changes. Read the changes: https://github.com/$repo/pull/$n/files/$head" <"$T/stat"
+    page=https://github.com/$repo/pull/$n/files/$head read=" Read the changes: $page"
+    # The page on GitHub compares with one merge base only, so with more of them it proves nothing.
+    git merge-base --all "$main" "$head" >"$T/bases" || die "pull request $n has no commit in common with main"
+    [ "$(wc -l <"$T/bases")" -eq 1 ] || page=""
+    [ -n "$page" ] || read=" The text of all changes comes next"
+    show "All files that pull request $n changes.$read" <"$T/stat"
+    if [ -z "$page" ]; then
+      changes "$main" "$tree" >"$T/diff"
+      show "All changes of pull request $n, as the merge brings them to main" <"$T/diff"
+    fi
     changes "$main" "$tree" -- .github >"$T/diff"
     show "Its changes below .github. The next push runs them with the rights of this repo" <"$T/diff"
-    echo "All changes at https://github.com/$repo/pull/$n/files/$head"
-    echo "or with: git diff $main $tree"
+    if [ -n "$page" ]; then
+      echo "All changes at $page"
+      echo "or with: git diff $main $tree"
+    else
+      # Directly above the question, so that no pager hides it.
+      echo
+      echo "WARNING: main and pull request $n have more than one merge base:"
+      sed 's/^/    /' "$T/bases"
+      echo "The page on GitHub and \"git diff main...\" can then leave out changes, also a new workflow file."
+      echo "Do not rely on them. Read this: git diff $main $tree"
+    fi
     ask "Did you read all changes of pull request $n up to the commit $head, and each change below .github?"
     [ "$(pull "$n")" = "$state" ] || die "pull request $n changed while you read it. Look at it. $again"
     at "$main"
@@ -173,6 +191,7 @@ land() { # <pull request>
   tip "land-$n"
   push "land-pr-$n"
   wait_for ci.yml push "land-pr-$n"
+  wait_for signed.yml push "land-pr-$n"
   same_main
   tip "land-$n"
   push main
@@ -291,6 +310,7 @@ release() {
     tip "release-$version"
     push release-next
     wait_for ci.yml push release-next
+    wait_for signed.yml push release-next
     same_main
     tip "release-$version"
     push main

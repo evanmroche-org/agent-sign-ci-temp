@@ -58,6 +58,8 @@ public enum RelayTrouble: Equatable, Sendable {
     case wrongLocalAddress
     case unpaired
     case clock
+    /// The relay has a newer change from this device, or the clock of this device went back.
+    case lateCall
     case relayIsNewer
     case relayIsOlder
     case addressNotAllowed
@@ -93,6 +95,7 @@ public enum RelayTrouble: Equatable, Sendable {
         switch text {
         case "unauthorized": self = .unpaired
         case "unauthorized: the clocks of this device and the relay differ by more than 2 minutes": self = .clock
+        case "the relay has a newer change of this device. If the clock of this device was wrong, try again in 4 minutes": self = .lateCall
         case "\(relay) is newer than this app. Update Agent Sign on this device": self = .relayIsNewer
         case "source address not allowed": self = .addressNotAllowed
         case "not found": self = .requestGone
@@ -438,7 +441,10 @@ public enum CardText {
             case .access, .unknown: same = "From \(relay)."
             }
             return say("You denied a request like this \(m) min ago", same)
-        case .hostKeyNotNamed(let host, let didBefore):
+        case .hostKeyNotNamed(nil, _):
+            return say("This login does not name the host key",
+                       "It can be for another server that takes your login key, even when the fingerprint is right. Old servers and some git hosts never name it.")
+        case .hostKeyNotNamed(let host?, let didBefore):
             return say("This login does not name the host key",
                        didBefore ? "Earlier logins to \(host) did. If nothing changed on the server, deny."
                            : "If somebody took over \(host), this can be for another server. Old servers and some git hosts never name it.")
@@ -564,6 +570,7 @@ public enum CardText {
         case .wrongLocalAddress: return Words(.danger, "The address on this Mac does not belong to \(relay).")
         case .unpaired: return Words(.danger, "\(relay) no longer knows this device. Pair it again.")
         case .clock: return Words(.notice, "The clock of this device or of \(relay) is wrong.")
+        case .lateCall: return Words(.notice, "\(relay) has a newer change from this device. Check the clock of this device, and try again in 4 minutes.")
         case .relayIsNewer: return Words(.notice, "\(relay) runs a newer Agent Sign. Update this \(w.isMac ? "Mac" : "app").")
         case .relayIsOlder: return Words(.notice, "\(relay) needs an update.")
         case .addressNotAllowed: return Words(.notice, "\(relay) does not allow this network address. Check allow_from.")
@@ -832,6 +839,9 @@ public enum CardText {
         case .git(let f)? where f.isRelease:
             let text = String(f.subject.dropFirst(GitObject.releasePrefix.count))
             return Banner("Release commit \(quoted(text))", "It can update every part of Agent Sign. \(hold)")
+        case let f? where f.forwarded:
+            let act = oneLine(v)
+            return Banner("Forwarded agent: \(act.prefix(1).lowercased() + act.dropFirst())", "Another machine may have asked. \(hold)")
         default: return Banner(oneLine(v), hold)
         }
     }

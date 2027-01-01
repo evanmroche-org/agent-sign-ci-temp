@@ -60,7 +60,19 @@ want 1 "exactly one .cer" "no certificate" save
 cert="$T/down loads/distribution.cer"
 openssl req -x509 -newkey rsa:2048 -nodes -keyout "$T/other.pem" -subj "/CN=Other" -outform DER -out "$cert" 2>/dev/null
 want 1 "not for the last request" "the certificate of another key" save
-openssl req -x509 -new -key "$work/key.pem" -subj "/CN=Apple Distribution: A Name (ABCDE12345)" -outform DER -out "$cert" 2>/dev/null
+# As Apple does it: macOS lists a certificate for codesign only with these uses.
+cat >"$T/openssl.cnf" <<'CNF'
+[req]
+distinguished_name = name
+x509_extensions = uses
+[name]
+[uses]
+basicConstraints = critical, CA:false
+keyUsage = critical, digitalSignature
+extendedKeyUsage = critical, codeSigning
+CNF
+openssl req -x509 -new -key "$work/key.pem" -config "$T/openssl.cnf" -subj "/CN=Apple Distribution: A Name (ABCDE12345)" \
+  -outform DER -out "$cert" 2>/dev/null
 want 1 "does not set AGENT_SIGN_APPLE_ID" "settings with no app number" save
 echo AGENT_SIGN_APPLE_ID=1234567890 >>"$env"
 profile "$T/down loads/a.mobileprovision" com.example.app "$cert"
@@ -117,6 +129,10 @@ for v in "$T/sent"/*; do export "${v##*/}=$(cat "$v")"; done
 want 0 "are installed" "install" sign install "$T/store.env"
 want 0 "" "the settings are there" cmp "$T/store.env" "$T/sent/STORE_SETTINGS"
 want 0 "" "the profile is the one of Apple" cmp "$installed" "$T/down loads/c.mobileprovision"
+if [ -n "$text" ]; then
+  want 0 "$text" "the keychain has the certificate with its key" security find-identity "$RUNNER_TEMP/store.keychain-db"
+  want 0 "store.keychain-db" "macOS looks in the keychain" security list-keychains -d user
+fi
 want 0 "$text" "codesign can find the certificate" "${listed[@]}"
 want 0 "" "no certificate file stays" [ ! -e "$RUNNER_TEMP/store.p12" ]
 want 0 "" "remove" sign remove

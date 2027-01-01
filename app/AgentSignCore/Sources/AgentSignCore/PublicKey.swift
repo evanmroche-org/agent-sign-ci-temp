@@ -33,6 +33,13 @@ public struct SSHPublicKey: Equatable {
             guard n.count >= 256 else { throw WireError("RSA key shorter than 2048 bits") }
             // OpenSSH's own limit is 16384 bits. A larger key only makes the check slow.
             guard n.count <= 2048, e.count <= 8 else { throw WireError("RSA key too large") }
+            // OpenSSH also reads longer forms of a number, but it always writes the shortest. A key in another form
+            // has another fingerprint, and would not be known as trusted or as revoked.
+            var shortest = SSHWriter()
+            shortest.string(type)
+            shortest.mpint(e)
+            shortest.mpint(n)
+            guard blob == shortest.data else { throw WireError("RSA key is not in the shortest form") }
             kind = .rsa(e: e, n: n)
         default:
             throw WireError("unsupported key type \(ShownText.clean(type, max: 64))")

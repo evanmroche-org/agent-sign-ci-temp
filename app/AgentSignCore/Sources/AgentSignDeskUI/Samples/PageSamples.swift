@@ -91,9 +91,13 @@ final class RelaySamples: SampleSet {
                                  rest: Words(.notice, "Finish on the server", "build-vm did not answer, so it still has this Mac on its list. Run this on build-vm:",
                                              command: "sudo agent-sign unpair 'mac-desk'"), close: {})
             },
+            sheet("desk.relay.notonlist", .relays, ends: ["run this on build-vm."], behind: { $0.relays.removeFirst() }) { s in
+                RemoveRelaySheet(relay: s.relays[0], actions: DeskActions(),
+                                 rest: Words(.notice, "Check on the server", "build-vm says that this Mac is not on its list. To be sure, run this on build-vm. If it finds no such device, all is done:",
+                                             command: "sudo agent-sign unpair 'mac-desk'"), close: {})
+            },
             pairing("desk.sheet.pair", ends: ["Name for relays", "Pair"]) { PairSheet(desk: $0, actions: DeskActions(), text: Self.link, close: {}) },
-            pairing("desk.sheet.pair.install", ends: ["Install the relay", "relay/deploy/build.sh"]) { _ in ServerHelpSheet(topic: .relay, button: "Back", close: {}) },
-            pairing("desk.sheet.agent", ends: ["Connect your agent", "sudo -iu agent"]) { _ in ServerHelpSheet(topic: .agent, close: {}) },
+            pairing("desk.sheet.pair.install", ends: ["Install the relay", "get.sh", "Full guide"]) { _ in InstallRelaySheet(back: {}) },
             pairing("desk.sheet.pair.empty", ends: ["Pairing link"]) { PairSheet(desk: $0, actions: DeskActions(), close: {}) },
             pairing("desk.sheet.pair.badlink", ends: ["agentsign://pair."]) { PairSheet(desk: $0, actions: DeskActions(), text: "https://signer.example.com", close: {}) },
             pairing("desk.sheet.pair.nokeys", ends: ["a key first."], keys: false) { PairSheet(desk: $0, actions: DeskActions(), close: {}) },

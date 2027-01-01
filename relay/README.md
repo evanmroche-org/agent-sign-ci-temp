@@ -13,7 +13,9 @@ troubleshooting are in [../docs/operations.md](../docs/operations.md).
 | Command | What it does |
 |---------|--------------|
 | `agent-sign serve` | The daemon (systemd unit in `deploy/agent-sign.service`, LaunchAgent in `deploy/macos/`) |
-| `agent-sign pair` | Prints a one-time `agentsign://pair` link and the relay's `rk`. It also shows a code to scan when the package `qrencode` is installed. The link works once, for 10 minutes. |
+| `agent-sign pair` | Prints a one-time `agentsign://pair` link and the relay's `rk`. It also shows a code to scan. On a terminal, it waits until the device is paired. The link works once, for 10 minutes. |
+| `agent-sign setup` | Installs and pairs on Linux, and connects the agents. [One command](../docs/operations.md#install-with-one-command) starts it. |
+| `agent-sign connect` | Connects the agents of the user who runs it. [agents.md](../docs/agents.md) says what it writes. |
 | `agent-sign unpair [device]` | Removes one device, or every device with no argument. Its pending requests fail. |
 | `agent-sign devices` | Lists the paired devices: key names, push, pairing time, version, last call, transport key fingerprint, and the last push error. After a restart, the last call shows `<time> or later` until the device calls again. |
 | `agent-sign status` | Prints 3 lines: `pending N` (the requests that wait for a device), the version, and the state of the updates |
@@ -55,11 +57,12 @@ binaries, the units, the updater, `install.sh`, `VERSION`, and `SHA256SUMS`.
 
 ## Install on a Linux server
 
-The server needs systemd. The clients use `git`, `ssh-add`, and `ssh-keygen`. `qrencode` is optional: with it,
-`agent-sign pair` shows a code that the iPhone can scan. On Debian 13, Ubuntu 24.04, or newer:
+Most people need only [one command](../docs/operations.md#install-with-one-command). These are the steps by hand.
+
+The server needs systemd. The clients use `git`, `ssh-add`, and `ssh-keygen`. On Debian 13, Ubuntu 24.04, or newer:
 
 ```sh
-sudo apt install git golang-go openssh-client curl qrencode libnss-systemd
+sudo apt install git golang-go openssh-client curl libnss-systemd
 ```
 
 `golang-go` is necessary only to build on this machine.
@@ -140,6 +143,10 @@ first approval wins. So GitHub needs each of these keys as a signing key.
 The setup needs git 2.34 or later. `user.signingkey` names a file with the public key,
 `~/.local/state/agent-sign/git-setup.pub`. An older setup has the key itself there, and git 2.34 cannot sign
 with that. Run the setup again to correct it. With `--env`, make the file with the shell lines again.
+
+When a file that your global git config includes sets one of these settings to another value, that value can win.
+The setup then names the setting and the file, and exits 1. Remove the setting there, and run the setup again.
+The setup sees an `includeIf` for one folder only when you run it in that folder.
 
 - `--undo` puts back the settings from before the setup. They are in
   `~/.local/state/agent-sign/git-setup.saved`.
@@ -313,6 +320,8 @@ the limit, so do not let the tool open more than that at once.
 - Each request still needs its own approval within `timeout_seconds`.
 - The rate limit still counts. One user gets half of `rate.max`, so with the default of 20 only 10 requests pass
   in 10 minutes. Raise `rate.max` too when you need more.
+- With a push service, one user causes at most 10 banners in 10 minutes, also with a higher `rate.max`. The further
+  requests wait in the app, with no banner.
 - The number of agent connections for one user follows `max_pending`.
 - All users together have at most 14 open requests, also with the default setting.
 - Before a rollback, remove `max_pending` and restart the relay. An older relay does not start with it.
@@ -342,7 +351,7 @@ need Go in `/usr/local/go`, or in another folder of the default `PATH`, that all
 | Command | What it does |
 |---------|--------------|
 | `agent-sign-update enable <commit> [--repo <url>] [--branch <name>]` | Turns updates on, and pins the `allowed_signers` of that commit |
-| `agent-sign-update disable` | Turns updates off. The relay stays as it is. |
+| `agent-sign-update disable` | Turns updates off. The relay stays as it is. In version 1.1.0 and earlier, an update that runs goes on. See "Revoke at once" in [A key that signs Agent Sign releases](../docs/operations.md#a-key-that-signs-agent-sign-releases). |
 | `agent-sign-update now` | Checks now and shows the log. It also clears the limits on tries after a failed build or install. |
 | `agent-sign-update status` | Shows the source, the installed commit, the last check, skipped commits, and warnings |
 | `agent-sign-update rollback` | Goes back to the relay before the last good update, and skips that update |
@@ -384,6 +393,9 @@ relay, an update swaps the files and does not start it.
 | The build | 3 tries, then one each day |
 | The install, when systemd failed or the relay was down before | 3 tries, then one each day |
 | The new relay did not stay up, and the old one worked | The commit is skipped until a newer release |
+
+At the end of each check, also after a failure, the updater removes the source and the files of the build. So a build that
+fills the disk does not stop the next check.
 
 `sudo agent-sign-update status` shows the state, and `sudo journalctl -u agent-sign-update` has one
 `update:` line for each step. After 24 hours with no good check, `status` prints a warning.
@@ -470,9 +482,13 @@ must not set `SSH_AUTH_SOCK` to a fixed path.
 
 - The route shows you each request and lets you refuse it. A program that runs as you can still use
   the macOS ssh-agent directly.
-- Any process that runs as you can use the socket, read `relay.key`, and change the binaries. It
-  still cannot sign without an approval. For more protection, install the binaries root-owned in
-  `/usr/local/bin` (`AGENT_SIGN_BIN=/usr/local/bin`, with sudo for that step).
+- Any process that runs as you can use the socket, read `relay.key`, and change the binaries. You can install the
+  binaries root-owned in `/usr/local/bin` (`AGENT_SIGN_BIN=/usr/local/bin`, with sudo for that step). This protects only
+  the binaries, not the key files of the desk.
+- A program that runs as you can use the desk's key files with a Touch ID prompt of its own. You then see no card, and
+  the text of the prompt is its own. It can also change the names of your trusted hosts, and call your relays as
+  this Mac. Use Touch ID only when a card of Agent Sign is on the screen. For requests of agents that run as you on this
+  Mac, approve on the iPhone. Such a program cannot reach the keys of the phone.
 - An outbound firewall (Little Snitch, LuLu) must let `agent-sign` reach the two APNs hosts on port 443.
 - When the Mac sleeps or loses its tailnet link, the phone cannot fetch a request. The request fails
   after `timeout_seconds`. Run the command again.

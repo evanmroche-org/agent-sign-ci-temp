@@ -14,6 +14,7 @@ healthy, and recover after a loss. The examples use these names. Replace them wi
 
 Contents:
 
+- [Install with one command](#install-with-one-command)
 - [First install](#first-install)
 - [Update](#update)
 - [The iPhone app through TestFlight](#the-iphone-app-through-testflight)
@@ -28,7 +29,73 @@ Contents:
 - [Troubleshooting](#troubleshooting)
 - [Uninstall](#uninstall)
 
+## Install with one command
+
+The server needs systemd, `git`, and the OpenSSH client. On the Linux server:
+
+```sh
+curl -fsSL https://github.com/evanmroche/agent-sign/releases/latest/download/get.sh | sudo sh
+```
+
+It does these steps, and tells you about each one:
+
+1. It finds a name for the relay, your user, and the https address. With Tailscale, it runs `tailscale serve` on a free
+   port. It never replaces a service that you already serve.
+2. It shows these values and asks before it installs.
+3. It installs the relay, and checks that the https address works from the server.
+4. It shows a code, and waits until your device is paired.
+5. It shows the agents that it finds. Press Enter to connect all of them, or type `choose` to pick.
+   [agents.md](agents.md) says what it writes.
+6. It asks for a test commit. Approve it on your device.
+
+**Give your agent a user of its own.** Run the command from your own account, with `--user agent`. The code on the
+screen can pair any device for 10 minutes. An agent that runs as you can read your screen in `tmux`, and can replace
+`sudo` in your shell. After the pairing, compare the name on the screen with the name of your device.
+
+You can run it again at any time. It keeps the config, the pairing, and your own settings. It asks before it changes
+something. To go on after a stop, you can also use `sudo agent-sign setup`.
+
+It does not turn on banners. Until you do, keep the app open while your agent works. To get them, add one line to the config,
+as in [Push through the push service](../relay/README.md#push-through-the-push-service).
+It does not turn on automatic updates. `sudo agent-sign-update status` shows their state, and
+[Automatic updates](../relay/README.md#automatic-updates-linux) has the steps.
+
+Options come after `sh -s --`. For example, with your own https proxy:
+
+```sh
+curl -fsSL https://github.com/evanmroche/agent-sign/releases/latest/download/get.sh | sudo sh -s -- --url https://signer.example.com --user agent
+```
+
+| Option | What it does |
+|--------|--------------|
+| `--url <address>` | Uses this https address, and not Tailscale. Your proxy must send it to port 7443 of the server. |
+| `--proxy-ip <address>` | The address from which your proxy calls the relay. Without it: `127.0.0.1`. |
+| `--name <name>` | The name of the relay. Without it: the name of the server. |
+| `--user <user>` | The user that runs your agent. Without it: the user that ran `sudo`. |
+| `--yes` | Asks no question about the install. It does not open a sandbox, and does not replace your signing key. |
+| `--agents <list>` | Connects only these agents, for example `claude,codex`. Without it, setup asks. With `--yes`: all. |
+| `--no-pair`, `--no-connect` | Leaves out that step |
+
+### Check the script first
+
+The command runs a script as root. You trust GitHub, the GitHub account of this project, and its release workflow. The
+script holds the hash of each download, and stops when a file differs. That does not help when somebody replaces the
+script itself. To check the script before it runs:
+
+```sh
+curl -fsSLO https://github.com/evanmroche/agent-sign/releases/latest/download/get.sh
+gh attestation verify get.sh --repo evanmroche/agent-sign \
+  --signer-workflow evanmroche/agent-sign/.github/workflows/release.yml --source-ref refs/heads/main
+less get.sh
+sudo sh get.sh
+```
+
+The second command proves that the workflow `release` of this repo made the script. `gh` needs a sign-in to GitHub.
+
 ## First install
+
+This is the long way, with each step by hand. Use it for a relay that you build yourself, or when
+[one command](#install-with-one-command) does not fit your server.
 
 You need these before you start:
 
@@ -48,8 +115,7 @@ Does a relay of an older version run on the server? Do "Remove an older relay" f
 
 Do the parts in this order. Steps 1 to 7 bring you to the first approved request.
 
-1. **Tools.** On the server, install git, the OpenSSH client, curl, and `qrencode`. With `qrencode`, the relay shows
-   a code that the iPhone can scan: `sudo apt install git openssh-client curl qrencode`.
+1. **Tools.** On the server, install git, the OpenSSH client, and curl: `sudo apt install git openssh-client curl`.
    - **To build the relay, and for automatic updates,** the server also needs Go. The automatic updates need
      `libnss-systemd` too. On Debian 13, Ubuntu 24.04, or newer: `sudo apt install golang-go libnss-systemd`. On an
      older system, leave out `golang-go`, and install Go from [go.dev/dl](https://go.dev/dl/).
@@ -102,7 +168,8 @@ Do the parts in this order. Steps 1 to 7 bring you to the first approved request
    then choose **Pair**. After that, the page of the relay shows its **Relay ID**. It must be the `rk` that
    `pair` printed.
 7. **Connect the agent.** On the server, become the user of the agent with a new login. `install.sh` added this user
-   to the group `agent-sign`, and a new group counts only after a new login. The app shows the same steps:
+   to the group `agent-sign`, and a new group counts only after a new login. In place of the other lines below,
+   `agent-sign connect` does all of this, and connects your agents too:
 
    ```sh
    sudo -iu agent
@@ -145,6 +212,7 @@ app is not one of the files. Get it from the [App Store](https://apps.apple.com/
 | `agent-sign-<version>-darwin-arm64.tar.gz`, `-darwin-amd64` | The relay for a Mac with Apple silicon, or with Intel |
 | `agent-sign-desk-<version>-macos-arm64.zip`, `-macos-x86_64` | Agent Sign Desk for the same two kinds of Mac |
 | `agent-sign-contrib-<version>.tar.gz` | The unlock helper and the session cap |
+| `get.sh` | The script of [the one command](#install-with-one-command) for a Linux server |
 | `SHA256SUMS` | The hash of each file |
 
 #### Check a download
@@ -333,8 +401,8 @@ the branch. All of these must be true:
 - A key in the pinned `allowed_signers` signed it with SSH. The updaters never use the file of the
   clone for this.
 - No later commit removed that key. So a revoked key cannot sign a release.
-  A merged branch that started before you added the key, and that changed `allowed_signers`, also counts as such a
-  removal. Then sign the release with an older key.
+  A merged branch that started before you added the key, and that changed `allowed_signers` itself, also counts as such
+  a removal. Then sign the release with an older key.
 
 A signed newest commit with another subject is `not a release`. That is no error. It hides an older
 release below it, so keep the release as the newest commit until every part has it. An unsigned newest
@@ -440,11 +508,14 @@ install with a cable.
 | Linux relay, after `install.sh` | `sudo ./install.sh --rollback` in the bundle folder |
 | Linux relay, after an automatic update | `sudo agent-sign-update rollback`. It skips that release and waits for a newer one. |
 | Mac relay | Check out the earlier commit and run `./install.sh --relay` |
-| Desk | Check out the earlier commit and run `./install.sh --mac`. After an update that the desk installed itself, it goes back alone when the new app crashes 3 times at its start. |
+| Desk | Check out the earlier commit and run `./install.sh --mac`. After an update that the desk installed itself, it goes back alone when the new app crashes 3 times at its start. The pinned keys stay as they are. |
 | iPhone app | Check out the earlier commit and run `./install.sh --phone`. In TestFlight, install the earlier build. Then open the app once. The App Store has only its newest version. |
 
 - With automatic updates on, the next check can install the newest release again after a manual
   rollback. Run `sudo agent-sign-update disable` first.
+- On the Mac, a way back to 1.1.0 or earlier runs the old script, which pins the old keys. After it, delete the line of each
+  key that a later release removed from `~/.config/agent-sign/desk/allowed_signers`. Delete the file `allowed_signers.release`
+  there too. Else a newer version takes the keys that it added for keys that you deleted.
 - `agent-sign-update rollback` can go back only when the last update was an automatic one. After
   `install.sh`, use `install.sh --rollback`.
 - A relay stops with `unknown field` when its config has a field that is newer than the relay. So add a
@@ -545,10 +616,17 @@ the places in this table, so these are the places to change when a key is lost o
 
 | Key | Places |
 |-----|--------|
-| `login`, `login-<label>`, `mac-login`, `yk-login` | `authorized_keys` on each server. GitHub, "Authentication keys". `LOGIN_FP_FILE` of the session cap. |
+| `login`, `login-<label>`, `mac-login`, `yk-login` | `authorized_keys` on each server, or `/etc/ssh/agent-sign_authorized_keys`. GitHub, "Authentication keys". `LOGIN_FP_FILE` of the session cap. |
 | `git`, `git-<label>`, `mac-git`, `yk-git` | GitHub, "Signing keys". The `allowed_signers` file of each repo that has one. `user.signingkey` in git configs (`agent-sign-git-setup` writes it). |
-| `ssh-ca`, `ssh-ca-<label>`, `yk-ca` | The `cert-authority` line in `authorized_keys`. The fingerprint in `/etc/agent-sign/ca.fp`. |
+| `ssh-ca`, `ssh-ca-<label>`, `yk-ca` | The `cert-authority` line in `authorized_keys`, or in `/etc/ssh/agent-sign_authorized_keys`. The fingerprint in `/etc/agent-sign/ca.fp`. |
 | Any `yk-` key | Look in all of these places. One YubiKey key can sign both logins and commits. |
+
+A server can have such a line in more than one file. This command shows the files with a `cert-authority` line. To find
+a login key, put a part of its public key in the place of `cert-authority`:
+
+```sh
+sudo sh -c 'grep -rns cert-authority /root/.ssh /home/*/.ssh /etc/ssh'
+```
 
 `ssh` offers the keys of the relay in order. The first key that the server accepts and a device approves logs in. On
 GitHub, that key also picks the account. When a host must get one certain key, put its public key from `ssh-add -L` in a
@@ -572,7 +650,9 @@ For this repo, the updaters hold a pinned copy of `allowed_signers`. It is in
 
 Do the steps in this order. The first steps stop the most.
 
-1. **Unpair the device on each relay.** Its requests fail at once, and the relay refuses its calls:
+1. **Take away its trust.** Remove its keys from every place in the table above. Do this first: a YubiKey and a key of
+   a Mac can sign without a relay, so an unpair does not stop a thief who has them.
+2. **Unpair the device on each relay.** Its requests fail at once, and the relay refuses its calls:
 
    ```sh
    sudo agent-sign devices
@@ -580,18 +660,25 @@ Do the steps in this order. The first steps stop the most.
    ```
 
    When the command says that it could not save, free disk space and run it again.
-2. **Take away its trust.** Remove its keys from every place in the table above.
-3. **End open sessions.** A certificate that was signed before stays valid until its end time, 8
-   hours at most. Removing the `cert-authority` line stops new logins at once. It does not end an
-   open connection. On the relay machine, run `agent-sign-lock` as the agent user. On the server, list
-   what is left and end it:
+3. **End open sessions.** Removing the keys stops new logins at once. It does not end an open connection. On each
+   server, list the sessions and end them:
 
    ```sh
-   sudo ss -tnp state established '( sport = :22 and dst 10.0.0.30 )'
+   sudo ss -tnp state established '( sport = :22 )'
    sudo kill <pid>
    ```
 
-4. **Look for signs of use.** Read the journal of the relay for requests that you did not make.
+   Leave out your own session. `kill` ends the connection, but commands of the session can go on. To end everything of a user
+   that is not root and not you, run `sudo pkill -KILL -u <user>`. For root, look at `ps -ef`, or restart the server.
+
+   Look at each address, not only at the one of the relay machine. A thief can log in from another place.
+
+   A certificate that a relay gave out ends after about 8 hours at most. Whoever has a YubiKey with `yk-ca` and its PIN
+   can make one with any end time. Only the removal of the `cert-authority` line stops such a certificate.
+4. **Look for signs of use.** Read the journal of the relay for requests that you did not make. A YubiKey or a Mac key
+   that signed without a relay is not in it, so also read the log of sshd on each server.
+5. **When one of its keys signs Agent Sign releases,** do "Revoke at once" in
+   [A key that signs Agent Sign releases](#a-key-that-signs-agent-sign-releases) too.
 
 Then do the part for the device. After that, on each machine with git, run `agent-sign-git-setup` again. It takes
 the git keys of the devices that are left, and one device is enough. On a Mac, also make `agent.env` again, if you
@@ -607,7 +694,13 @@ backup:
 3. Pair each relay, and install the new public keys.
 
 **Mac.** Unpair `mac-desk` and remove the `mac-` keys. When a relay ran on that Mac, its `relay.key`
-is lost too. Remove that relay on every device. Copies of `~/.config/agent-sign/desk` do not work on
+is lost too. Remove that relay on every device. When a YubiKey was in the Mac, do its part below too.
+
+When you built or sent the iPhone app on that Mac, a thief can replace the app on your phone. Revoke the upload key in
+App Store Connect. Revoke the certificates of that Mac in your Apple Developer account. Change the password of
+the Apple Account that its Xcode used.
+
+Copies of `~/.config/agent-sign/desk` do not work on
 another Mac, because its keys load only in the Secure Enclave of the old one. Migration Assistant and a
 restore from a backup make such a copy. So on the new Mac, in this order:
 
@@ -632,9 +725,16 @@ Do the same for `yk-login` and `yk-ca`. The desk does not remove its last key wh
 paired. In that case, make a Mac key first (`agent-sign-desk key new git`).
 
 **The relay machine, when somebody else had root on it.** That person had `relay.key` and could read
-each request. They could not sign without your approval. Remove what your approvals gave: check
-`authorized_keys`, cron, and units on the servers that agents used. Build a new machine, do not
-restore `relay.key`, remove the relay on each device, and pair again. Make a new APNs key too.
+each request. They could not sign without your approval. But they could take what you approved: an open connection, or
+a certificate for a key of their own. A stop of the relay does not end these. So do this in order:
+
+1. Turn the old machine off, or take it off the network.
+2. On each server, delete the `cert-authority` line. Then end every session from that machine, as in step 3 above. Put the
+   line back after 8 hours and 5 minutes. No certificate from before is valid then. To use it sooner, give the new relay
+   another name, and put that name in `principals=`.
+3. Remove what your approvals gave: check `authorized_keys`, cron, and units on the servers that agents used.
+4. Build a new machine, and do not restore `relay.key`. Remove the relay on each device, and pair again. Make a new
+   APNs key too.
 
 ## Replace a key
 
@@ -690,8 +790,56 @@ release.
 **Revoke a key:** delete its line, and make a release that a key that stays signs. Do not use
 `valid-before`, because the signer chooses the commit date.
 
-**Revoke at once on one relay:** delete the line from `/etc/agent-sign/update/allowed_signers`, or run
-`sudo agent-sign-update disable`. On the Mac, turn off **Install updates automatically**.
+**Revoke at once,** when somebody else can have the key. Do this on each Linux relay:
+
+1. Turn the updates off, and stop an update that runs. In version 1.1.0 and earlier, `disable` alone does not stop it:
+
+   ```sh
+   sudo agent-sign-update disable
+   sudo systemctl stop agent-sign-update-request.service agent-sign-update.service
+   ```
+
+2. Delete each line of the key from `/etc/agent-sign/update/allowed_signers`. Another edit of the line lasts only until the next
+   release.
+3. Find out if a release of somebody else ran. A release that was rolled back also ran as root:
+
+   ```sh
+   sudo agent-sign-update status
+   sudo journalctl -u agent-sign-update.service | grep 'update: install'
+   ```
+
+   Look at each commit in `Installed commit`, `Last check`, and `Skipped`, and in the journal. Did you not sign one of
+   them? Then somebody else had root there. Such a release can also change what these commands say, so when in doubt, treat
+   the machine as taken over. Do "The relay machine, when somebody else had root on it" in
+   [Lost phone, Mac, or YubiKey](#lost-phone-mac-or-yubikey).
+
+On the Mac:
+
+1. In the settings of the desk, turn off **Check for updates automatically**. This turns off the installs too.
+   **Install updates automatically** alone is not enough: the desk builds and starts a new release before you click.
+2. Delete the line of the key from `~/.config/agent-sign/desk/allowed_signers`. No new build and no install of its
+   releases starts after that.
+3. Quit the desk and restart the Mac, also when you see no update. The desk can build a release in the background, and a
+   script of an update can go on after you quit the desk.
+4. Find out if a release of somebody else ran. The desk writes a line with the commit before it runs anything of a release:
+
+   ```sh
+   grep 'update: extracted' ~/Library/Logs/agent-sign-desk.log
+   ```
+
+   Did you not sign one of these commits? Then code of somebody else ran as you on this Mac. Such code can also change the
+   log, and the desk cuts a long one. So when in doubt, treat the Mac as taken over.
+
+Then make the change last. Delete the line from `allowed_signers` in the repo too, and make a release that a key that stays
+signs. In version 1.1.0 and earlier, a release that still has the line makes each part trust the key again. A later version
+keeps a key out that you deleted by hand.
+
+An updater remembers a signed change that removed a key. When you then rewrite `main` without that change, it refuses the
+branch. On a relay, run `sudo agent-sign-update enable <commit>` with a commit that you trust. On the Mac, check out such a
+commit and run `./install.sh --mac --repin`.
+
+After that release, turn the updates on again with `sudo agent-sign-update enable <commit>`. Use the commit of that
+release. `enable` trusts each key in the `allowed_signers` of its commit, so never use an older one.
 
 **All old keys are gone:** pin again by hand, for a commit that you trust and that the new key
 signed:
@@ -715,13 +863,21 @@ device again. `agent-sign health` lists the devices that still have the old name
 
 | To stop | Do this |
 |---------|---------|
-| One window now | `agent-sign-lock` on the relay machine, as the agent user |
-| All certificate logins to a server | Delete the `cert-authority` line there, then end the open sessions |
+| One window now | On the server, do the next row. Put the line back after the end time of the certificate. `agent-sign-lock` on the relay machine is not enough: it closes the shared connection of one host, and does not cancel the certificate. |
+| All certificate logins to a server | Delete the `cert-authority` line there, then end the open sessions: step 3 of [Lost phone, Mac, or YubiKey](#lost-phone-mac-or-yubikey) |
 | One device | `sudo agent-sign unpair <device>`, then remove its keys |
 | Every device on a relay | `sudo agent-sign unpair` |
-| One user of the relay's machine | `sudo gpasswd -d <user> agent-sign`, then end that user's sessions. An open session keeps the group. |
-| Everything from one relay | `sudo systemctl disable --now agent-sign` |
-| Updates | `sudo agent-sign-update disable`, and the setting in the desk |
+| One user of the relay's machine | `sudo gpasswd -d <user> agent-sign`, then `sudo loginctl disable-linger <user>` and `sudo pkill -KILL -u <user>`. A session or a program that still runs keeps the group. Then look for files that keep it too, see below. |
+| Everything from one relay | `sudo systemctl disable --now agent-sign` stops new requests. Open sessions and certificates stay, so also do the row "All certificate logins to a server". |
+| Updates | `sudo agent-sign-update disable`, then `sudo systemctl stop agent-sign-update-request.service agent-sign-update.service`. In the settings of the desk, turn off **Check for updates automatically**. |
+
+A user of the group can make a program that keeps the group after you remove the user. This command finds such
+programs on one file system. Run it for `/`, and for each other file system that the user can write to, such as
+`/home`. Delete what it finds:
+
+```sh
+sudo find / -xdev -type f -group agent-sign -perm -2000
+```
 
 An unpair on the relay does not remove the relay from the device. **Remove** on the page of the relay does
 both, on the iPhone and on the Mac. `agent-sign-desk forget <relay>` does the same. When the relay does not
@@ -903,7 +1059,7 @@ Start with `sudo agent-sign health` and `sudo journalctl -u agent-sign -n 50`.
 | The banner says only `A request is waiting. Open Agent Sign.` | The iPhone was not unlocked since its restart. Unlock it once. |
 | Push times out | A firewall blocks the APNs hosts on port 443. With `push_gateway`, it is the host of the push service. |
 | **Banners: Not possible** on the page of the relay | The relay has no way to reach this copy of the app. For an app from the App Store, banners need version 1.1 of the app or later, and a relay of version 1.1.0 or later. Then set [`push_gateway`](../relay/README.md#push-through-the-push-service) to the host that the app was built with. With version 1.0, keep the app open. |
-| `health` is `ok`, but the phone is quiet | Check that banners are on for this relay. Then check **Notifications** in the settings of the app, which show **Time Sensitive** when it is off, and Focus on the iPhone. When you are at the Mac, the phone waits 15 seconds on purpose. |
+| `health` is `ok`, but the phone is quiet | Check that banners are on for this relay. Then check **Notifications** in the settings of the app, which show **Time Sensitive** when it is off, and Focus on the iPhone. When you are at the Mac, the phone waits 15 seconds on purpose. With a push service, one user of the server causes at most 10 banners in 10 minutes and 150 a day. The log of the relay then has `no push id=`. |
 | The request is in the app, but no banner came | Push is off or late. Approve it in the app. |
 | No card on the Mac | Look at the page **Relays** in the desk window. The relay must have no warning. A card shows only for a key that the desk holds. |
 
@@ -919,8 +1075,11 @@ Start with `sudo agent-sign health` and `sudo journalctl -u agent-sign -n 50`.
 | `result=refused(no candidate key can sign now)` | No paired device can sign now: the YubiKey is out, or the Mac is locked |
 | `This key no longer works` | Your Face ID enrolment changed. See "Replace a key". |
 | `Agent Sign may not use Face ID` | iOS does not let the app use Face ID. In the Settings app of the iPhone, open **Agent Sign** and turn on **Face ID**. |
+| `Permission denied` and no card, and `ssh -V` on the relay's machine says OpenSSH 10.7 or later | The host key is of a new type, `ssh-mldsa...`, that the relay cannot check yet. Add `HostKeyAlgorithms -ssh-mldsa*` for that host to the ssh config on the relay's machine. ssh then uses another host key of the server. |
 | `Unknown host key` | The app does not know this server. Compare the fingerprint with those on the server: `for k in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf $k; done`. |
 | `Not the key you trust for <name>` | The server has a new or a second host key, or another server uses the name. Compare before you trust it. |
+| `Through a forwarded agent` | The request came over `ssh -A`. If you did not ask from another machine, deny, and stop the forwarding. |
+| `This login does not name the host key` | Normal for OpenSSH before 8.9, GitLab.com, and Bitbucket. For any other server, deny. |
 | `has a new name` | Remove the relay on the device and pair it again, or put the old name back |
 | `The clocks differ` | As for the clocks above |
 | **Approve** stays gray | Read the warning to its end, and turn on its switch. For a long subject, open **Show all** first. |
@@ -933,6 +1092,7 @@ Start with `sudo agent-sign health` and `sudo journalctl -u agent-sign -n 50`.
 | `No access to the relay socket` | The user is not in the group `agent-sign`, or did not log in again. Restart the service that runs the agent. |
 | `No relay socket at ...` | The relay does not run on this machine |
 | `lists no git key` | Pair a device that has a git key: the iPhone, or the Mac. On the Mac, make a key on the page **Keys** first. |
+| `has another value in <file>, and that value wins` | Your global git config includes that file. Remove the setting there. Then run `agent-sign-git-setup` again. |
 | `not approved (denied, expired, or failed)` | Nobody approved it in time, or somebody denied it. Run the command again. |
 | Commits are signed, but not through Agent Sign | `gpg.format` is not `ssh`, or `SSH_AUTH_SOCK` points at another agent. On a Mac: `agent-sign-mac status`. |
 | `Refused: the message has hidden control characters` | The message has characters that do not show, or joined emoji. Remove them. |
@@ -978,12 +1138,18 @@ Start with `sudo agent-sign health` and `sudo journalctl -u agent-sign -n 50`.
 **First, take away the trust.** Remove the keys from every place in "Where each key is trusted".
 Make sure that your second way in works.
 
-**Linux relay.** As each user that ran the git setup, run `agent-sign-git-setup --undo`. Do it first,
-because the uninstall removes the script. Take the `SSH_AUTH_SOCK` line out of `~/.profile`, or out of the unit of the
-agent. Else ssh asks a relay that is gone. Then, in the bundle folder:
+**Linux relay.** As each user whose agents you connected, run `agent-sign connect --undo`. Do it first, because the
+uninstall removes the program. After a setup by hand, run `agent-sign-git-setup --undo`, and take the `SSH_AUTH_SOCK`
+line out of `~/.profile`, or out of the unit of the agent. Else ssh asks a relay that is gone.
+
+Then go to the folder of the download. The one command leaves no folder, so
+[download and unpack](#install-from-a-download) the version that `agent-sign version` prints. In it:
 
 - `sudo ./install.sh --uninstall` keeps the config, `relay.key`, and the pairing.
 - `sudo ./install.sh --uninstall --purge` deletes them too, and the user `agent-sign`.
+
+Tailscale still sends its port to 127.0.0.1:7443, and any program could answer there. Look with `tailscale serve status`. For
+the port 443, close it with `sudo tailscale serve --https=443 off`.
 
 `--purge` cannot be undone. It keeps `unlock.conf`, `session-cap.conf`, and `ca.fp`, and it lists
 them. It also removes the sandbox key and its drop-in. The line `userdel: group agent-sign not removed because it has other members` is harmless. The

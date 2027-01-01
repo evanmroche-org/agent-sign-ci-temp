@@ -1,6 +1,7 @@
 # Every check of this repo. It runs for each pull request, for each push to main, and for the branches of a
-# release. Files that a run tested do not run again on the way to main: see "landed". The UI tests of the iPhone
-# do not run when no file that they read differs from main: see "changes". No other job has a path filter.
+# release. Files that a run tested do not run again on the way to main: see "landed". A job of a pull request or a landing
+# does not run when it passed before with the same files, on main or in an earlier pull request run: see "changes".
+# A draft does not run the macOS jobs. GitHub runs only five of them at a time, and a full run has eight.
 # The last job, "check", passes only when every other job passes: make that one the required check.
 # It has no secrets, and it publishes nothing. No cache is shared between runs.
 name: ci
@@ -11,6 +12,8 @@ on:
     # see CONTRIBUTING.md.
     branches: [main, "land-pr-*", release-next]
   pull_request:
+    # "ready_for_review" starts the Mac jobs that a draft does not run.
+    types: [opened, synchronize, reopened, ready_for_review]
   schedule:
     # Once a week: new advisories, new base images for the end to end test, and longer fuzzing.
     - cron: "17 5 * * 1"
@@ -72,27 +75,40 @@ jobs:
           echo "tested=$tested" | tee -a "$GITHUB_OUTPUT"
 
   changes:
-    # Compares the files with main. Each commit got there with a green "check", and this job does not look at that again.
-    # The weekly run finds a new fault of the tools on main. The other refs run every job, so this one is not there.
+    # Compares the files with main, and with earlier runs of the pull requests. Each commit of main got there with a green
+    # "check", and this job does not look at that again. The weekly run finds a new fault of the tools on main.
+    # The other refs run every job, so this one is not there.
     if: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/land-pr-')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
     outputs:
+      go: ${{ steps.files.outputs.go }}
+      fuzz: ${{ steps.files.outputs.fuzz }}
+      shell: ${{ steps.files.outputs.shell }}
+      e2e: ${{ steps.files.outputs.e2e }}
+      containers: ${{ steps.files.outputs.containers }}
+      macos: ${{ steps.files.outputs.macos }}
+      apps: ${{ steps.files.outputs.apps }}
       ui: ${{ steps.files.outputs.ui }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 0 # origin/main
-      - name: Can the UI tests of the iPhone give another result than on main?
+          fetch-depth: 0 # origin/main, and the history for allowed-signers.sh
+      - name: Which jobs can give another result than before?
         id: files
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          ui=$(.github/scripts/ui-changed.sh refs/remotes/origin/main)
-          echo "ui=$ui" | tee -a "$GITHUB_OUTPUT"
+          .github/scripts/jobs-to-run.sh refs/remotes/origin/main | tee -a "$GITHUB_OUTPUT"
           tree=$(git rev-parse --verify 'HEAD^{tree}')
           echo "tree=$tree" | tee -a "$GITHUB_OUTPUT" "$RUNNER_TEMP/tree"
       - name: Keep the ID of the tested files
-        # The run on land-pr-<number> looks for it. A pull request run tests a merge that GitHub does not name later.
+        # The run on land-pr-<number> looks for it, and a later pull request run too. A pull request run tests a merge that
+        # GitHub does not name later.
         if: ${{ github.event_name == 'pull_request' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -101,11 +117,16 @@ jobs:
           if-no-files-found: error
           overwrite: true # a new run of all jobs
           retention-days: 7 # An older result does not count.
+      # These two read the guides and the history, so they run each time. They take 3 seconds.
+      - name: The guides
+        run: .github/scripts/guides_test.sh
+      - name: The keys that may sign updates
+        run: .github/scripts/allowed-signers.sh
 
   go:
     # Both modules in one job: the second one, and govulncheck, find most of what they need already compiled.
-    needs: landed
-    if: ${{ !cancelled() && needs.landed.outputs.tested != 'true' }}
+    needs: [landed, changes]
+    if: ${{ !cancelled() && needs.landed.outputs.tested != 'true' && needs.changes.outputs.go != 'same' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
@@ -155,8 +176,8 @@ jobs:
           done
 
   fuzz:
-    needs: landed
-    if: ${{ !cancelled() && needs.landed.outputs.tested != 'true' }}
+    needs: [landed, changes]
+    if: ${{ !cancelled() && needs.landed.outputs.tested != 'true' && needs.changes.outputs.fuzz != 'same' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -174,8 +195,8 @@ jobs:
         run: .github/scripts/fuzz.sh "$FUZZ_TIME"
 
   shell:
-    needs: landed
-    if: ${{ !cancelled() && needs.landed.outputs.tested != 'true' }}
+    needs: [landed, changes]
+    if: ${{ !cancelled() && needs.landed.outputs.tested != 'true' && needs.changes.outputs.shell != 'same' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -223,10 +244,20 @@ jobs:
             done
           done
           [ "$("$RUNNER_TEMP/amd64/agent-sign" version)" = "agent-sign $(cat "$RUNNER_TEMP/amd64/VERSION")" ]
+      - name: The one command, as a release has it
+        # The workflow release does the same with the real version. There, a failure comes after the signature.
+        if: ${{ !cancelled() }}
+        env:
+          AGENT_SIGN_RELEASE: 99.0.0
+        run: |
+          for part in relay-linux-amd64 relay-linux-arm64 get; do
+            .github/scripts/release-build.sh "$part" . 99.0.0 "$RUNNER_TEMP/release"
+          done
+          .github/scripts/release-smoke.sh "$RUNNER_TEMP/release" 99.0.0 "$(git rev-parse HEAD)"
 
   e2e:
-    needs: landed
-    if: ${{ !cancelled() && needs.landed.outputs.tested != 'true' }}
+    needs: [landed, changes]
+    if: ${{ !cancelled() && needs.landed.outputs.tested != 'true' && needs.changes.outputs.e2e != 'same' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -244,8 +275,8 @@ jobs:
 
   containers:
     # The shell tests that need root, systemd, or a real sshd. They skip in the job "shell".
-    needs: landed
-    if: ${{ !cancelled() && needs.landed.outputs.tested != 'true' }}
+    needs: [landed, changes]
+    if: ${{ !cancelled() && needs.landed.outputs.tested != 'true' && needs.changes.outputs.containers != 'same' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -260,12 +291,15 @@ jobs:
         run: AGENT_SIGN_TEST_DOCKER=docker relay/deploy/tests/update_systemd_test.sh
       - name: The session cap and the unlock helper with two versions of OpenSSH
         run: contrib/tests/containers.sh
+      - name: The one command, as a newcomer runs it on a new server
+        if: ${{ !cancelled() }}
+        run: e2e/onboarding.sh
 
   # GitHub runs 5 macOS jobs at a time, and all other runs of the account count too. So the work is in jobs of about
   # the same length, the app for the UI tests has one build, and the long parts of "ui" come first.
   macos:
-    needs: landed
-    if: ${{ !cancelled() && needs.landed.outputs.tested != 'true' }}
+    needs: [landed, changes]
+    if: ${{ !cancelled() && needs.landed.outputs.tested != 'true' && needs.changes.outputs.macos != 'same' && !github.event.pull_request.draft }}
     runs-on: macos-26
     timeout-minutes: 45
     env:
@@ -302,8 +336,8 @@ jobs:
 
   apps:
     # The Mac app and the iPhone app as people get them, and the shell tests on a Mac.
-    needs: landed
-    if: ${{ !cancelled() && needs.landed.outputs.tested != 'true' }}
+    needs: [landed, changes]
+    if: ${{ !cancelled() && needs.landed.outputs.tested != 'true' && needs.changes.outputs.apps != 'same' && !github.event.pull_request.draft }}
     runs-on: macos-26
     timeout-minutes: 45
     env:
@@ -351,7 +385,7 @@ jobs:
   ui-build:
     # Builds the iPhone app for the simulator with its UI tests, once for all parts of the job "ui".
     needs: [landed, changes]
-    if: ${{ !cancelled() && needs.landed.outputs.tested != 'true' && needs.changes.outputs.ui != 'same' }}
+    if: ${{ !cancelled() && needs.landed.outputs.tested != 'true' && needs.changes.outputs.ui != 'same' && !github.event.pull_request.draft }}
     runs-on: macos-26
     timeout-minutes: 30
     env:
@@ -448,14 +482,17 @@ jobs:
         env:
           NEEDS: ${{ toJSON(needs) }}
           LANDS: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/land-pr-')) }}
+          DRAFT: ${{ github.event.pull_request.draft == true }}
         run: |
+          # A draft must stay red when it left out a macOS job. Else ci-passed.sh takes its run as the proof for a landing.
+          [ "$DRAFT" != true ] || echo "::notice::This is a draft, so no macOS job ran. This job is red then, also when nothing is wrong."
           jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$NEEDS"
-          # "landed" runs only on main and land-pr-<number>. The other jobs may be absent only when it found their run.
-          # "ui-build" and "ui" may also be absent when "changes" found that they give the same result as on main.
+          # "landed" runs only on main and land-pr-<number>. The other jobs may be absent only when it found their run,
+          # or when "changes" says that the same job passed with the same files. "ui-build" is a part of "ui".
           jq -e '(.landed.outputs.tested == "true") as $tested
-            | (.changes.result == "success" and .changes.outputs.ui == "same") as $same
+            | (if .changes.result == "success" then .changes.outputs else {} end) as $before
             | (.landed.result == "success" or ($lands | not) and .landed.result == "skipped")
               and (.changes.result == "success" or .changes.result == "skipped")
               and all(del(.landed, .changes) | to_entries[]; .value.result == "success" or .value.result == "skipped"
-                and ($tested or $same and (.key == "ui-build" or .key == "ui")))' \
+                and ($tested or $before[if .key == "ui-build" then "ui" else .key end] == "same"))' \
             --argjson lands "$LANDS" <<<"$NEEDS" >/dev/null

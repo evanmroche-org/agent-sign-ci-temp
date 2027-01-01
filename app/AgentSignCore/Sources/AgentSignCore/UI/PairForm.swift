@@ -62,12 +62,11 @@ public struct PairForm: View {
         if p.mayHaveArrived, p.restart == nil { ProblemBlock(CardText.beforePairingAgain) }
     }
 
-    /// Under the way out, because it is another decision.
+    /// Under the way out, because it is another decision. The red block above it has the command that lists the devices.
     private func restart(_ w: Words) -> some View {
         VStack(alignment: .leading, spacing: Theme.Space.m) {
             Hairline().padding(.vertical, Theme.Space.xs)
             NameText(w.fact).textRole(.resultTitle).accessibilityAddTraits(.isHeader)
-            ProblemBlock(CardText.beforePairingAgain)
             if let s = w.sentence { FieldNote(s) }
             if let c = w.command { CommandRow(c) }
             #if os(iOS)

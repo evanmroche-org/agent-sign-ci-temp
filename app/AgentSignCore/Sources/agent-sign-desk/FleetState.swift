@@ -247,7 +247,7 @@ final class FleetState: ObservableObject {
         await add(desk)
         // The iPhone has a row while a relay knows it. A relay that did not answer yet can know it.
         let known = relays.compactMap { looks[$0.id]?.status }
-        let old = part(FleetPlan.phoneID), phone = FleetPlan.phone(in: known.flatMap(\.devices), old)
+        let old = part(FleetPlan.phoneID), phone = FleetPlan.phone(in: known.flatMap(\.devices), old, now: now)
         if phone != nil || (old != nil && known.count < relays.count) {
             var s = FleetPlan.Seen(id: FleetPlan.phoneID, name: "iPhone", kind: .phone, version: phone.map { FleetPlan.phoneVersion($0, old, t) } ?? "",
                                    device: phone?.device)

@@ -672,6 +672,17 @@ final class FleetPlanTests: XCTestCase {
         XCTAssertEqual(Plan.phoneVersion(d("iPhone", nil, 1600), nil, t), "")
     }
 
+    /// One relay with a wrong clock, or one that lies, does not win over the others for good.
+    func testAPhoneReportFromTheFutureHasNoTime() throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000), at = 1_800_000_000
+        func d(_ version: String, _ seen: Int) -> RelayStatus.Device { .init(device: "iPhone", version: "\(version)", seen: seen) }
+        let good = d("1.4.0+\(old)", at - 60), ahead = d("1.5.0+\(new)", at + 90_000)
+        for reports in [[good, ahead], [ahead, good]] { XCTAssertEqual(Plan.phone(in: reports, nil, now: now), good) }
+        XCTAssertNil(try XCTUnwrap(Plan.phone(in: [ahead], nil, now: now)).seen)
+        // The clocks can differ by 2 minutes.
+        XCTAssertEqual(Plan.phone(in: [good, d("1.5.0+\(new)", at + 119)], nil, now: now)?.seen, at + 119)
+    }
+
     func testPhoneHold() {
         XCTAssertNil(Plan.phoneHold([("vm", 0), ("mac", 0)]))
         XCTAssertTrue(Plan.phoneHold([])!.contains("No relay answers"))

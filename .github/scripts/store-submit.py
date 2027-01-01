@@ -3,7 +3,7 @@
 
   store-submit.py check <page file> [--by-hand-done]
       Checks the texts of the version, and that no step by hand is open. It needs no key and no network.
-  store-submit.py submit <page file> <app ID> <version> <build number>
+  store-submit.py submit <page file> <app ID> <version> <build number> [--by-hand-done]
       Waits until Apple has processed the build, makes the version, puts the build and the texts in it, and submits
       it to App Review. After the approval, Apple releases it. A second run goes on where the first one stopped.
       The key: $STORE_SUBMIT_KEY_FILE, $STORE_SUBMIT_KEY_ID, and $STORE_SUBMIT_ISSUER.
@@ -52,7 +52,7 @@ class ApiError(Stop):
         self.status = status
 
 
-def load_page(path, by_hand_done=True):
+def load_page(path, by_hand_done=False):
     """Return the attributes for Apple."""
     try:
         with open(path, encoding="utf-8") as f:
@@ -185,11 +185,28 @@ def reasons(answer):
 
 def clean(text):
     """No control characters, and no line that GitHub reads as a command."""
-    return re.sub(r"[\x00-\x1f\x7f-\x9f]+", " ", str(text)).replace("::", ": :")
+    return re.sub(r":(?=:)", ": ", re.sub(r"[\x00-\x1f\x7f-\x9f]+", " ", str(text))).replace("##[", "## [")
 
 
 def link(kind, item_id):
     return {"data": {"type": kind, "id": item_id}}
+
+
+def number(version):
+    """1.2 and 1.2.0 are the same. None for a text that is no version number."""
+    if not re.fullmatch(r"\d+(\.\d+){0,2}", version or ""):
+        return None
+    parts = [int(p) for p in version.split(".")]
+    return parts + [0] * (3 - len(parts))
+
+
+def attached_build(api, version_id):
+    return (api.get(f"/v1/appStoreVersions/{version_id}/build").get("data") or {}).get("id")
+
+
+def submissions(api, app, state):
+    return api.get("/v1/reviewSubmissions", {"filter[app]": app, "filter[platform]": "IOS", "filter[state]": state,
+                                             "limit": 200})["data"]
 
 
 def state_of(version):
@@ -222,18 +239,30 @@ def prepare_version(api, app, version, build_id):
     """Make the version, or take the one that is open. Return its ID, and True when it still needs its texts.
     The ID is None when Apple already has the version."""
     versions = api.get(f"/v1/apps/{app}/appStoreVersions", {"filter[platform]": "IOS", "limit": 200})["data"]
+    for one in versions:    # a run can wait for weeks, and then it must not touch a newer version
+        name = one["attributes"].get("versionString")
+        if number(name) and number(name) > number(version):
+            raise Stop(f"App Store Connect already has the newer version {name}, so this run is too old. "
+                       f"If {name} is only a draft, you can delete it there")
     for one in versions:
         name, state = one["attributes"].get("versionString"), state_of(one)
         if name == version and state not in EDITABLE:
-            attached = (api.get(f"/v1/appStoreVersions/{one['id']}/build").get("data") or {}).get("id")
+            attached = attached_build(api, one["id"])
             if attached == build_id and state == "READY_FOR_REVIEW":
                 return one["id"], False     # an earlier run stopped just before the end
+            if attached != build_id and state not in ON_THE_WAY:
+                raise Stop(f"version {version} is out already, with another build: {state}. Make a release with a new number")
             if attached != build_id:
-                raise Stop(f"Apple already has version {version} with another build: {state}")
+                raise Stop(f"Apple already has version {version} with another build: {state}. To use the new build, remove "
+                           "the version from its submission in App Store Connect, then run this job again")
             print(f"Apple already has version {version}: {state}. Nothing to do")
             return None, False
         if state in ON_THE_WAY:
             raise Stop(f"version {name} is not out yet: {state}. Apple takes one version at a time")
+    # A version that App Review refused stays in its submission, and Apple takes it in no other one.
+    if submissions(api, app, "UNRESOLVED_ISSUES"):
+        raise Stop("App Review refused a submission, and it is still open. Resolve it in App Store Connect, or remove the "
+                   "version from it. Then run this job again")
     opened = [v for v in versions if state_of(v) in EDITABLE]
     wanted = {"versionString": version, "releaseType": "AFTER_APPROVAL"}
     if opened:
@@ -249,7 +278,7 @@ def prepare_version(api, app, version, build_id):
         "relationships": {"app": link("apps", app), "build": link("builds", build_id)}})["data"]["id"], True
 
 
-def write_texts(api, version_id, texts):
+def localization(api, version_id):
     found = []
     for _ in range(10):     # the languages of a new version can come some seconds later
         found = api.get(f"/v1/appStoreVersions/{version_id}/appStoreVersionLocalizations", {"limit": 200})["data"]
@@ -258,13 +287,45 @@ def write_texts(api, version_id, texts):
         sleep(3)
     if [x["attributes"].get("locale") for x in found] != [LOCALE]:
         raise Stop(f"the version does not have exactly the language {LOCALE}")
-    api.call("PATCH", f"/v1/appStoreVersionLocalizations/{found[0]['id']}", body={
-        "type": "appStoreVersionLocalizations", "id": found[0]["id"], "attributes": texts})
+    return found[0]
 
 
-def submit_version(api, app, version_id):
-    drafts = api.get("/v1/reviewSubmissions", {"filter[app]": app, "filter[platform]": "IOS",
-                                                 "filter[state]": "READY_FOR_REVIEW", "limit": 200})["data"]
+def write_texts(api, version_id, texts):
+    item = localization(api, version_id)["id"]
+    api.call("PATCH", f"/v1/appStoreVersionLocalizations/{item}", body={
+        "type": "appStoreVersionLocalizations", "id": item, "attributes": texts})
+
+
+def same_text(one, other):
+    return (one or "").replace("\r\n", "\n").strip() == other.replace("\r\n", "\n").strip()
+
+
+def differs(api, version_id, version, build_id, texts):
+    """What at Apple is not as this run prepared it, or an empty text."""
+    now = api.get(f"/v1/appStoreVersions/{version_id}")["data"]["attributes"]
+    if now.get("versionString") != version:
+        return "the version number"
+    if attached_build(api, version_id) != build_id:
+        return "the build"
+    if now.get("releaseType") != "AFTER_APPROVAL":
+        return f"the release after the approval ({now.get('releaseType')})"
+    page = localization(api, version_id)["attributes"]
+    return ", ".join(name for name, text in texts.items() if not same_text(page.get(name), text))
+
+
+def check_version(api, version_id, version, build_id, texts):
+    """The last look: another run, or a person, can have changed the version since this run prepared it."""
+    for _ in range(5):      # Apple can answer with an old state right after a change
+        wrong = differs(api, version_id, version, build_id, texts)
+        if not wrong:
+            return
+        sleep(3)
+    raise Stop(f"version {version} is not as this job prepared it: {wrong}. Nothing was submitted. Look at it in App Store "
+               "Connect, and remove the draft submission there. Then run this job again")
+
+
+def submit_version(api, app, version_id, version, build_id, texts):
+    drafts = submissions(api, app, "READY_FOR_REVIEW")
     if len(drafts) > 1:
         raise Stop("App Store Connect has more than one draft submission. Delete them there, then run this job again")
     there = False
@@ -284,32 +345,38 @@ def submit_version(api, app, version_id):
         api.call("POST", "/v1/reviewSubmissionItems", body={
             "type": "reviewSubmissionItems", "relationships": {
                 "reviewSubmission": link("reviewSubmissions", draft), "appStoreVersion": link("appStoreVersions", version_id)}})
+    check_version(api, version_id, version, build_id, texts)
     api.call("PATCH", f"/v1/reviewSubmissions/{draft}", body={
         "type": "reviewSubmissions", "id": draft, "attributes": {"submitted": True}})
 
 
-def submit(api, page, app, version, build):
-    texts = load_page(page)
+def submit(api, page, app, version, build, by_hand_done=False):
+    texts = load_page(page, by_hand_done)
+    if not number(version):
+        raise Stop("the version is not 1 to 3 numbers")
     build_id = wait_for_build(api, app, version, build)
     version_id, needs_texts = prepare_version(api, app, version, build_id)
     if version_id:
         if needs_texts:
             write_texts(api, version_id, texts)
-        submit_version(api, app, version_id)
+        submit_version(api, app, version_id, version, build_id, texts)
         print(f"submitted version {version} ({build}) to App Review. Apple releases it after the approval")
 
 
 def main(args):
-    if args[:1] == ["check"] and len(args) in (2, 3) and args[2:] in ([], ["--by-hand-done"]):
-        load_page(args[1], by_hand_done=len(args) == 3)
+    done = args[-1:] == ["--by-hand-done"]
+    if done:
+        args = args[:-1]
+    if args[:1] == ["check"] and len(args) == 2:
+        load_page(args[1], done)
         print("the texts are good")
     elif args[:1] == ["submit"] and len(args) == 5:
         values = [os.environ.get("STORE_SUBMIT_" + n) for n in ("KEY_FILE", "KEY_ID", "ISSUER")]
         if not all(values):
             raise Stop("no key. Run store-secrets.sh submit-key")
-        submit(Api(*values), *args[1:])
+        submit(Api(*values), *args[1:], by_hand_done=done)
     else:
-        raise Stop("usage: store-submit.py check <page file> [--by-hand-done], or submit <page file> <app ID> <version> <build>")
+        raise Stop("usage: store-submit.py check <page file> [--by-hand-done], or submit <page file> <app ID> <version> <build> [--by-hand-done]")
 
 
 if __name__ == "__main__":

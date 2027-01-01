@@ -416,7 +416,9 @@ final class FleetTextTests: XCTestCase {
 
     /// It explains nothing. It only says what the switch does not do.
     func testTheSwitch() {
-        for f in [fleet(), fleet { $0.automatic = false }, fleet { $0.phone = .init(testFlight: true, sendsAlone: true) }] { XCTAssertNil(FleetText.automatic(f)) }
+        for f in [fleet(), fleet { ($0.automatic, $0.checksByItself) = (false, false) }, fleet { $0.phone = .init(testFlight: true, sendsAlone: true) }] { XCTAssertNil(FleetText.automatic(f)) }
+        XCTAssertEqual(FleetText.automatic(fleet { $0.automatic = false }),
+                       "Before your click, a new release is still checked, built, and started once as a test. To stop that, turn off the checks.")
         XCTAssertEqual(FleetText.automatic(fleet { $0.phone.testFlight = true }), "The iPhone app still waits for your Touch ID.")
         XCTAssertEqual(FleetText.automatic(fleet { $0.phone = .init(testFlight: true, usesPassword: true) }), "The iPhone app still waits for your login password.")
     }

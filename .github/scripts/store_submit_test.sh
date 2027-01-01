@@ -12,6 +12,7 @@ mkdir "$T/bin"
 cat >"$T/bin/gh" <<'GH'
 #!/bin/bash
 # Each call takes the next line of the file.
+[ "$*" = "api repos/owner/repo/actions/runs/7/jobs?per_page=100" ] || exit 1
 line=$(head -n 1 "$STATES"); sed 1d "$STATES" >"$STATES.new"; mv "$STATES.new" "$STATES"
 [ "$line" != down ] || exit 1
 echo "{\"jobs\": [{\"name\": \"verify\", \"conclusion\": \"failure\"}, {\"name\": \"upload\", $line}]}"
@@ -29,4 +30,7 @@ waits() {
 waits 0 '"conclusion": null, "status": "waiting"' down '"conclusion": null, "status": "in_progress"' '"conclusion": "success"'
 waits 1 '"conclusion": null, "status": "waiting"' '"conclusion": "failure"'
 waits 1 '"conclusion": "skipped"'
+waits 1 '"conclusion": "cancelled"'
+AGENT_SIGN_STORE_TRIES=2 waits 1 '"conclusion": null, "status": "waiting"' '"conclusion": null, "status": "waiting"' '"conclusion": "success"'
+grep -q "Approve it" "$T/out" || { echo "FAIL: the time limit gives no help"; exit 1; }
 echo PASS

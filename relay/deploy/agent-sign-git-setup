@@ -183,10 +183,28 @@ git config --global gpg.ssh.program "$PROG"
 git config --global user.signingkey "$keyfile"
 if [ -n "$prefer" ]; then
   git config --global agent-sign.prefer "$prefer"
+else
+  git config --global --unset agent-sign.prefer || true
+fi
+# "git config --global" writes past an [include]. A file that is included after the new line wins, and
+# git would then sign with its key and ask no device.
+failed=0
+check_wins() {
+  [ "$(git config --global --includes --get "$1" || true)" != "$2" ] || return 0
+  from=$(git config --global --includes --show-origin --get "$1" || true)
+  from=${from%%"$(printf '\t')"*}
+  echo "$1 has another value in ${from#file:}, and that value wins. Remove it there, then run this again." >&2
+  failed=1
+}
+check_wins gpg.format ssh
+check_wins gpg.ssh.program "$PROG"
+check_wins user.signingkey "$keyfile"
+[ -z "$prefer" ] || check_wins agent-sign.prefer "$prefer"
+[ "$failed" = 0 ] || { echo "The setup is not complete. To put back the old settings: agent-sign-git-setup --undo" >&2; exit 1; }
+if [ -n "$prefer" ]; then
   echo "git signs when asked: git commit -S. Every device with one of these keys gets the request: $prefer"
   echo "The first approval wins. So GitHub, and each allowed_signers file, needs all of these keys."
 else
-  git config --global --unset agent-sign.prefer || true
   echo "git signs with the key $names when asked: git commit -S"
 fi
 echo "SSH_AUTH_SOCK must be $SOCK in the shell or the agent's service."

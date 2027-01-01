@@ -60,7 +60,6 @@ struct SetupPage: View {
     @AppStorage(DeskSettings.setupTriedKey) private var tried = false
     @State private var asksForPassword = false
     @State private var sheet: KeyAction?
-    @State private var help: ServerSetup.Topic?
     let desk: DeskSnapshot
     let actions: DeskActions
 
@@ -99,7 +98,6 @@ struct SetupPage: View {
             Text("Anyone who knows the password can use the keys, for their whole life.")
         }
         .sheet(item: $sheet) { a in KeySheet(action: a, desk: desk, actions: actions) { sheet = nil } }
-        .background(Color.clear.sheet(item: $help) { t in ServerHelpSheet(topic: t) { help = nil } })
     }
 
     private func end(_ p: SetupProgress) -> some View {
@@ -115,7 +113,7 @@ struct SetupPage: View {
     private func step<More: View>(_ s: SetupProgress.Step, _ p: SetupProgress, @ViewBuilder more: () -> More) -> some View {
         let state = p.states[s]!
         return SetupStep(state: state, title: title(s), skip: { skip(s) }) {
-            // The commands stay here at the end: no other page has them.
+            // The command stays here at the end: no other page has it.
             if state == .now || s == .agent && state == .skipped && p.isReady { more() }
         }
     }
@@ -145,12 +143,11 @@ struct SetupPage: View {
             line("A relay needs a key first.")
             Button("Make a key") { skipsKeys = false }.prominent()
         } else {
-            line("Install the relay, a small program, on your server. Then run this, and paste the link that it shows:")
-            CommandRow("sudo agent-sign pair")
-            HStack(spacing: Theme.Space.s) {
-                Button("Paste the link…") { navigation.wantsPairing = true }.prominent()
-                Button("Install the relay…") { help = .relay }
-            }
+            line(ServerSetup(words: .mac).installLead)
+            CommandRow(ServerSetup.install)
+            line(ServerSetup.pairLead)
+            CommandRow(ServerSetup.pair)
+            Button("Paste the link…") { navigation.wantsPairing = true }.prominent()
         }
     }
 
@@ -170,8 +167,8 @@ struct SetupPage: View {
             NameText("Waiting for the first request").textRole(.value, color: Theme.Ink.secondary)
         }
         .accessibilityElement(children: .combine)
-        let show = Button("Show the commands…") { help = .agent }
-        if skipsAgent { show } else { show.prominent() }
+        line(ServerSetup.connectLead)
+        CommandRow(ServerSetup.connect)
     }
 
     // MARK: The keys
@@ -317,69 +314,6 @@ private struct SetupStep<More: View>: View {
             Icon(.approved, .fit(Theme.Space.l), color: Theme.Dot.ok)
         } else {
             Icon(.off, .fit(Theme.Space.l), color: Theme.Dot.idle)
-        }
-    }
-}
-
-/// What to do on the server, with the commands of the guides. The same words as on the iPhone.
-struct ServerHelpSheet: View {
-    let topic: ServerSetup.Topic
-    /// "Done", or the way back when it stands in another sheet.
-    var button = "Done"
-    let close: () -> Void
-
-    var body: some View {
-        let page = ServerSetup(words: .mac).page(topic)
-        VStack(alignment: .leading, spacing: 0) {
-            NameText(page.title).textRole(.status).accessibilityAddTraits(.isHeader).padding(Theme.Size.cardPadding)
-            Hairline()
-            ScrollView {
-                VStack(alignment: .leading, spacing: Theme.Space.xl) {
-                    ForEach(Array(page.steps.enumerated()), id: \.offset) { i, s in HelpStepRow(number: i + 1, step: s) }
-                }
-                .padding(Theme.Size.cardPadding)
-            }
-            Hairline()
-            HStack {
-                if let guide = page.guide { Link("Full guide", destination: guide).textRole(.value, color: Theme.Ink.link) }
-                Spacer()
-                Button(button, action: close).mainButton()
-            }
-            .padding(Theme.Size.cardPadding)
-        }
-        .frame(width: 560, height: 440)
-        .background(Theme.cardPage)
-    }
-}
-
-/// A step with its commands, and what to replace in them.
-private struct HelpStepRow: View {
-    let number: Int
-    let step: HelpStep
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: Theme.Space.m) {
-            Text(verbatim: "\(number).").textRole(.resultTitle).monospacedDigit()
-                .frame(width: Theme.Space.l, alignment: .leading)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: Theme.Space.s) {
-                VStack(alignment: .leading, spacing: 2) {
-                    NameText(step.title).textRole(.resultTitle).accessibilityLabel(Text(verbatim: "Step \(number). \(step.title)"))
-                    if let text = step.text { NameText(text).textRole(.value, color: Theme.Ink.secondary) }
-                }
-                ForEach(step.commands) { c in
-                    if let lead = c.lead { NameText(lead).textRole(.value, color: Theme.Ink.secondary) }
-                    CommandRow(c.line)
-                }
-                ForEach(step.values) { v in
-                    HStack(alignment: .firstTextBaseline, spacing: Theme.Space.s) {
-                        Text(verbatim: v.example).textRole(.note, mono: true, color: Theme.Ink.primary).frame(width: 190, alignment: .leading)
-                        NameText(v.meaning).textRole(.note).frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .accessibilityElement(children: .combine)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 }

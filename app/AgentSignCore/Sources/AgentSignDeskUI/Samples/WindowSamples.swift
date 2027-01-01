@@ -131,16 +131,16 @@ final class WindowSamples: SampleSet {
                 first(&s)
                 s.yubiKey = .init(count: 1, serial: "12345678", hasYkman: true, used: [])
             },
-            setup("desk.setup.relay", ends: ["link that it shows:", "Install the relay...", last], macKeys),
+            setup("desk.setup.relay", ends: ["link that it shows:", "get.sh", "agent-sign pair", "Paste the link...", last], macKeys),
             setup("desk.setup.try", ends: ["Show a sample request"]) { s in
                 macKeys(&s)
                 s.relays = [DeskSnapshot.sampleReady.relays[0]]
             },
-            setup("desk.setup.agent", tried: true, ends: ["Show the commands..."]) { s in
+            setup("desk.setup.agent", tried: true, ends: ["agent-sign connect"]) { s in
                 macKeys(&s)
                 s.relays = [DeskSnapshot.sampleReady.relays[0]]
             },
-            setup("desk.setup.noagent", skips: [.agent], tried: true, ends: ["you connect your agent.", "Show the commands..."]) { s in
+            setup("desk.setup.noagent", skips: [.agent], tried: true, ends: ["you connect your agent.", "agent-sign connect"]) { s in
                 macKeys(&s)
                 s.relays = [DeskSnapshot.sampleReady.relays[0]]
             },

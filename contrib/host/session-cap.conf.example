@@ -11,6 +11,7 @@ RELAY_NAME=build-vm
 CA_FP_FILE=/etc/agent-sign/ca.fp
 # The user the relay machine logs in as. A normal user is safer, because a root session can stop
 # this cap: see contrib/host/60-agent-sign.conf.
+# The cap reads the end time of a certificate for this user only. Any other user gets MAX_AGE.
 USER=root
 # The local SSH port.
 PORT=22
@@ -19,7 +20,7 @@ MAX_AGE=14700
 # Ceiling for every connection, in seconds. At most 29100 (8h05m).
 HARD_MAX=29100
 # The sshd unit whose journal holds the "Accepted publickey" lines (sshd.service on some
-# distributions).
+# distributions). The cap also finds the lines that journald files under a login session.
 SSHD_UNIT=ssh.service
 # Optional: the per-login key's fingerprint, one line, and its cap in seconds (15 min).
 # Logins with that key skip the time picker. Empty: they keep MAX_AGE.

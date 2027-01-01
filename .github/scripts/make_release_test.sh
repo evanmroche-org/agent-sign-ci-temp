@@ -43,6 +43,7 @@ case ${path#repos/evanmroche/agent-sign} in
     if [ "$(cat "$TOP/race" 2>/dev/null || true)" = "$branch $subject" ]; then git -C "$TOP/github" update-ref refs/heads/main "$(cat "$TOP/newer")"; fi
     [ "$(cat "$TOP/red" 2>/dev/null || true)" != "$branch $subject" ] || result=failure
     [ "$(cat "$TOP/red" 2>/dev/null || true)" != "$branch" ] || result=failure
+    [ "$(cat "$TOP/red" 2>/dev/null || true)" != "${workflow##*/} $branch" ] || result=failure
     grep -qx "$branch $commit" "$TOP/pushes" || { echo '{"workflow_runs": []}'; exit; }
     jq -n --arg e "$event" --arg b "$branch" --arg c "$commit" --arg s "$result" '{workflow_runs: [
       {id: 30, conclusion: "failure", event: "schedule"}, {id: 31, conclusion: "failure", head_branch: "other"},
@@ -180,6 +181,10 @@ echo "land-pr-1 Merge pull request 1" >"$TOP/red"
 answer=no want 1 "ended with failure: https://run" "a red ci stops it, and the kept merge needs no new answer" --land 1
 is "$(hub main)" "$start" "main does not move with a red ci"
 rm "$TOP/red"
+echo "signed.yml land-pr-1" >"$TOP/red"
+answer=no want 1 "signed.yml ended with failure: https://run" "a red check of the signature stops it" --land 1
+is "$(hub main)" "$start" "main does not move then"
+rm "$TOP/red"
 answer=no want 0 "green: https://run" "a green ci lands it" --land 1
 is "$(signatures)" "Merge pull request 1" "all of these starts took one signature"
 is "$(hub main)" "$(hub land-pr-1)" "main is the tested merge"
@@ -194,6 +199,7 @@ is "$(git -C "$TOP/github" show release-next:CHANGELOG.md | sed -n 3,7p)" "## Ne
 - A fix." "the changelog has the version and the day"
 want 0 "So use this key: old-key" "the release goes through, with a key that the last release trusts" 1.0.1
 is "$(cat "$TOP/prefer")" "$none" "the release asks for that key only"
+is "$(grep '^signed.yml release-next' "$TOP/asked" | sort -u)" "signed.yml release-next $(hub main)" "the check of the signature counts for the release commit only"
 is "$(hub main)" "$(hub release-next)" "main is the tested release"
 is "$(git log -1 --format=%s "$(hub main)")" "Agent Sign release: 1.0.1" "main is the release"
 is "$(signatures | tail -n 1)" "Agent Sign release: 1.0.1" "the card shows the subject of the release"
@@ -365,6 +371,7 @@ want 0 "up to the commit $(git rev-parse work)" "the question names the commit" 
 has "/pull/1/files/$(git rev-parse work)" "the link goes to that commit"
 has "$long/file" "the list has the whole long path"
 hasnt $'\033' "no escape code gets to the terminal"
+hasnt "merge base" "one merge base needs no warning"
 new
 git -C "$TOP/github" fetch -q "$TOP/repo" main
 git rev-parse main >"$TOP/newer"
@@ -399,6 +406,25 @@ git push -q origin main
 git push -q origin +side:refs/pull/1/head
 is "$(git diff --name-only main...side 2>/dev/null)" new-file "main...side hides the change"
 answer=no want 1 "-guard" "the reading shows a file that goes away below .github" --land 1
+has "WARNING: main and pull request 1 have more than one merge base" "it warns about the merge bases"
+has "$(git merge-base main side)" "it names the merge base that git takes"
+has "$guarded" "it names the other one"
+has "+x" "the reading has the text of all changes, because the page on GitHub can leave some out"
+hasnt "Read the changes: https" "it does not send the owner to that page"
+want 0 "WARNING: main and pull request 1 have more" "a dry run warns too" --dry-run --land 1
+# The steps by hand in CONTRIBUTING.md show the same.
+# steps <text>: the commands of the block in "Land a pull request" that has this text, for pull request 1.
+steps() {
+  awk '/^### Land a pull request/ { on = 1; next } /^##/ { on = 0 } on' "$here/../../CONTRIBUTING.md" |
+    awk -v t="$1" '/^```/ { if (code && index(b, t)) printf "%s", b; code = !code; b = ""; next } code { b = b $0 "\n" }' |
+    sed 's/<number>/1/g'
+}
+reading=$(steps "git diff")
+if [[ "$reading" == *...* ]]; then bad "the steps by hand compare with a merge base"; else ok "the steps by hand compare with the merge"; fi
+LAST=$(bash -e -c "$reading" 2>&1) || true
+has "-guard" "the reading by hand shows the change below .github"
+has "+x" "the reading by hand shows the whole change"
+has "$guarded" "the reading by hand lists the merge bases"
 
 # --- Each check before main moves.
 new

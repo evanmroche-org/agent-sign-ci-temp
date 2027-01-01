@@ -470,8 +470,20 @@ final class PhoneEngineTests: XCTestCase {
         answer(unsaved, other: { $0.method == "DELETE" ? .json(500, #"{"error":"the relay blocks this device now, but could not save that"}"#) : nil })
         let e = engine(), all = await e.removeAll()
         XCTAssertEqual(all.map(\.relay.name), ["a", "b", "c"])
-        XCTAssertEqual(all.map(\.result), [.removed, .notSaved, .removed])
+        XCTAssertEqual(all.map(\.result), [.notOnList(command: "sudo agent-sign unpair 'phone'"), .notSaved, .removed])
         XCTAssertEqual(e.relays, [])
+    }
+
+    /// The relay answers "unauthorized" also to a call that lost its signature on the way.
+    func testARefusedRemovalIsNotAConfirmedOne() async throws {
+        let f = try relay("a")
+        answer(f, other: { $0.method == "DELETE" ? .json(401, #"{"error":"unauthorized","protocol":1}"#) : nil })
+        let e = engine(), done = await e.remove(e.relays[0])
+        XCTAssertEqual(e.relays, [], "the iPhone forgets the relay in each case")
+        let left = RelayPageModel.result(done, relay: "a")
+        XCTAssertEqual(left?.command, "sudo agent-sign unpair 'phone'")
+        XCTAssertEqual(left?.tone, .notice)
+        XCTAssertEqual(left?.sentence?.contains("did not answer"), false, "it did answer")
     }
 
     // MARK: The key list

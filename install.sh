@@ -7,7 +7,8 @@
 #     --all      all three
 #     --dry-run  print the steps, change nothing
 #     --repin    with --mac: pin the allowed_signers of HEAD, also when the pinned file does
-#                not verify HEAD. Use it only for a HEAD that you trust.
+#                not verify HEAD. A key that you deleted, or that a release removed, can come
+#                back with it. Use it only for a HEAD that you trust.
 #   ./install.sh --mac --stage <dir> [--commit <sha>]
 #     build Agent Sign Desk from this tree into <dir>/Agent Sign Desk.app and change nothing else.
 #     The desk's updater uses it. --commit sets the app's commit.
@@ -15,7 +16,7 @@
 # The relay needs its phone URL: AGENT_SIGN_RELAY_URL, or the url in ~/.config/agent-sign/config.json.
 set -eu
 
-usage() { sed -n 3,15p "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n 3,16p "$0" | sed 's/^# \{0,1\}//'; }
 
 mac=0 phone=0 relay=0 dry=0 repin=0 stage="" stage_commit="" asked=0
 while [ $# -gt 0 ]; do
@@ -160,6 +161,8 @@ run() {
 }
 
 commit=$(git -C "$root" rev-parse HEAD 2>/dev/null || true)
+# The installed commit, before write_source replaces it.
+was=$(sed -n 's/^ *"commit" *: *"\([0-9a-f]\{40,64\}\)".*/\1/p' "$source_json" 2>/dev/null | head -n 1 || true)
 
 # write_source mac|phone: records in source.json which commit this checkout installed.
 # mac sets repo, branch, and commit, and keeps phone_commit. phone sets phone_commit, and adds
@@ -217,14 +220,94 @@ warn_base() {
   fi
 }
 
-# pin_verifies_head <file>: true when a key in <file> signed HEAD with SSH. No global or system
+# verifies <file> <commit>: true when a key in <file> signed the commit with SSH. No global or system
 # git config, and no replace objects.
-pin_verifies_head() {
+verifies() {
   GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_NO_REPLACE_OBJECTS=1 \
     git -C "$root" -c gpg.format=ssh -c "gpg.ssh.allowedSignersFile=$1" -c gpg.minTrustLevel=fully \
     -c gpg.ssh.program=/usr/bin/ssh-keygen -c gpg.program=/usr/bin/false \
     -c gpg.openpgp.program=/usr/bin/false -c gpg.x509.program=/usr/bin/false \
-    verify-commit HEAD >/dev/null 2>&1
+    verify-commit "$2" >/dev/null 2>&1
+}
+
+# signers_of <commit> <file>: writes the allowed_signers of the commit to a private file.
+signers_of() {
+  (umask 077 && GIT_NO_REPLACE_OBJECTS=1 git -C "$root" cat-file blob "$1:allowed_signers" > "$2") 2>/dev/null
+}
+
+# follows <commit>: true when HEAD is this commit or a later one, or when no commit is known.
+follows() {
+  [ -z "$1" ] || GIT_NO_REPLACE_OBJECTS=1 git -C "$root" merge-base --is-ancestor "$1" HEAD 2>/dev/null
+}
+
+# pin_signers: the pinned file becomes the allowed_signers of HEAD. $released keeps the whole file. A key that is in
+# $released and not in the pinned file is one that the owner deleted by hand: it does not come back, but for --repin.
+# Updater.swift has the same rule.
+pin_signers() {
+  tmp="$desk_state/allowed_signers.tmp.$$"
+  trap 'rm -f "$tmp" "$tmp.was" "$tmp.new"' EXIT
+  signers_of HEAD "$tmp" || { echo "cannot read the allowed_signers of HEAD" >&2; exit 1; }
+  before=""
+  if [ -f "$pin" ] && [ "$repin" = 0 ]; then
+    if [ -n "$was" ] && [ "$was" != "$last" ] && signers_of "$was" "$tmp.was" && cmp -s "$pin" "$tmp.was"; then
+      # The pinned file is the whole file of the installed commit, so the owner deleted nothing. An older version pins so, and
+      # does not know $released.
+      :
+    elif [ -f "$released" ]; then
+      before=$released
+    elif [ -n "$was" ] && signers_of "$was" "$tmp.was" && verifies "$pin" "$was" && verifies "$tmp.was" "$was"; then
+      # An older version pinned the file of the installed commit, and kept no copy.
+      before=$tmp.was
+    fi
+  fi
+  python3 -I -c 'import base64, os, sys
+def key(line):
+    words = line.split()
+    if not words or words[0].startswith(b"#"):
+        return None
+    for name, blob in zip(words, words[1:]):
+        if blob.startswith(b"AAAA"):
+            try:
+                d = base64.b64decode(blob, validate=True)
+            except ValueError:
+                continue
+            if d.startswith(len(name).to_bytes(4, "big") + name):
+                return d
+    return None
+def lines(path):
+    with open(path, "rb") as f:
+        return f.read().split(b"\n")
+head, pin, released, before, commit = sys.argv[1:6]
+new = lines(head)
+if new[-1]:
+    new.append(b"")
+gone = {key(l) for l in lines(before)} - {key(l) for l in lines(pin)} if before else set()
+gone.discard(None)
+kept = [l for l in new if key(l) not in gone]
+for l in new:
+    if key(l) in gone:
+        text = "".join(c if c.isprintable() else "?" for c in l.decode("utf-8", "replace"))
+        print("You deleted this key from the pinned file, so it stays deleted (--repin takes it back): " + text)
+if not any(key(l) for l in kept):
+    print("HEAD names only keys that you deleted. The pinned allowed_signers stays. To take them back, use --repin.")
+    sys.exit()
+# The pinned file first: a stop in between must not make a new key look like one that the owner deleted.
+for path, content in ((pin, kept), (released, new), (released[:-len(".release")] + ".commit", [commit.encode(), b""])):
+    fd = os.open(head + ".new", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "wb") as f:
+        f.write(b"\n".join(content))
+    os.replace(head + ".new", path)' "$tmp" "$pin" "$released" "$before" "$commit" || exit 1
+  rm -f "$tmp" "$tmp.was"
+  trap - EXIT
+}
+
+# forget_seen: the desk saves each signed change of the keys that a fetch saw, and refuses a branch without it. --repin is
+# the way out. The next fetch must not save the old origin/main again.
+forget_seen() {
+  git -C "$root" for-each-ref --format='delete %(refname)' refs/agent-sign/seen/ refs/agent-sign/key-changes/ | git -C "$root" update-ref --stdin
+  if git -C "$root" rev-parse --verify -q refs/remotes/origin/main >/dev/null; then
+    git -C "$root" update-ref refs/agent-sign/repinned refs/remotes/origin/main
+  fi
 }
 
 done_parts=""
@@ -239,14 +322,22 @@ if [ "$mac" = 1 ]; then
   # A manual install replaces any update: the kept app, the launch count, and the failed commit go.
   run rm -rf "$HOME/Applications/.agent-sign-desk-previous.app"
   run rm -f "$desk_state/launch-count" "$desk_state/previous-commit" "$desk_state/failed-commit"
-  write_source mac
   # Pin the allowed_signers of HEAD, not the working tree file: source.json names HEAD.
-  # A pinned file that exists stays, unless it verifies the signature of HEAD (or --repin).
+  # A pinned file that exists stays, unless it verifies the signature of HEAD (or --repin). It also stays when HEAD is
+  # not after the installed commit: an older version can name a key that a release removed since then.
   pin=$desk_state/allowed_signers
+  released=$desk_state/allowed_signers.release
+  # The commit that the pinned file comes from. After a way back, it is later than the installed one.
+  from=$(sed -n '1s/^\([0-9a-f]\{40,64\}\)$/\1/p' "$desk_state/allowed_signers.commit" 2>/dev/null || true)
+  # The commit that this script installed last. source.json names another one after an older script or the desk.
+  last=$(cat "$desk_state/allowed_signers.installed" 2>/dev/null || true)
   if git -C "$root" cat-file -e HEAD:allowed_signers 2>/dev/null; then
     copy_pin=1
     if [ -f "$pin" ] && [ "$repin" = 0 ]; then
-      if pin_verifies_head "$pin"; then
+      if ! follows "$was" || ! follows "$from"; then
+        copy_pin=0
+        echo "HEAD does not come after the release that the pinned keys come from (${from:-$was}). The pinned allowed_signers stays, so a key that a release removed stays removed. To pin the keys of HEAD, run ./install.sh --mac --repin." >&2
+      elif verifies "$pin" HEAD; then
         echo "The pinned allowed_signers verifies HEAD: it becomes the allowed_signers of HEAD."
       else
         copy_pin=0
@@ -262,15 +353,18 @@ if [ "$mac" = 1 ]; then
     else
       mkdir -p "$desk_state"
       chmod 0700 "$cfg" "$desk_state"
-      tmp="$desk_state/allowed_signers.tmp.$$"
-      (umask 077 && GIT_NO_REPLACE_OBJECTS=1 git -C "$root" cat-file blob HEAD:allowed_signers > "$tmp") ||
-        { rm -f "$tmp"; exit 1; }
-      chmod 0600 "$tmp"
-      mv -f "$tmp" "$pin"
+      pin_signers
     fi
   else
     echo "warning: HEAD has no allowed_signers. The updater cannot check commit signatures without it." >&2
   fi
+  if [ "$repin" = 1 ]; then
+    if [ "$dry" = 1 ]; then echo "+ forget the commits that the updater saw (refs/agent-sign/)"; else forget_seen; fi
+  fi
+  # After the pin: a desk that starts now takes a pinned file that differs from source.json's commit for one that the
+  # owner changed.
+  write_source mac
+  [ "$dry" = 1 ] || (umask 077 && echo "$commit" > "$desk_state/allowed_signers.installed")
   # The desk started before source.json and the pinned file were in place. Restart it, so it
   # reads them now.
   if [ "$dry" = 1 ]; then

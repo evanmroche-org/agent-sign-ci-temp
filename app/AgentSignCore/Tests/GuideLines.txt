@@ -1,0 +1,16 @@
+curl -fsSL https://github.com/evanmroche/agent-sign/releases/latest/download/get.sh | sudo sh
+sudo agent-sign pair
+agent-sign connect
+sudo agent-sign health
+hostname -I
+cert-authority,principals="agent-sign-build-vm",from="10.0.0.30",no-agent-forwarding,no-port-forwarding,no-X11-forwarding ecdsa-sha2-nistp256 AAAA... iphone-agent-sign-ca
+install -m 0755 vm/agent-sign-unlock vm/agent-sign-lock /usr/local/bin/
+install -m 0644 vm/50-agent-sign.conf /etc/ssh/ssh_config.d/
+ssh-keyscan -t ed25519 10.0.0.1 > /etc/ssh/agent-sign_known_hosts
+ssh-keygen -lf /etc/ssh/agent-sign_known_hosts
+loginctl enable-linger agent
+agent-sign-unlock
+ssh server
+sudo journalctl -u agent-sign -n 50
+sudo kill <pid>
+sudo ss -tnp state established '( sport = :22 )'

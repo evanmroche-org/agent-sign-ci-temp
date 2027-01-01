@@ -39,8 +39,16 @@ CI does not test the same files again, and it leaves out tests that a change can
 - A landing on `land-pr-<number>` does the same when the run of its pull request tested exactly the same files. The
   owner must have started it, from a branch of this repo. GitHub keeps the proof of the tested files for 7 days. When `main` moved since
   that run, the files differ, and every job runs.
-- The UI tests of the iPhone do not run for a pull request or a landing when only files differ from `main` that they
-  do not read. `.github/scripts/ui-changed.sh` has the list of these files.
+- A job of a pull request or a landing does not run when it passed before with the same files. That can be on `main`, or
+  in a run of a pull request of this repo that the owner started in the last 7 days. It counts also when another job of
+  that run failed, or when a new push stopped the run. `.github/scripts/jobs-to-run.sh` has the list of the files that
+  each job does not read. Any other file, and each file in `.github/`, counts for every job. A landing takes the whole
+  run of its pull request, so the result of one job can be almost 14 days old.
+- The job `changes` always checks the guides (`.github/scripts/guides_test.sh`) and the keys that sign updates.
+
+A draft does not run the macOS jobs: `macos`, `apps`, `ui-build`, and `ui`. GitHub runs only five of them at a time, and a
+full run has eight. The job `check` of a draft is red when one of them still has to run, so a draft is never the proof for a
+landing. Look at the other jobs. `gh pr ready <number>` starts the full run.
 
 `release-next` and the weekly run always run every job. To run all of them on `main`, use
 `gh workflow run ci.yml --ref main`.
@@ -89,7 +97,9 @@ AGENT_SIGN_TEST_DOCKER=docker relay/deploy/tests/update_systemd_test.sh
   under **Reported details** on the card, never between the checked rows.
 - A new screen or a new state needs a sample.
   [app/README.md](app/README.md#pictures-of-the-screens) says how to add one.
-- The guides have every command that the app shows. A test compares the two, so change both.
+- The guides have every command that the app shows, and `app/AgentSignCore/Tests/GuideLines.txt` lists them. Two tests
+  compare the three, so change all of them.
+- A test that reads a file outside of its own folder needs a look at `reads()` in `.github/scripts/jobs-to-run.sh`.
 - Do not write request data, payloads, PINs, or tokens to a log.
 - A new API from Apple's list of APIs that need a reason also needs that reason in the
   `PrivacyInfo.xcprivacy` of `app/App/`, `app/Gateway/`, `app/Service/`, and `app/Content/`. `app/Gateway/` has the
@@ -123,6 +133,32 @@ can sign:
 
 The steps by hand follow.
 
+### Land some pull requests together
+
+`.github/scripts/batch.sh` puts two or three pull requests in one batch. The batch takes one full CI run and one signature:
+
+```sh
+.github/scripts/batch.sh 12@<full commit> 14@<full commit>
+.github/scripts/release.sh --land <number of the batch>
+```
+
+1. The first command merges them into the branch `queue`, and opens a pull request for it. The pull requests stay drafts.
+2. Wait until the job `check` of the batch is green. Then run the second command. CI takes the result of the batch.
+3. GitHub shows each pull request as merged. One that is still open was left out, or got a newer commit.
+   Put it in the next batch.
+
+- The script says which pull requests it left out, and why. Land a change of `.github/` or `allowed_signers`, and a pull
+  request of another person, alone.
+- There is one batch at a time, and none during a landing or a release. Do not start a release while a batch is open. When
+  `main` moves, every job of the landing runs.
+- When the batch is red, run its failed jobs again one time. Is it still red? Close it, and test each pull request alone with
+  `gh pr ready <number>`:
+
+```sh
+gh pr close queue
+git push origin --delete queue
+```
+
 ### Land a pull request
 
 Do not use the merge buttons on GitHub. They make a commit that no key in `allowed_signers` signed,
@@ -130,24 +166,32 @@ and the updaters then refuse the newest commit of `main`. Merge on your own mach
 that the newest commit has your signature:
 
 First read each change below `.github/`. The push of `land-pr-<number>` runs the workflow files of the pull
-request with the rights of this repo:
+request with the rights of this repo. Compare `main` with the result of the merge:
 
 ```sh
 git fetch origin pull/<number>/head:pr-<number>
 git fetch origin main
-git diff origin/main...pr-<number> -- .github
+git merge-base --all origin/main pr-<number>
+result=$(git merge-tree --write-tree origin/main pr-<number>)
+git diff --text --no-ext-diff --no-textconv origin/main "$result" -- .github
+git diff --text --no-ext-diff --no-textconv origin/main "$result"
 ```
 
-Then merge:
+The last command shows the whole change. Do not use `git diff` with three dots in place of it. When
+`git merge-base` prints more than one commit, three dots and the page of the pull request on GitHub can leave out a
+change, also a new workflow file.
+
+Then merge in the same shell. The line with `--exit-code` must print nothing. If it prints a change, the merge is not
+what you read. Then do not push, and start again:
 
 ```sh
 git switch main && git pull --ff-only
 git merge --no-ff -S pr-<number>
-.github/scripts/allowed-signers.sh --tip
-git push origin HEAD:refs/heads/land-pr-<number>
+git diff --exit-code "$result" HEAD && .github/scripts/allowed-signers.sh --tip &&
+  git push origin HEAD:refs/heads/land-pr-<number>
 ```
 
-Wait until the job `check` is green. Then push `main`:
+Wait until the jobs `check` and `signed` are green. Then push `main`:
 
 ```sh
 git fetch origin
@@ -196,7 +240,7 @@ what the updaters check.
    git push origin HEAD:refs/heads/release-next
    ```
 
-6. Wait until `check` is green for that commit too.
+6. Wait until the jobs `check` and `signed` are green for that commit.
 7. Move `main` forward to the same commit. `--tip` looks at the new `origin/main` first. The push fails when it is
    not a fast-forward. Then look at `main`, do not force the push:
 
@@ -254,12 +298,14 @@ reject the job.
 
 The job `submit` waits for the same approval, so select both environments in the window of GitHub. After the upload, it
 waits until Apple has processed the build. Then it makes the version, writes its texts, and submits it to App Review.
-**After the approval of Apple, the version goes live by itself.** To upload only, approve only `app-store`.
+**After the approval of Apple, the version goes live by itself.** To upload only, start it by hand with
+`-f submit=false`, or approve `app-store` and reject `app-store-submit`. Do not let it wait: it holds back the next try.
 
 - The job `submit` runs only when the repo variable `STORE_SUBMIT` is `on`:
   `gh variable set STORE_SUBMIT --body on`. Delete the variable to go back to an upload only.
 - Each version needs its texts in `store/<version>.json` on `main` before the release. Without the file, the workflow
-  stops before it asks you. Add the file, then start the workflow by hand:
+  stops before it asks you. Then add the file when every part has the release, as in step 9 of
+  [Make a release](#make-a-release). Start the workflow by hand after that:
 
   ```json
   {"whats_new": "The text below What is New.", "by_hand": ["Change the privacy label"]}
@@ -269,8 +315,12 @@ waits until Apple has processed the build. Then it makes the version, writes its
   all other texts and the pictures of the last version.
 - `by_hand` names what only a person can do in App Store Connect, for example the privacy label or new pictures. The
   workflow stops and names these steps. When they are done, start it by hand with `-f by_hand_done=true`.
-- When `submit` fails, read its last lines. Correct the problem, and run only the failed job again. It goes on where it
-  stopped. When only App Review refused the version, answer in App Store Connect.
+- When `submit` fails, read its last lines. After a fault at Apple or in App Store Connect, correct it there, and run only
+  the failed job again. It goes on where it stopped.
+- That job reads the texts of the same commit again. To change `store/<version>.json`, land the change, remove a draft
+  submission in App Store Connect, and start a new run with a higher `rebuild`.
+- When App Review refuses a version, its submission stays open. Answer there, or remove the version from it. Until then,
+  the job `submit` of each other version stops.
 
 To start it by hand, for example after Apple refused a build:
 
@@ -281,7 +331,7 @@ gh workflow run app-store.yml --ref main -f version=1.4.0 -f rebuild=1
 - Apple takes each build number only once, so use a higher `rebuild` for each new try. When the result of an upload is
   not known, look in App Store Connect first.
 - `-f send=false` only builds, signs, and checks the app. It sends nothing to Apple. Use it to test new credentials.
-- The upload needs a release that has this workflow in its source. For an older release, only `send=false` works.
+- It also works for a release from before this workflow, for example 1.2.0.
 
 #### The credentials from Apple
 
@@ -317,7 +367,8 @@ certificate and the key at Apple first.
 
 - The environments `app-store` and `app-store-submit`: you as the required reviewer, no bypass for administrators, and
   only the branch `main`. They hold the secrets of the upload and of the submission.
-- A ruleset for `main`: no force pushes, no deletion, and the required check `check`.
+- A ruleset for `main`: no force pushes, no deletion, and the required checks `check` and `signed`. The workflow
+  `signed` runs only for `land-pr-<number>` and `release-next`. So the newest commit of a pull request cannot go to `main`.
 - A ruleset for the tags `v*`: no updates and no deletion. Do not block their creation, because the workflow
   `release` makes them.
 - Releases: turn on release immutability.

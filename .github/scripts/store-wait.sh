@@ -6,8 +6,8 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 # shellcheck disable=SC1091
 . "$here/release-lib.sh"
-job=$1 pause=${AGENT_SIGN_STORE_WAIT:-30}
-for ((i = 0; i < 160; i++)); do
+job=$1 pause=${AGENT_SIGN_STORE_WAIT:-30} tries=${AGENT_SIGN_STORE_TRIES:-160}
+for ((i = 0; i < tries; i++)); do
   # The newest attempt also lists the jobs that passed in an earlier one. GitHub can fail once, so try again then.
   state=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" |
     jq -r --arg j "$job" '.jobs[] | select(.name == $j) | .conclusion // .status') || state=unknown

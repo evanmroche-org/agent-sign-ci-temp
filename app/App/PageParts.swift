@@ -168,11 +168,11 @@ struct ClaimsSection: View {
     }
 }
 
-/// One step that the owner does by hand: a number, what to do, the commands, and at most one button.
+/// One step that the owner does by hand: a number (nil: it is the only step), what to do, the commands, and at most one button.
 struct StepRow: View {
     @Environment(\.dynamicTypeSize) private var size
     @ScaledMetric(relativeTo: .headline) private var column: CGFloat = Theme.Size.leadColumn
-    let number: Int
+    let number: Int?
     let step: HelpStep
     var button: String?
     /// Neutral when the page has a main button of its own.
@@ -182,10 +182,10 @@ struct StepRow: View {
     var body: some View {
         let large = size.isAccessibilitySize
         HStack(alignment: .firstTextBaseline, spacing: Theme.Space.s) {
-            if !large { Text(verbatim: "\(number).").textRole(.button).frame(width: column, alignment: .leading).accessibilityHidden(true) }
+            if !large, let number { Text(verbatim: "\(number).").textRole(.button).frame(width: column, alignment: .leading).accessibilityHidden(true) }
             VStack(alignment: .leading, spacing: 2) {
-                NameText(large ? "\(number). \(step.title)" : step.title).textRole(.button)
-                    .accessibilityLabel(Text(verbatim: "Step \(number). \(step.title)"))
+                NameText((large ? number.map { "\($0). " } ?? "" : "") + step.title).textRole(.button)
+                    .accessibilityLabel(Text(verbatim: (number.map { "Step \($0). " } ?? "") + step.title))
                 if let text = step.text { NameText(text).textRole(.value, color: Theme.Ink.secondary) }
                 ForEach(step.commands) { c in
                     if let lead = c.lead { NameText(lead).textRole(.value, color: Theme.Ink.secondary).padding(.top, Theme.Space.s) }

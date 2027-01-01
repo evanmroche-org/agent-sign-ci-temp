@@ -119,8 +119,7 @@ public struct SSHLoginCheck: RequestCheck {
             host: host, fingerprint: fp, account: ShownText.oneLine(account),
             extra: colon.map { ShownText.oneLine(String(scalars[$0...])) },
             service: ShownText.oneLine(service), isCertificate: isCertificate, namesHostKey: signedHostKey != nil,
-            // Anywhere in the chain: each hop could have asked.
-            forwarded: r.binds?.contains { $0.forwarding } == true,
+            forwarded: r.cameThroughForwardedAgent,
             pin: c.pinInfo[fp]))
         review.status = .approvable
     }
