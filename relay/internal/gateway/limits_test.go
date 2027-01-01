@@ -23,6 +23,7 @@ func (r *relay) pushes(t *testing.T, e *env, n int, status int) {
 func (r *relay) renew(e *env) { r.ticket.Exp = e.clock.now().Add(pushwire.TicketLife).Unix() }
 
 func TestTicketLimits(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	r := newRelay(e, token(1))
 	for range ticketDay / ticketShort {
@@ -46,6 +47,7 @@ func TestTicketLimits(t *testing.T) {
 }
 
 func TestPhoneLimits(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	for i := range phoneDay / phoneShort {
 		a, b, c := newRelay(e, token(1)), newRelay(e, token(1)), newRelay(e, token(1))
@@ -64,6 +66,7 @@ func TestPhoneLimits(t *testing.T) {
 }
 
 func TestAddressLimits(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	bad := func(addr string, status int) {
 		t.Helper()
@@ -93,6 +96,7 @@ func TestAddressLimits(t *testing.T) {
 }
 
 func TestDailyCap(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, func(c *Config) { c.DailyCap = 3 })
 	for i := range 3 {
 		newRelay(e, token(i)).pushes(t, e, 1, 200)
@@ -107,6 +111,7 @@ func TestDailyCap(t *testing.T) {
 
 // The address comes from the configured header, and from no other.
 func TestClientAddress(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name, config string
 		header       http.Header
@@ -136,6 +141,7 @@ func TestClientAddress(t *testing.T) {
 
 // Many addresses, tickets, and phones cannot make the memory grow without end.
 func TestTablesAreBounded(t *testing.T) {
+	t.Parallel()
 	now := time.Unix(1797465600, 0)
 	l := newLimits(maxCap)
 	name := func(i int) (k key) { copy(k[:], fmt.Sprintf("%016d", i)); return k }
@@ -209,6 +215,7 @@ func TestTablesAreBounded(t *testing.T) {
 
 // One /48 cannot fill the table of the /64s, also not with a call that has an old time.
 func TestOneNetworkCannotFillTheHosts(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	r := newRelay(e, token(1))
 	good := newRelay(e, token(2))
@@ -249,6 +256,7 @@ func TestOneNetworkCannotFillTheHosts(t *testing.T) {
 // The clock of the server can go back. So the end of a nonce comes from the same clock as the check of the call,
 // and not from the clock of Go that only goes on.
 func TestNonceEndsByTheTimeOfTheCall(t *testing.T) {
+	t.Parallel()
 	l := newLimits(maxCap)
 	now := time.Now()
 	from, _ := l.begin(netip.MustParseAddr("192.0.2.1"), now)
@@ -272,6 +280,7 @@ func TestNonceEndsByTheTimeOfTheCall(t *testing.T) {
 
 // A caller waits only until its own dead push address does not count any more.
 func TestDeadWaitIsNotTooLong(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.apple(says(410, "Unregistered"))
 	newRelay(e, token(1)).pushes(t, e, 1, 410)
@@ -285,6 +294,7 @@ func TestDeadWaitIsNotTooLong(t *testing.T) {
 }
 
 func TestTotals(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	newRelay(e, token(1)).pushes(t, e, 2, 200)
 	e.tick()

@@ -18,8 +18,8 @@
 #   never later than login + HARD_MAX.
 # - A certificate from the pinned CA with a key ID that the cap cannot read (often a wrong
 #   RELAY_NAME) gets only 15 minutes, because its end time is not known.
-# - Optional: a connection that logged in with the per-login key (LOGIN_FP_FILE) skips the
-#   time picker, so it gets a short cap (LOGIN_MAX).
+# - Optional: a connection that logged in with the per-login key (LOGIN_FP_FILE) to the account
+#   USER skips the time picker, so it gets a short cap (LOGIN_MAX).
 # - Every other connection from SRC ends after MAX_AGE.
 # - No connection from SRC outlives HARD_MAX (at most 8h05m).
 #
@@ -172,9 +172,10 @@ done <<<"$conns"
 # whole line, from its first word. The lines go back to 10 minutes before the oldest connection.
 log_at=(); log_pid=(); log_msg=()
 declare -A by_port=()
-cert_re="^Accepted publickey for ${SSH_USER} from ${src_re} port [0-9]+ ssh2: (ED25519|ECDSA)-CERT SHA256:[A-Za-z0-9+/]+ ID agent-sign ${name_re} req=[A-Za-z0-9_-]+ until=([0-9]{1,12}) \\(serial [0-9]+\\) CA ECDSA (SHA256:[A-Za-z0-9+/]+)\$"
+# The end time of a certificate holds for each account on this server. USER is only for the per-login key.
+cert_re="^Accepted publickey for [^ ]+ from ${src_re} port [0-9]+ ssh2: (ED25519|ECDSA)-CERT SHA256:[A-Za-z0-9+/]+ ID agent-sign ${name_re} req=[A-Za-z0-9_-]+ until=([0-9]{1,12}) \\(serial [0-9]+\\) CA ECDSA (SHA256:[A-Za-z0-9+/]+)\$"
 login_re="^Accepted publickey for ${SSH_USER} from ${src_re} port [0-9]+ ssh2: ECDSA (SHA256:[A-Za-z0-9+/]+)\$"
-other_cert_re="^Accepted publickey for ${SSH_USER} from ${src_re} port [0-9]+ ssh2: [A-Z0-9-]+-CERT SHA256:.* CA ECDSA (SHA256:[A-Za-z0-9+/]+)\$"
+other_cert_re="^Accepted publickey for [^ ]+ from ${src_re} port [0-9]+ ssh2: [A-Z0-9-]+-CERT SHA256:.* CA ECDSA (SHA256:[A-Za-z0-9+/]+)\$"
 any_re="^Accepted [^ ]+ for .+ from ${src_re} port ([0-9]+) ssh2"
 # short-unix prints "<seconds>.<fraction> <host> sshd[<pid>]: <message>".
 stamp_re='^([0-9]+)\.[0-9]+ [^ ]+ [^ ]+\[([0-9]+)\]: (.*)$'

@@ -44,6 +44,15 @@ printf '#!/bin/sh\necho PASS\n' > a_test.sh
 printf '#!/bin/sh\necho "SKIP: not here"\n' > b_test.sh
 chmod +x ./*_test.sh
 want 0 "1 passed, 1 with skips" "shell-tests.sh counts skips" "$here/shell-tests.sh"
+want 0 "1 passed, 0 with skips" "shell-tests.sh runs the first part" "$here/shell-tests.sh" 1/2
+want 0 "0 passed, 1 with skips" "shell-tests.sh runs the last part" "$here/shell-tests.sh" 2/2
+want 1 "found no tests" "shell-tests.sh refuses a part with no test" "$here/shell-tests.sh" 3/3
+for i in 1 2 3 4 5; do cp a_test.sh "c${i}_test.sh"; done
+# shellcheck disable=SC2329 # want calls it
+union() { for p in 1/3 2/3 3/3; do "$here/shell-tests.sh" $p 2>/dev/null || return; done | sed -n 's/^=== \(.*\)_test.sh .*/\1/p' | sort | tr -d '\n'; }
+want 0 abc1c2c3c4c5 "the parts of shell-tests.sh have each test once" union
+rm c?_test.sh
+for p in 3/2 0/2 1 ''; do want 1 "is not a part" "shell-tests.sh refuses the part '$p'" "$here/shell-tests.sh" "$p"; done
 printf '#!/bin/sh\necho "the reason"; exit 3\n' > a_test.sh
 want 1 "the reason" "shell-tests.sh prints a failure" "$here/shell-tests.sh"
 # Each test waits for the other one, so this works only when they run at the same time.
@@ -84,7 +93,18 @@ if command -v go >/dev/null; then
   printf 'module example.com/m\n\ngo 1.18\n' > m/go.mod
   printf 'package m\nimport "testing"\nfunc FuzzOne(f *testing.F) { f.Fuzz(func(t *testing.T, b []byte) {}) }\nfunc FuzzOneMore(f *testing.F) { f.Fuzz(func(t *testing.T, b []byte) { t.Fatal("found") }) }\n' > m/m_test.go
   HOME=$home want 1 "FAIL: FuzzOneMore." "fuzz.sh runs each test and names the one that fails" "$here/fuzz.sh" 1x
+  HOME=$home want 0 "FuzzOne (1x)" "fuzz.sh runs the first part" "$here/fuzz.sh" 1x 1/2
+  HOME=$home want 1 "FAIL: FuzzOneMore." "fuzz.sh runs the last part" "$here/fuzz.sh" 1x 2/2
+  HOME=$home want 1 "only 2 Fuzz tests" "fuzz.sh refuses a part with no test" "$here/fuzz.sh" 1x 3/3
+  # Each test is in one part only, also in uneven parts.
+  printf 'package m\nimport "testing"\n' > m/m_test.go
+  for i in 1 2 3 4 5 6 7; do echo "func Fuzz$i(f *testing.F) { f.Fuzz(func(t *testing.T, b []byte) {}) }" >> m/m_test.go; done
+  # shellcheck disable=SC2329 # want calls it
+  union() { for p in 1/3 2/3 3/3; do HOME=$home "$here/fuzz.sh" 1x $p || return; done | sed -n 's/^=== .* Fuzz\([0-9]\) .*/\1/p' | tr -d '\n'; }
+  want 0 1234567 "the parts of fuzz.sh have each test once" union
+  for p in 3/2 0/2 1 ''; do HOME=$home want 1 "is not a part" "fuzz.sh refuses the part '$p'" "$here/fuzz.sh" 1x "$p"; done
 fi
+
 
 repo
 ssh-keygen -q -t ed25519 -N '' -C '' -f "$T/key"
@@ -138,7 +158,19 @@ git update-ref refs/remotes/origin/main HEAD
 git checkout -q --detach HEAD~1
 want 0 "" "allowed-signers.sh --tip accepts a commit that main has already" "$here/allowed-signers.sh" --tip
 git checkout -q main
+# A commit brings its own key, and signs itself with it.
+want 0 "" "allowed-signers.sh --land accepts a key of main" "$here/allowed-signers.sh" --land
+cp allowed_signers "$T/before"
+echo "owner namespaces=\"git\" $(cat "$T/other.pub")" >> allowed_signers
+git add . && git -c gpg.format=ssh -c user.signingkey="$T/other" commit -q -S -m "my own key"
+want 0 "" "allowed-signers.sh --tip alone takes a key that the commit brings" "$here/allowed-signers.sh" --tip
+want 1 "no key in the allowed_signers of origin/main" "allowed-signers.sh --land refuses it" "$here/allowed-signers.sh" --land
+git reset -q --soft HEAD~1 && signed "the old key brings the new one"
+want 0 "" "allowed-signers.sh --land accepts a new key that an old one brings" "$here/allowed-signers.sh" --land
+git reset -q --hard HEAD~1
+cmp -s allowed_signers "$T/before"
 git update-ref -d refs/remotes/origin/main
+want 1 "no origin/main" "allowed-signers.sh --land needs origin/main" "$here/allowed-signers.sh" --land
 chmod +x allowed_signers && git add . && signed "a mode"
 want 1 "must be a plain file with the mode 100644" "allowed-signers.sh --tip refuses another file mode" "$here/allowed-signers.sh" --tip
 git reset -q --hard HEAD~1
@@ -247,10 +279,14 @@ if command -v jq >/dev/null; then
   want 0 true "check: the weekly run" check false '.landed.result = "skipped" | .changes.result = "skipped"'
   want 1 false "check: no UI tests, and no reason" check false ".changes.outputs.ui = \"changed\" | $ui"
   want 1 false "check: no UI tests, and changes failed" check false ".changes.result = \"failure\" | .changes.outputs.ui = \"same\" | $ui"
-  want 0 true "check: a pull request with no change for any job" check false ".landed.result = \"skipped\" | .changes.outputs = ([\"go\", \"fuzz\", \"shell\", \"e2e\", \"containers\", \"macos\", \"apps\", \"ui\"] | map({key: ., value: \"same\"}) | from_entries) | $skip"
-  want 1 false "check: one job is absent with no reason" check false ".changes.outputs = ([\"go\", \"fuzz\", \"shell\", \"e2e\", \"containers\", \"apps\", \"ui\"] | map({key: ., value: \"same\"}) | from_entries) | $skip"
+  want 0 true "check: a pull request with no change for any job" check false ".landed.result = \"skipped\" | .changes.outputs = ([\"go\", \"lint\", \"fuzz\", \"shell\", \"e2e\", \"updater\", \"containers\", \"macos\", \"apps\", \"ui\"] | map({key: ., value: \"same\"}) | from_entries) | $skip"
+  want 1 false "check: one job is absent with no reason" check false ".changes.outputs = ([\"go\", \"lint\", \"fuzz\", \"shell\", \"e2e\", \"updater\", \"containers\", \"apps\", \"ui\"] | map({key: ., value: \"same\"}) | from_entries) | $skip"
   want 1 false "check: a job with the same files failed" check false '.changes.outputs.go = "same" | .go.result = "failure"'
   want 1 false "check: another job is absent" check false '.changes.outputs.ui = "same" | .macos.result = "skipped"'
+  for j in lint updater fuzz shell; do
+    want 1 false "check: $j is absent, and only the other jobs have the same files" check false ".changes.outputs = ({\"go\": \"same\", \"containers\": \"same\", \"$j\": \"changed\"}) | .\"$j\".result = \"skipped\""
+    want 1 false "check: a part of $j failed, and the files are the same" check false ".changes.outputs = {\"$j\": \"same\"} | .\"$j\".result = \"failure\""
+  done
   want 1 false "check: a landing with no tested run, and no jobs" check true ".landed.outputs.tested = \"false\" | $skip"
   want 1 false "check: a landing with a bad signature" check true ".landed.result = \"failure\" | .landed.outputs.tested = \"true\" | $skip"
   want 1 false "check: a landing without the job landed" check true '.landed.result = "skipped"'

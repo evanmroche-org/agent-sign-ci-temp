@@ -326,6 +326,7 @@ func TestGatewayPush(t *testing.T) {
 }
 
 func TestGatewayAnswers(t *testing.T) {
+	t.Parallel()
 	ok := says(200, `{"ok":true}`)
 	broken := func(w http.ResponseWriter, _ []byte) { panic(http.ErrAbortHandler) }
 	redirect := func(w http.ResponseWriter, _ []byte) {
@@ -371,6 +372,7 @@ func TestGatewayAnswers(t *testing.T) {
 		"echo":                  {tries: 1, state: "failing", reason: "status 418", answers: []func(http.ResponseWriter, []byte){echo}},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			h, phone, g, ends := gatewayPhone(t)
 			g.script(c.answers...)
 			secrets := h.s.devices[0]

@@ -188,36 +188,39 @@ final class GalleryUITests: XCTestCase {
             print("no audit of \(name): it shows a text with %s")
             return []
         }
-        guard let first = findings(app, screen, state, name) else { return [] }
-        if first.isEmpty { return [] }
-        guard let second = findings(app, screen, state, name) else { return first.map(\.line) }
+        // The audit goes through all text sizes. Its large title can then move the page by 52 points, also after its end. An
+        // audit of the contrast that looks beside the text, or at a text that the screen cuts, finds faults that are none, and
+        // it misses real ones. So the contrast comes first and alone, when nothing has moved the page yet.
+        return twice(name, sameElement: false) { self.findings(app, screen, state, name, .contrast) }
+            + twice(name, sameElement: true) { self.findings(app, screen, state, name, self.checks(state).subtracting(.contrast)) }
+    }
+
+    /// Two audits of the contrast can name another element for the same fault, so nothing compares their names.
+    private func twice(_ name: String, sameElement: Bool, _ look: () -> [Finding]?) -> [String] {
+        guard let first = look(), !first.isEmpty else { return [] }
+        guard let second = look() else { return first.map(\.line) }
         let again = Set(second.map(\.key))
-        for f in first where !again.contains(f.key) { print("audit, found only once: \(f.line)") }
-        let both = first.filter { again.contains($0.key) }
-        // The audit goes through all text sizes. Its large title can then move the page by 52 points, and the audit of the
-        // contrast looks beside the text. An audit of the contrast alone has no other sizes, so it decides about the contrast:
-        // all that it finds counts. The two can name another element for the same fault, so nothing compares their names.
-        guard both.contains(where: \.isContrast), let alone = findings(app, screen, state, name, only: .contrast) else { return both.map(\.line) }
-        for f in both where f.isContrast { print("audit, contrast with all text sizes, and \(alone.count) findings without them: \(f.line)") }
-        return (both.filter { !$0.isContrast } + alone).map(\.line)
+        let (both, once) = (first.filter { sameElement ? again.contains($0.key) : !second.isEmpty }, first.filter { sameElement ? !again.contains($0.key) : second.isEmpty })
+        for f in once { print("audit, found only once: \(f.line)") }
+        return both.map(\.line)
     }
 
     /// Screens with no picture, or whose audit never ended. A few can happen on a busy machine.
     private var slow: [String] = []
 
-    private typealias Finding = (key: String, line: String, isContrast: Bool)
+    private typealias Finding = (key: String, line: String)
 
     /// Nil: the audit did not end in time, twice.
-    private func findings(_ app: XCUIApplication, _ screen: Screen, _ state: SampleState, _ name: String, only: XCUIAccessibilityAuditType? = nil) -> [Finding]? {
+    private func findings(_ app: XCUIApplication, _ screen: Screen, _ state: SampleState, _ name: String, _ checks: XCUIAccessibilityAuditType) -> [Finding]? {
         for _ in 0..<2 {
             var found: [Finding] = []
             do {
-                try app.performAccessibilityAudit(for: only ?? checks(state)) { issue in
+                try app.performAccessibilityAudit(for: checks) { issue in
                     // Each use of `issue.element` searches the screen again, and takes 2 s when the element is gone.
                     let e = issue.element.map(Self.look)
                     let key = "\(name): \(issue.compactDescription) [\(e?.identifier ?? "") \(e?.label ?? "no element")"
                     let line = "\(key) \(e.map { "type \($0.elementType.rawValue) \($0.frame)" } ?? "")] \(issue.detailedDescription)"
-                    if let x = self.exception(issue, e, state, name, screen) { print("audit, only reported: \(line) \(x.why)") } else { found.append((key, line, issue.auditType == .contrast)) }
+                    if let x = self.exception(issue, e, state, name, screen) { print("audit, only reported: \(line) \(x.why)") } else { found.append((key, line)) }
                     return true // Handled: the list has it, and the walk goes on.
                 }
                 return found

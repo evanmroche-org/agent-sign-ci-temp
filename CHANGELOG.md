@@ -6,7 +6,16 @@ release gets fixes.
 
 ## Next release
 - **The upload to the App Store runs on GitHub.** After a release, the workflow `app-store` waits for the yes of the owner.
-  Then it builds, signs, and uploads the iPhone app. It cannot submit the app to App Review.
+  Then it builds, signs, and uploads the iPhone app. When the owner turns it on, it also submits the app to App Review,
+  and the version goes live after the approval of Apple.
+- **The session cap reads the time that you picked for each account.** Before, a certificate login to an account other than
+  `USER` ended after `MAX_AGE`. Install the cap again: see "The session cap and the unlock helper" in
+  [docs/operations.md](docs/operations.md#the-session-cap-and-the-unlock-helper). Your config can stay as it is. `MAX_AGE`
+  no longer limits these logins. To keep a lower limit for every connection, set `HARD_MAX`.
+  When the cap cannot read the end time in the certificate, often because of a wrong `RELAY_NAME`, such a login now ends
+  after 15 minutes.
+- **The setup of SSH access names a limit.** A session can add its own key to `~/.ssh/authorized_keys`, and log in after the
+  time ends. The app and the guides say so now. [contrib/README.md](contrib/README.md#on-the-server) has a safer file.
 
 ## 1.2.0, 2027-01-01
 
