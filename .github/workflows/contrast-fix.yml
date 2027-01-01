@@ -19,10 +19,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {n: 1, screens: "detail.version.,detail.settings,detail.about,detail.serversetup.,install.", plant: "yes", times: 3}
-          - {n: 2, screens: "detail.,stress.", times: 2}
-          - {n: 3, screens: "detail.,stress.", times: 2}
-          - {n: 4, screens: names, times: 3}
+          - {n: 4, kind: clear, times: 3}
+          - {n: 4, kind: beside, times: 3}
+          - {n: 4, kind: inside, times: 3}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -34,43 +33,25 @@ jobs:
           echo "$XCODEGEN_SHA256  xcodegen.zip" | shasum -a 256 -c
           unzip -q xcodegen.zip
           echo "$PWD/xcodegen/bin" >> "$GITHUB_PATH"
-      - name: Plant two faults in one Mac, texts that are too light
-        if: ${{ matrix.plant == 'yes' }}
-        run: |
-          perl -0pi -e 's/OutsideLink\("Support", u, inList: true\)/OutsideLink("Support", u, inList: true).opacity(0.35)/' app/App/SettingsView.swift
-          perl -0pi -e 's/(\.textRole\(\.value, mono: true\)\n)(\s+\.accessibilityTextContentType)/$1                .opacity(0.35)\n$2/' app/AgentSignCore/Sources/AgentSignCore/UI/CommandLine.swift
-          perl -0pi -e 's/ListHeader\("Other devices"\)/ListHeader("Other devices").opacity(0.35)/' app/App/VersionsView.swift
-          [ "$(git diff --name-only | wc -l | tr -d ' ')" = 3 ]
       - name: Build
         if: ${{ matrix.n != 4 }}
         run: app/build.sh ui-build ARCHS=arm64 | tail -n 25
       - name: Start a simulator
         run: app/ui/simulator.sh agent-sign-ui | tail -n 1
-      - name: The UI tests
-        if: ${{ matrix.n != 4 }}
-        env:
-          AGENT_SIGN_SIMULATOR: agent-sign-ui
-          TIMES: ${{ matrix.times || 1 }}
-          GALLERY_ONLY: ${{ matrix.screens }}
-        run: |
-          for n in $(seq 1 "$TIMES"); do
-            app/build.sh ui-test app/build/dd/Build/Products -only-testing:AgentSignUITests/GalleryUITests/testEverySample > all.log 2>&1 || code=$?
-            echo "walk $n"
-            grep -E "no audit of|good in view|another text|does not come|no audit of it|did not end|found only once|gallery found|Test Case .*(passed|failed)" all.log | cut -c1-260
-          done
-          exit "${code:-0}"
       - name: Faults with another name, for the new test and for the one before
         if: ${{ matrix.n == 4 }}
         env:
           AGENT_SIGN_SIMULATOR: agent-sign-ui
           GALLERY_ONLY: detail.version.testflight.required
           TIMES: ${{ matrix.times }}
+          KIND: ${{ matrix.kind }}
         run: |
           ui=app/UITests/GalleryUITests.swift
           for v in new old; do
             [ "$v" = new ] || cp .github/exp/old.swift.txt "$ui"
-            for k in over row none; do
-              bash .github/exp/plant.sh "$k"
+            k=$KIND
+            {
+              python3 .github/exp/plant.py "$k"
               app/build.sh ui-build ARCHS=arm64 >build.log 2>&1 || { tail -n 30 build.log; echo "RESULT $v $k no build"; exit 1; }
               git checkout -q app/App
               for n in $(seq 1 "$TIMES"); do
@@ -79,5 +60,5 @@ jobs:
                 echo "RESULT $v $k $n exit $code"
                 grep -E "gallery found|good in view|another text|found only once|did not end|under the bar" all.log | cut -c1-300
               done
-            done
+            }
           done
