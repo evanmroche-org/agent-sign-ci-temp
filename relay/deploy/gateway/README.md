@@ -8,7 +8,10 @@ it. A relay with its own `apns` block does not need it. The protocol is in
 
 **What a relay with a ticket can do.** It can send banners with the fixed text to that phone until the ticket
 ends. That is at most 91 days. This version has no revoke, so removing a relay in the app does not end its
-ticket here. The limits still count. "Run it" says how to stop all pushes at once.
+ticket here. The limits still count, but they also help such a relay: with two tickets for one phone, for example an old and
+a new one, it can use up the limit of that phone. The service then keeps a few pushes for each other relay with a good push in the last
+24 hours, for at most 8 relays of a phone. The rest get none, for up to a day. A restart of the service forgets which
+relays had a good push. The requests still wait in the app. "Run it" says how to stop all pushes at once.
 
 **What the service sees.** It sees the push address of a phone, the address of the relay, and the time. It can
 link the relays of one phone. It cannot read a request, approve it, or sign.
@@ -111,20 +114,56 @@ nothing. Compare each public key with the key in the app.
 
 ## Set up on your own server, behind a Cloudflare Tunnel
 
-The service needs one small Linux server with Docker. No port of it is open to the internet.
+The service needs one small Linux server with Docker. No port of it is open to the internet. The service and `cloudflared`
+share a Docker network of their own, because a caller that goes around the tunnel can name any address.
 
 1. Make the APNs key and the ticket key: steps 1 and 3 of "Set up on Fly.io".
 2. Build the image in the folder `relay/`: `docker build -f deploy/gateway/Dockerfile -t agent-sign-gateway .`
-3. Run exactly one container, with a fixed name and a restart rule. Publish its port only on `127.0.0.1`. In the container, set
-   `GATEWAY_LISTEN` to `0.0.0.0:8080`, and `GATEWAY_CLIENT_HEADER` to `CF-Connecting-IP`. Give it the secrets as files.
-4. Make a tunnel only for this service, to `http://127.0.0.1:8080`. Let it pass only `/v1/push` and `/healthz`.
-5. At Cloudflare, turn off Browser Integrity Check and the cache for this host name. Bot Fight Mode must be off for the whole
-   domain. The callers are programs, and a challenge stops them. Keep "Remove visitor IP headers" off.
-6. Keep `cloudflared` at the log level `info`. The level `debug` writes the headers of each call.
-7. Do the two tests in the next section.
+3. Put the settings in `/etc/agent-sign-push/env`, one `NAME=value` in each line. Set `GATEWAY_LISTEN` to `0.0.0.0:8080`,
+   `GATEWAY_CLIENT_HEADER` to `CF-Connecting-IP`, `GATEWAY_APNS_KEY_FILE` to `/keys/apns.p8`, and
+   `GATEWAY_TICKET_KEYS_FILE` to `/keys/tickets`. Put these two files in `/etc/agent-sign-push/keys`. The service runs as
+   the user 65532, so the files must belong to it. Then run exactly one container of the service, in the new network. Do not
+   publish a port with `-p`:
 
-**Nothing else may reach the port.** A caller that goes around the tunnel can name any address in the header. Keep the secrets
-out of backups that are not encrypted.
+   ```sh
+   sudo chown -R 65532:65532 /etc/agent-sign-push/keys
+   sudo chmod -R u=rX,go= /etc/agent-sign-push/keys
+   sudo docker network create agent-sign-push
+   sudo docker run -d --name agent-sign-push --network agent-sign-push --restart unless-stopped \
+     --env-file /etc/agent-sign-push/env -v /etc/agent-sign-push/keys:/keys:ro agent-sign-gateway
+   ```
+
+4. Make a tunnel only for this service, to `http://agent-sign-push:8080`. Let it pass only `/v1/push` and `/healthz`. Run
+   `cloudflared` in the same network, with the token of the tunnel in a file that the user 65532 can read:
+
+   ```sh
+   sudo docker run -d --name agent-sign-push-tunnel --network agent-sign-push --restart unless-stopped \
+     -v /etc/agent-sign-push/tunnel-token:/token:ro cloudflare/cloudflared:latest \
+     tunnel --no-autoupdate run --token-file /token
+   ```
+
+5. At Cloudflare, turn off Browser Integrity Check and the cache for this host name. Bot Fight Mode must be off for the whole
+   domain. The callers are programs, and a challenge stops them. Keep "Remove visitor IP headers" off. Keep
+   [Pseudo IPv4](https://developers.cloudflare.com/network/pseudo-ipv4/) off too. With "Overwrite Headers", it puts a made-up
+   IPv4 address in `CF-Connecting-IP` for each IPv6 caller, and the limits for an IPv6 network no longer work.
+6. Keep `cloudflared` at the log level `info`. The level `debug` writes the headers of each call.
+7. Check that no other container reaches the service:
+
+   ```sh
+   sudo docker port agent-sign-push
+   sudo docker network inspect -f '{{range .Containers}}{{.Name}} {{end}}' agent-sign-push
+   ip=$(sudo docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' agent-sign-push)
+   sudo docker run --rm --network agent-sign-push busybox wget -T 5 -qO- "http://$ip:8080/healthz"
+   sudo docker run --rm busybox wget -T 5 -qO- "http://$ip:8080/healthz"
+   ```
+
+   The first command must print nothing, and the second one only the two names. The call from inside must print
+   `ok`. The last call, from outside, must end with `download timed out`.
+8. Do the two tests in the next section.
+
+**Nothing else may reach the port.** A caller that goes around the tunnel can name any address in the header. A program on the
+server itself still reaches the container, so give no other person an account there. Keep the secrets out of backups that are
+not encrypted.
 
 The commands with `fly` in the next sections are for Fly.io. Here, `docker stop` stops all pushes. A container with the restart rule
 `unless-stopped` stays stopped after a reboot. Read the alarms with `docker logs`.

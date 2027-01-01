@@ -5,6 +5,7 @@ package caller
 import (
 	"bytes"
 	"errors"
+	"io"
 	"net"
 	"os"
 	"strconv"
@@ -51,11 +52,24 @@ func Get(c *net.UnixConn) (Info, error) {
 	dir := "/proc/" + strconv.Itoa(pid)
 	info.Exe, _ = os.Readlink(dir + "/exe")
 	info.Cwd, _ = os.Readlink(dir + "/cwd")
-	if b, err := os.ReadFile(dir + "/cmdline"); err == nil {
-		info.Cmdline = joinArgs(b)
-	}
+	info.Cmdline = cmdline(dir + "/cmdline")
 	info.Chain = chain(pid)
 	return info, nil
+}
+
+// cmdline reads the command line at path. The caller chooses its length, so read only the part that
+// joinArgs keeps, and one byte more that shows a cut.
+func cmdline(path string) string {
+	f, err := os.Open(path)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, maxCmdline+1))
+	if err != nil {
+		return ""
+	}
+	return joinArgs(b)
 }
 
 // joinArgs makes one line of /proc/<pid>/cmdline, where a NUL ends each argument. The app sees by
@@ -70,7 +84,8 @@ func joinArgs(b []byte) string {
 	return string(bytes.ReplaceAll(b, []byte{0}, []byte{' '}))
 }
 
-// chain returns the comm names of pid and up to maxParents parents.
+// chain returns the comm names of pid and up to maxParents parents. The kernel keeps comm and
+// stat short, whatever the process does.
 func chain(pid int) []string {
 	out := []string{}
 	for i := 0; i <= maxParents && pid > 0; i++ {

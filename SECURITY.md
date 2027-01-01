@@ -42,10 +42,14 @@ the steps.
   picked. With the session cap from `contrib/`, it also ends open sessions then. This holds for a
   target user with no root rights. See below for root.
 - **Updates.** The relay and the desk install only a release that a key in their own pinned list
-  signed. The list changes only through such a release, or by your hand. A paired device, or a relay
-  that somebody took over, can only ask the updater for a check. It cannot name a release, turn updates
-  on, or clear the tries of a failed release. The versions that parts report are for display and
-  planning only.
+  signed. The list changes only through such a release, or by your hand. A paired device can only ask the
+  updater for a check. A relay that somebody took over can also hold an update back: it says that a request waits.
+  `sudo systemctl stop agent-sign` ends that. The next check then installs the release, and does not start the relay.
+  Neither one can name a release, turn updates on, or clear the tries of a failed release. The versions that parts
+  report are for display and planning only. So a relay that lies can make the iPhone app look up to date, and hold back
+  its update.
+- **Signing keys that you removed.** An updater remembers a signed change that removed a key as soon as a check saw it,
+  also when somebody rewrites the branch before the install. A machine that never saw the change does not know of it.
 
 ## What it does not protect
 
@@ -79,9 +83,11 @@ the steps.
 - **A host certificate counts as its key only.** Agent Sign checks the key in it. It does not check who
   signed the certificate, its names, or its dates.
 - **Some logins do not name the host in the signature.** This is so for servers without
-  `publickey-hostbound` (OpenSSH before 8.9, GitLab.com, Bitbucket). For such a login, a trusted host that somebody
-  took over can stand on the card for another server that takes the same login key. The card warns about each
-  such login to a trusted host.
+  `publickey-hostbound` (OpenSSH before 8.9, GitLab.com, Bitbucket). Such a login can be for another server that takes
+  the same login key. For a trusted host, somebody must have taken over that host. For an unknown host, any program on the
+  relay's machine can do it, and a right fingerprint does not rule it out. The card warns about each such login.
+- **A forwarded agent.** With `ssh -A`, the server that you log in to can ask for logins, git signatures, and SSH access.
+  The card has a red warning with a switch. It needs OpenSSH 8.9 or later on the machine that forwards the agent.
 - **The YubiKey keys sign both kinds.** `yk-git` and `yk-login` can each sign a login or a commit.
   The card shows which one it is. Authorize each key only where you want it. The keys of the iPhone
   and the Mac's Secure Enclave sign one kind only.
@@ -99,10 +105,26 @@ the steps.
 - **Banners that you turned off.** The relay then deletes its ticket. The push service does not hear of it, because this
   version has no way to end a ticket there. So a dishonest relay that kept the ticket can still send banners until the
   ticket ends. That is at most 91 days. While the relay is paired, such a banner can name a request, as before. After
-  you remove the relay, it says only that no paired relay sent it.
+  you remove the relay, it says only that no paired relay sent it. The app also deletes the secret that a later version
+  needs to end the ticket, so that version cannot end the ticket of a relay that you removed before.
+- **Two tickets can use up the banners of your phone.** The limits of the push service count for the phone too. A dishonest
+  relay with an old and a new ticket, or two such relays, can use them up. The service then keeps a few pushes for each
+  relay that sent you a banner in the last 24 hours, for at most 8 relays. A new relay, or one that was quiet for longer,
+  can get none for up to a day. The requests still wait in the app.
+- **The proxy in front of the relay can repeat an old answer.** The relay signs the path and the text of each answer, but
+  not the call that it answers. So whoever controls the proxy can keep an answer and send it again. Your device can then
+  say that a change of the keys or of the banners is done when it is not. To be sure, look on the server:
+  `sudo agent-sign devices` lists the devices, and `ssh-add -L` lists the keys. Such a proxy can also show a request
+  again for up to 120 seconds after its end, and keep the signature if you approve it. It cannot change what a card shows,
+  and it cannot sign.
+- **Another user of the relay's machine can disturb it.** Each program there can open connections to the relay's port. The
+  relay closes those that make no good call. But a program that uses up the network or the processor can still deny
+  service. A program can also take the port while the relay restarts. The relay then does not start until that program
+  ends. It gets no signature that way.
 - **The files on GitHub Releases.** GitHub builds them after a check of the signature on the release. So a download
   trusts GitHub, its build machines, and everybody who can change `main`. An install from source and the updaters do not
-  trust the build machines. `gh attestation verify` shows that the workflow `release` built a file. The Mac app
+  trust the build machines. The one command for a new server runs `get.sh` from there as root. See "Check the script first" in
+  [docs/operations.md](docs/operations.md#check-the-script-first). `gh attestation verify` shows that the workflow `release` built a file. The Mac app
   has only an ad hoc signature, and Apple did not notarize it.
 - **A user in the relay's group can hold back updates.** An update never fails a pending request. So
   requests without a break stop it. `agent-sign-update status` says so after a day.
@@ -118,6 +140,10 @@ the steps.
   every git signature when `gpg.format` is `ssh`. A program that runs as you can still talk to the
   macOS ssh-agent directly. The route gives you sight and a veto over normal use, not a wall against
   malware.
+  Such a program can also use the desk's key files with a Touch ID prompt of its own. You then see no card, and the text
+  of the prompt is its own. It can change the names of your trusted hosts, and call your relays as this Mac. Use
+  Touch ID only when a card of Agent Sign is on the screen. For requests of agents that run as you on this Mac, approve on
+  the iPhone.
 - **A Mac key that the login password can use.** You make one with **Use the login password** in the window,
   or with `--allow-password`. Anyone who knows the password can use it, for its whole life. The other Mac
   keys need Touch ID.

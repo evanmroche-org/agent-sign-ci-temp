@@ -6,9 +6,13 @@ public enum DeskLog {
     static let max = 5_000_000
     static let keep = 1_000_000
 
+    /// Text for one line of the log or of a terminal. A relay chooses a part of it, so it is short, and a line break or
+    /// a control character shows as U+FFFD.
+    public static func line(_ text: String, max: Int = 1000) -> String { ShownText.clean(text, max: max) }
+
     /// Cuts the log at `path` to about its last `keep` bytes, when it is over `max` and one of
     /// `outputs` writes to it. The file stays the same one, because launchd can hold it open. For
-    /// a desk in a terminal, nothing changes. Call it before other code writes output.
+    /// a desk in a terminal, nothing changes. Call it before other code writes output, or between two lines.
     public static func trim(_ path: String, outputs: [Int32] = [STDOUT_FILENO, STDERR_FILENO]) {
         guard let f = FileHandle(forUpdatingAtPath: path) else { return }
         defer { try? f.close() }

@@ -5,57 +5,48 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 )
 
-// The pairing link is a secret. Every user can read the arguments of a program in /proc.
-func TestPairGivesTheLinkToQrencodeOnStdin(t *testing.T) {
-	dir, err := os.MkdirTemp("/tmp", "as")
+// answer is a daemon that gives one answer. It returns its socket and the line that it gets.
+func answer(t *testing.T, reply string) (string, <-chan string) {
+	t.Helper()
+	dir, err := os.MkdirTemp("/tmp", "as") // a short path, for macOS
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer os.RemoveAll(dir)
-	stub := "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$OUT/args\"\n/usr/bin/env > \"$OUT/env\"\n/bin/cat > \"$OUT/stdin\"\n"
-	if err := os.WriteFile(filepath.Join(dir, "qrencode"), []byte(stub), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("OUT", dir)
-	t.Setenv("PATH", dir)
-
+	t.Cleanup(func() { os.RemoveAll(dir) })
 	sock := filepath.Join(dir, "s")
 	l, err := net.Listen("unix", sock)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer l.Close()
-	const link = "agentsign://pair?v=1&code=SECRET"
+	t.Cleanup(func() { l.Close() })
+	got := make(chan string, 1)
 	go func() {
 		c, err := l.Accept()
 		if err != nil {
 			return
 		}
 		defer c.Close()
-		bufio.NewReader(c).ReadString('\n')
-		c.Write([]byte(`{"ok":true,"link":"` + link + `","rk":"x"}` + "\n"))
+		line, _ := bufio.NewReader(c).ReadString('\n')
+		got <- line
+		c.Write([]byte(reply + "\n"))
 	}()
-	if err := control(sock, "pair"); err != nil {
-		t.Fatal(err)
+	return sock, got
+}
+
+func TestAsk(t *testing.T) {
+	sock, got := answer(t, `{"ok":true,"link":"agentsign://pair?v=1","rk":"x"}`)
+	r, err := ask(sock, "pair")
+	if err != nil || r.Link != "agentsign://pair?v=1" || r.RK != "x" {
+		t.Errorf("answer %+v, error %v", r, err)
 	}
-	read := func(name string) string {
-		b, err := os.ReadFile(filepath.Join(dir, name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		return string(b)
+	if line := <-got; line != "pair\n" {
+		t.Errorf("the daemon got %q", line)
 	}
-	if got := read("args"); got != "-t\nansiutf8\n" {
-		t.Errorf("arguments: %q", got)
-	}
-	if strings.Contains(read("env"), "SECRET") {
-		t.Error("the link is in the environment")
-	}
-	if got := read("stdin"); got != link {
-		t.Errorf("input: %q", got)
+	sock, _ = answer(t, `{"ok":false,"error":"not allowed"}`)
+	if _, err := ask(sock, "pair"); err == nil || err.Error() != "not allowed" {
+		t.Errorf("error %v", err)
 	}
 }

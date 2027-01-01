@@ -1,5 +1,6 @@
 #!/bin/bash
-# Unpacks the files of a release that are for this machine, and starts them.
+# Unpacks the files of a release that are for this machine, and starts them. On Linux it also runs get.sh, as root and
+# with --help, so it installs nothing.
 #   .github/scripts/release-smoke.sh <folder with the files> <version> <commit>
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -31,7 +32,23 @@ same "the version of the relay" "$(./agent-sign version)" "agent-sign $version+$
 same VERSION "$(cat VERSION)" "$version+$commit"
 for f in LICENSE THIRD_PARTY_LICENSES; do [ -s "$f" ] || die "$name has no $f"; done
 
-[ "$os" = darwin ] || exit 0
+if [ "$os" = linux ]; then
+  has_get "$version" || exit 0
+  # get <folder with the archive>: runs get.sh as people do, but with the archive of this folder.
+  # shellcheck disable=SC2024 # Everybody can read get.sh.
+  get() { sudo env AGENT_SIGN_GET_BASE="file://$1" TMPDIR="$T/tmp" sh -s -- --help <"$dir/get.sh" 2>&1; }
+  mkdir "$T/tmp" "$T/changed"
+  out=$(get "$dir") || die "get.sh ended with $?: $out"
+  [[ "$out" == *-no-pair* ]] || die "get.sh did not show the help of agent-sign setup: $out"
+  echo "ok: get.sh starts agent-sign setup"
+  cp "$dir/$name.tar.gz" "$T/changed/"
+  echo x >>"$T/changed/$name.tar.gz"
+  if out=$(get "$T/changed"); then die "get.sh took a changed archive: $out"; fi
+  [[ "$out" == *"wrong SHA-256"* && "$out" != *-no-pair* ]] || die "get.sh did not refuse a changed archive: $out"
+  echo "ok: get.sh refuses a changed archive"
+  [ -z "$(ls -A "$T/tmp")" ] || die "get.sh left files in its temporary folder"
+  exit 0
+fi
 # Go signs only for Apple silicon, where macOS starts nothing without a signature.
 if [ "$arch" = arm64 ]; then
   codesign --verify --strict agent-sign

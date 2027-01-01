@@ -100,7 +100,8 @@ public struct UnexpectedHelp: Equatable {
     /// The log of the relay names the account and the program of each request.
     static let whoAsked = "sudo journalctl -u agent-sign -n 50"
     /// Also in the file of a user that has no authorized_keys of its own.
-    static let findKeyLine = "sudo grep -rns cert-authority /root/.ssh /home/*/.ssh /etc/ssh"
+    /// Root expands the `*`: the owner often cannot look into the folder of another user.
+    static let findKeyLine = "sudo sh -c 'grep -rns cert-authority /root/.ssh /home/*/.ssh /etc/ssh'"
     static let sessions = "sudo ss -tnp state established '( sport = :22 )'"
     static let endSession = "sudo kill <pid>"
 }

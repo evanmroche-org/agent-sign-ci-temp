@@ -36,6 +36,7 @@ final class GitCardSamples: SampleSet {
             .card("card.git.tagtype") { SampleCard(R.git(R.tagText("fixtures", "The files of the test.", type: "tree"))) },
             .card("card.git.emoji") { SampleCard(R.commit("Fix the pod timer drift\n\nA mark\u{FE0F} that does nothing, and one\u{FE0F} more. 🚀")) },
             .card("card.git.release", ends: ["I expect a release"]) { SampleCard(R.commit("Agent Sign release: 1.4.0"), left: 47) },
+            .card("card.git.forwarded", ends: ["I expect a forwarded agent"]) { SampleCard(R.commit(change: R.forward)) },
             .card("card.git.longsubject") {
                 SampleCard(R.git(R.commitText(Self.longSubject, parents: 2, extra: "mergetag object \(R.objectID)\n type commit\n")), left: 44)
             },
@@ -112,12 +113,15 @@ final class LoginCardSamples: SampleSet {
         [
             .card("card.login.trusted", ends: ["Claude Code"]) { SampleCard(R.login()) { $0.hasKeyboard = true } },
             .card("card.login.details", details: true, ends: ["ssh deploy@web-01"]) { SampleCard(R.login(), left: 39) },
-            .card("card.login.hostcheck", details: true, ends: ["own proof"]) {
+            .card("card.login.hostcheck", details: true, ends: ["your login key"]) {
                 SampleCard(R.login("gitlab.com", user: "git", command: "ssh git@gitlab.com", hostbound: false, named: false), left: 50)
             },
             .card("card.login.hostcheck.changed") { SampleCard(R.login(hostbound: false)) },
             .card("card.login.unknown", ends: ["db-02"]) { SampleCard(Self.unknown(), left: 51) },
             .card("card.login.unknown.noname") { SampleCard(Self.unknown(nil), left: 51) },
+            .card("card.login.unknown.hostcheck", ends: ["never name it"]) {
+                SampleCard(R.login(nil, user: "git", command: "ssh git@gitlab.com", hostbound: false), left: 51)
+            },
             .card("card.login.unknown.on") {
                 SampleCard(Self.unknown(), left: 37) {
                     $0.choices.set(.unknownHost, true)
@@ -166,6 +170,7 @@ final class AccessCardSamples: SampleSet {
             .card("card.access.phone.4h", ends: ["I want 4 hours of access"]) { access(4 * 3600, left: 43) },
             .card("card.access.phone.8h", ends: ["I want 8 hours of access"]) { access(8 * 3600, left: 40) },
             .card("card.access.phone.8h.on") { access(8 * 3600, left: 33, on: .access8h) },
+            .card("card.access.phone.forwarded", ends: ["Approve for 15 min"]) { SampleCard(R.access(change: R.forward)) },
         ]
     }
 }

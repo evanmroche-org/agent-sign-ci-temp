@@ -28,7 +28,8 @@ public struct SSHCertCheck: RequestCheck {
             return review.refuse(.renamed(ShownText.clean(r.relay, max: 64)))
         }
         review.facts = .access(.init(fingerprint: subject.fingerprint,
-                                     principal: SSHCertificate.principal(relay: review.relayName)))
+                                     principal: SSHCertificate.principal(relay: review.relayName),
+                                     forwarded: r.cameThroughForwardedAgent))
         review.status = .approvable
     }
 

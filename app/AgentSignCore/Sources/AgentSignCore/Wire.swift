@@ -52,7 +52,8 @@ public struct SSHReader {
         return s
     }
 
-    /// An mpint as unsigned big-endian bytes with no leading zeros. Negative values are refused.
+    /// An mpint as unsigned big-endian bytes with no leading zeros. Negative values are refused. More zeros in front
+    /// are fine, as in OpenSSH: a server can write a signature so. `SSHPublicKey` is stricter.
     public mutating func mpint() throws -> Data {
         let d = [UInt8](try string())
         if let first = d.first, first & 0x80 != 0 { throw WireError("negative mpint") }

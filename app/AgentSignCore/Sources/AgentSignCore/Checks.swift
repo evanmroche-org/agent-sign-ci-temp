@@ -106,6 +106,15 @@ public enum RequestFacts: Equatable {
     case login(LoginFacts)
     case git(GitFacts)
     case access(AccessFacts)
+
+    /// True when an agent on the path was forwarded.
+    var forwarded: Bool {
+        switch self {
+        case .login(let f): return f.forwarded
+        case .git(let f): return f.forwarded
+        case .access(let f): return f.forwarded
+        }
+    }
 }
 
 public struct LoginFacts: Equatable {
@@ -185,12 +194,14 @@ public struct GitFacts: Equatable {
     public var remoteHidden: Bool
     /// The same for the same content with other dates, so a second try is known again.
     public var contentID: String
+    public var forwarded = false
 }
 
 public struct AccessFacts: Equatable {
     /// The key that gets the certificate.
     public var fingerprint: String
     public var principal: String
+    public var forwarded = false
 }
 
 /// What a device keeps about a trusted host key, next to its name. Every field can be unknown.
@@ -290,6 +301,9 @@ extension SignRequest {
         guard id.utf8.count == 22, let b = Data(base64URL: id) else { return false }
         return b.count == 16 && b.base64URL == id
     }
+
+    /// True when an agent was forwarded anywhere in the chain: each hop could have asked.
+    var cameThroughForwardedAgent: Bool { binds?.contains { $0.forwarding } == true }
 
     /// True when `later` is this request with, at most, another state and result. The relay sets
     /// every other field once, so any other change on a request that is on the screen is refused.

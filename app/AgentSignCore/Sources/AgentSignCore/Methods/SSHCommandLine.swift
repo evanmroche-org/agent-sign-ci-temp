@@ -98,7 +98,9 @@ public struct SSHCommandLine: Equatable, Sendable {
 
     /// The value of `-o`. True: it is known, and it does nothing that the owner should know.
     private mutating func takes(_ option: Substring, user: String) -> Bool {
-        let parts = option.split(separator: "=", maxSplits: 1), name = parts[0].lowercased()
+        // "=" alone has no part.
+        let parts = option.split(separator: "=", maxSplits: 1)
+        guard let name = parts.first?.lowercased() else { return false }
         let isOff = parts.count == 2 && ["no", "none", "false"].contains(parts[1].lowercased())
         if let o = Self.openNames[name], !isOff { openings.insert(o) }
         guard parts.count == 2 else { return false }

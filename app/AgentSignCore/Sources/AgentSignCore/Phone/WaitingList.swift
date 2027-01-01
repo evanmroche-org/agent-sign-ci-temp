@@ -34,6 +34,8 @@ public struct WaitingRequest: Equatable, Identifiable {
 public struct WaitingList: Equatable {
     /// How long an ended row stays with its result.
     static let endStays: TimeInterval = 5
+    /// The most requests of one relay. The checks run on the main thread, so one relay must not hold up the others.
+    static let mostOfOneRelay = 64
 
     public private(set) var items: [WaitingRequest] = []
     /// What the last checks compared with, by rk.
@@ -55,7 +57,8 @@ public struct WaitingList: Equatable {
         let old = items.filter { $0.relay.rk == relay.rk }
         // A relay that lists one ID twice gets one row.
         var seen: Set<String> = []
-        let requests = list.filter { seen.insert($0.id).inserted }
+        // `seen` has all of them: one that is only left out did not end.
+        let requests = list.filter { seen.insert($0.id).inserted }.sorted { ($0.created, $0.id) < ($1.created, $1.id) }.prefix(Self.mostOfOneRelay)
         var new: [WaitingRequest] = []
         // The context reads the keychain, so not for each empty list.
         if !requests.isEmpty {

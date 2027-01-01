@@ -1,0 +1,77 @@
+#!/bin/sh
+# Sets up Agent Sign @VERSION@ on a Linux server. https://github.com/evanmroche/agent-sign
+#   curl -fsSL https://github.com/evanmroche/agent-sign/releases/latest/download/get.sh | sudo sh
+#   curl -fsSL https://github.com/evanmroche/agent-sign/releases/latest/download/get.sh | sudo sh -s -- --help
+# It downloads this version into a temporary folder, checks its SHA-256, and runs "agent-sign setup" from there.
+# All arguments go to "agent-sign setup". This script itself installs nothing, and removes the folder at the end.
+set -eu
+
+version=@VERSION@
+sha256_amd64=@SHA256_AMD64@
+sha256_arm64=@SHA256_ARM64@
+repo=https://github.com/evanmroche/agent-sign
+# Only for tests: another place for the download. The SHA-256 must be the same.
+base=${AGENT_SIGN_GET_BASE:-$repo/releases/download/v$version}
+
+stop() { printf '%s\n' "$*" >&2; exit 1; }
+
+main() {
+  [ "$(uname -s)" = Linux ] || stop "This script is for a Linux server. For a Mac, see $repo."
+
+  if [ "$(id -u)" != 0 ]; then
+    again="curl -fsSL $repo/releases/latest/download/get.sh | sudo sh"
+    [ $# = 0 ] || again="$again -s --"
+    for arg; do again="$again '$(printf '%s' "$arg" | sed "s/'/'\\\\''/g")'"; done
+    stop "This script needs root. Run: $again"
+  fi
+
+  [ -d /run/systemd/system ] ||
+    stop "systemd does not run here, and the relay needs it. Use a server or a virtual machine with systemd."
+
+  case "$(uname -m)" in
+    x86_64) arch=amd64 sha256=$sha256_amd64 ;;
+    aarch64) arch=arm64 sha256=$sha256_arm64 ;;
+    *) stop "Agent Sign has no release for the processor $(uname -m). It needs x86_64 or aarch64." ;;
+  esac
+
+  missing='' packages=''
+  for tool in curl tar gzip sha256sum mktemp; do
+    command -v "$tool" >/dev/null 2>&1 && continue
+    missing="$missing $tool"
+    case "$tool" in sha256sum | mktemp) packages="$packages coreutils" ;; *) packages="$packages $tool" ;; esac
+  done
+  [ -z "$missing" ] || stop "Missing here:$missing. Install with one of these, then run this script again:
+  apt-get install$packages
+  dnf install$packages"
+
+  dir=''
+  trap '[ -z "$dir" ] || rm -rf "$dir"' EXIT
+  trap 'exit 130' HUP INT TERM
+  # Some servers let no program start from /tmp. So try it with a small file first.
+  for parent in "${TMPDIR:-/tmp}" /var/tmp; do
+    dir=$(mktemp -d "$parent/agent-sign.XXXXXX") || continue
+    echo '#!/bin/sh' >"$dir/try" && chmod 0700 "$dir/try" && "$dir/try" 2>/dev/null && break
+    rm -rf "$dir"
+    dir=''
+  done
+  [ -n "$dir" ] || stop "No program can start from ${TMPDIR:-/tmp} or /var/tmp. Name a folder that allows it:
+  put 'sudo env TMPDIR=/root sh' in place of 'sudo sh'."
+
+  name=agent-sign-$version-linux-$arch
+  echo "Downloading Agent Sign $version"
+  curl -fsSL --retry 3 "$base/$name.tar.gz" >"$dir/download" ||
+    stop "Cannot download $base/$name.tar.gz. Check the network and the free disk space, then run this script again."
+  [ "$(sha256sum <"$dir/download")" = "$sha256  -" ] ||
+    stop "The download has the wrong SHA-256, so nothing was started. Run this script again. If it stays wrong, do not use it."
+  tar -xzf "$dir/download" -C "$dir" || stop "Cannot unpack the download. Check the free disk space in $dir."
+
+  # In "curl | sh", the input is this script. So the answers must come from the terminal.
+  input=/dev/null
+  if (exec </dev/tty) 2>/dev/null; then input=/dev/tty; fi
+  # From here on, setup decides what Ctrl-C does. Its exit code is the exit code of this script.
+  trap : HUP INT TERM
+  "$dir/$name/agent-sign" setup "$@" <"$input"
+}
+
+# The braces make a script that is cut off do nothing.
+{ main "$@"; }

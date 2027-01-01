@@ -82,9 +82,18 @@ command -v flock >/dev/null 2>&1 || die "no flock (package util-linux)"
 exec 9>>"$ctl.lock"
 flock -w 150 9 || die "another agent-sign-unlock for $HOST is still running"
 
-if ssh_ -O check "$HOST" 2>/dev/null; then
+if err=$(ssh_ -o LogLevel=ERROR -o ConnectTimeout=10 -O check "$HOST" 2>&1); then
   echo "Already unlocked. Run agent-sign-lock first to start a new window."
   exit 0
+fi
+# A master that was killed leaves its socket. With it, ssh would log in after the approval, but share
+# nothing. Only a socket that nobody listens on refuses the connection, so a live master stays.
+if [ -S "$ctl" ]; then
+  # After a time limit, ssh also tries the server itself. So only the last line, about the socket, counts.
+  case $(printf '%s\n' "$err" | tr -d '\r' | tail -n 1) in
+    "Control socket connect("*"): Connection refused") rm -f "$ctl" ;;
+    *) die "the open connection to $HOST does not answer: $err" ;;
+  esac
 fi
 
 # The window closes after $1 seconds even when the master is busy.
@@ -129,4 +138,4 @@ ssh_ -o ControlMaster=yes -o ControlPersist="${secs}s" -o IdentityAgent=none -o 
 rm -rf "$dir"
 arm_autolock "$secs"
 ssh_ -O check "$HOST"
-echo "Unlocked until $(date -d "@$until" '+%H:%M'). Run agent-sign-lock to close it sooner."
+echo "Unlocked until $(date -d "@$until" '+%H:%M'). Run agent-sign-lock to close the connection sooner."

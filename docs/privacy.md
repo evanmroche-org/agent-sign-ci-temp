@@ -20,7 +20,8 @@ The app has no AI in it and sends nothing to an AI service. The agents run on yo
 - Your private keys. They are in the Secure Enclave, and nobody can copy them out.
 - The list of your relays, the hosts that you trust, and your settings.
 - The history of your requests, up to 500 entries. An entry can hold names of hosts and users, commit messages,
-  and commands. It leaves the iPhone only when you share it.
+  and commands. It leaves the iPhone only when you share it, or in a backup of the iPhone. With iCloud Backup on,
+  Apple stores that backup.
 
 The camera reads the pairing code. The app does not keep or send a picture. iOS does the Face ID check, and the app
 gets only the result.

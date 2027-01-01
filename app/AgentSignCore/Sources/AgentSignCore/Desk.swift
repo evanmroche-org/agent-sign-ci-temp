@@ -1200,7 +1200,8 @@ public final class DeskKeyManager: @unchecked Sendable {
         public var problem: String?
         /// The same, when the relay answered or could not be reached.
         public var trouble: RelayTrouble?
-        /// The relay still has this Mac on its list, as far as this Mac knows.
+        /// The relay can still have this Mac on its list. With the trouble `unpaired`, it says that it does not. But a
+        /// call that lost its signature on the way gets the same answer.
         public var staysThere: Bool
         /// The command for the relay's machine. nil: this Mac does not know its name there.
         public var command: String? { relay.device.map(DeviceName.unpairCommand) }
@@ -1226,8 +1227,7 @@ public final class DeskKeyManager: @unchecked Sendable {
         } catch {
             out.problem = "\(error)"
             out.trouble = (error as? RelayError).map { RelayTrouble($0, relay: relay.name) }
-            // A relay that does not know this Mac has nothing to remove.
-            out.staysThere = out.trouble != .unpaired && out.trouble != .removedNotSaved
+            out.staysThere = out.trouble != .removedNotSaved
         }
         try store.updateRelays { $0.filter { $0.rk != relay.rk } }
         try? store.updateData { $0.relays[relay.rk] = nil }
@@ -1239,7 +1239,9 @@ public final class DeskKeyManager: @unchecked Sendable {
     public func forget(_ relay: Relay) async throws -> String {
         let r = try await remove(relay)
         guard let why = r.problem else { return "forgot \(relay.name). The relay removed this device." }
-        let failed = "forgot \(relay.name), but the relay did not remove this device (\(why)). On the relay's machine, run: "
+        let failed = r.trouble == .unpaired
+            ? "forgot \(relay.name). The relay says that this device is not on its list. To be sure, on the relay's machine, run: "
+            : "forgot \(relay.name), but the relay did not remove this device (\(why)). On the relay's machine, run: "
         if let command = r.command { return failed + command }
         return failed + "sudo agent-sign devices. Find this Mac in the list (its name can be \(store.device)), then run: sudo agent-sign unpair <its name in the list>"
     }
@@ -1431,44 +1433,59 @@ final class Poke: @unchecked Sendable {
     }
 }
 
-/// Gives the screen to one card at a time. The card that expires first goes first, and a refused
-/// request waits for every other one.
+/// Gives the screen to one card at a time. The relays take turns: the one whose last card is the oldest goes first, so
+/// a relay with many short requests keeps no other one away. Of the requests of one relay, the one that expires first
+/// goes first. A refused request waits for every other one.
 actor CardTurn {
     private struct Waiter {
         let id: Int
         let expires: Date
         let isRefused: Bool
+        let relay: String
         let resume: CheckedContinuation<Void, Never>
     }
 
     private var busy = false
     private var next = 0
     private var waiters: [Waiter] = []
+    /// The rk of the relay that has the turn.
+    private var holder = ""
+    /// The number of the last card of each relay.
+    private var served: [String: Int] = [:], cards = 0
 
     /// Waits for the turn. The caller must call `release`. Returns true when it had to wait.
     @discardableResult
-    func acquire(expires: Date, isRefused: Bool = false) async -> Bool {
+    func acquire(relay: String, expires: Date, isRefused: Bool = false) async -> Bool {
         if !busy {
             busy = true
+            holder = relay
             return false
         }
         next += 1
         let id = next
-        await withCheckedContinuation { waiters.append(Waiter(id: id, expires: expires, isRefused: isRefused, resume: $0)) }
+        await withCheckedContinuation { waiters.append(Waiter(id: id, expires: expires, isRefused: isRefused, relay: relay, resume: $0)) }
         return true
     }
 
-    func release() {
+    /// `neverShown`: the time was over before the turn came. This took no time, so the relay keeps its place.
+    func release(neverShown: Bool = false) {
+        if !neverShown {
+            cards += 1
+            served[holder] = cards
+        }
         // The turn passes straight to the next waiter: `busy` stays true.
         guard let i = waiters.indices.min(by: { a, b in
             let (x, y) = (waiters[a], waiters[b])
             if x.isRefused != y.isRefused { return y.isRefused }
-            return (x.expires, x.id) < (y.expires, y.id)
+            let (last, other) = (served[x.relay] ?? 0, served[y.relay] ?? 0)
+            return last != other ? last < other : (x.expires, x.id) < (y.expires, y.id)
         }) else {
             busy = false
             return
         }
-        waiters.remove(at: i).resume.resume()
+        let w = waiters.remove(at: i)
+        holder = w.relay
+        w.resume.resume()
     }
 }
 
@@ -1494,7 +1511,7 @@ public struct DeskEvent: Equatable, Sendable {
     public let outcome: Outcome?
 
     public init(_ line: String, _ outcome: Outcome? = nil) {
-        self.line = line
+        self.line = DeskLog.line(line)
         self.outcome = outcome
     }
 }
@@ -1707,8 +1724,9 @@ public final class DeskSigner: @unchecked Sendable {
             }
         } catch {
             if (error as? RelayError)?.unreachable == true { throw error }
-            if refused?.1 != "\(error)" { log("\(relay.name): presence not sent (\(error))") }
-            locked { $0.presenceRefused[relay.rk] = (Date().addingTimeInterval(10), "\(error)") }
+            let kind = Self.kind(error, relay)
+            if refused?.1 != kind { log("\(relay.name): presence not sent (\(error))") }
+            locked { $0.presenceRefused[relay.rk] = (Date().addingTimeInterval(10), kind) }
         }
     }
 
@@ -1815,8 +1833,8 @@ public final class DeskSigner: @unchecked Sendable {
             let unreachable = (error as? RelayError)?.unreachable == true
             locked { s in
                 s.reachable[relay.rk] = false
-                // A relay can be off for days. The text of a network error changes between tries.
-                let what = unreachable ? "unreachable" : "\(error)", now = Date()
+                // A relay can be off for days.
+                let what = Self.kind(error, relay), now = Date()
                 let last = s.pollErrors[relay.rk]
                 if last?.what != what || now.timeIntervalSince(last?.at ?? now) >= pollErrorEvery {
                     s.pollErrors[relay.rk] = (what, now)
@@ -1845,6 +1863,17 @@ public final class DeskSigner: @unchecked Sendable {
             })
         }
         return tasks
+    }
+
+    /// What makes an error news for the log. The text of a network error changes between tries, and a relay chooses the
+    /// text of its errors. So a text that this app does not know is no news by itself.
+    private static func kind(_ error: Error, _ relay: Relay) -> String {
+        guard let e = error as? RelayError else { return error is DecodingError ? "not readable" : "\(error)" }
+        if e.unreachable { return "unreachable" }
+        switch RelayTrouble(e, relay: relay.name) {
+        case .other, .updaterBroken, .keyHeld: return "other"
+        case let t: return "\(t)"
+        }
     }
 
     /// Keeps the last answer and the last error of a relay. The disk gets only what is news.
@@ -1899,7 +1928,10 @@ public final class DeskSigner: @unchecked Sendable {
                 // clocks of the Mac and the relay can differ by more than the time a request has.
                 // The relay may end the request earlier. The card's watcher sees that.
                 let window = min(max(0, TimeInterval(r.expires) - TimeInterval(r.created)), Self.maxCardTime)
-                var v = s.seen[k] ?? Seen(rk: relay.rk, first: now, deadline: now.addingTimeInterval(window))
+                // Beyond this time, the relay cannot have it open: the clocks may not differ more. So this is an old answer.
+                let last = Date(timeIntervalSince1970: TimeInterval(r.expires) + TimeLeft.clockLimit)
+                guard s.seen[k] != nil || last > now else { continue }
+                var v = s.seen[k] ?? Seen(rk: relay.rk, first: now, deadline: min(now.addingTimeInterval(window), last))
                 guard v.phase == .waiting, active < Self.maxActivePerRelay else { continue }
                 active += 1
                 v.phase = .active
@@ -1959,7 +1991,7 @@ public final class DeskSigner: @unchecked Sendable {
             case .done(var e, _):
                 s.seen[k]?.phase = .done
                 if s.seen[k]?.signed != nil, e.outcome != .approved, e.outcome != .approvedElsewhere {
-                    e = DeskEvent("\(e.line). A signature had left this Mac, so it may have been used", e.outcome)
+                    e = DeskEvent("\(DeskLog.line(e.line, max: 900)). A signature had left this Mac, so it may have been used", e.outcome)
                 }
                 s.events.append(e)
             case .retry(let line):
@@ -2077,11 +2109,16 @@ public final class DeskSigner: @unchecked Sendable {
         defer { removeWaiting(job.id) }
         var trouble: SignTrouble?
         while true {
-            let waited = await turn.acquire(expires: seen.deadline, isRefused: review.refusal != nil)
+            let waited = await turn.acquire(relay: relay.rk, expires: seen.deadline, isRefused: review.refusal != nil)
+            // The owner can have removed the relay while this request waited.
+            guard isPaired(relay) else {
+                await turn.release(neverShown: true)
+                return .done(DeskEvent("\(tag): the relay was removed", .ended), note(.noAnswer))
+            }
             setOpen(job.id)
             let end = await showCard(job, trouble: trouble, waited: waited)
             setOpen(nil)
-            await turn.release()
+            if case .neverShown = end { await turn.release(neverShown: true) } else { await turn.release() }
             // The owner can have trusted the host on the card, or the host key was revoked since then.
             let after = self.review(fresh, seen: seen, relay: relay)
             if review.refusal == nil, after.unknownHostKey != review.unknownHostKey || after.refusal != nil { review = after }
@@ -2089,6 +2126,10 @@ public final class DeskSigner: @unchecked Sendable {
 
             switch end {
             case .signed(let sig, let more, let seconds):
+                guard isPaired(relay) else {
+                    self.show(job, review, .ended(.deviceRemoved))
+                    return .done(DeskEvent("\(tag): the relay was removed", .ended), note(.noAnswer))
+                }
                 let until = seconds == nil ? nil : SSHCertificate.end(of: sig)
                 let id = GitObjectID.of(fresh, signature: sig)
                 func show(_ p: RequestPhase) { self.show(job, review, p, picked: seconds, until: until, signedID: id) }
@@ -2368,10 +2409,14 @@ public final class DeskSigner: @unchecked Sendable {
         return ended.value.map { .ended($0) } ?? end
     }
 
+    /// False after the owner removed the relay here. Nothing gets signed for it then.
+    private func isPaired(_ relay: Relay) -> Bool { store.relays.contains { $0.rk == relay.rk } }
+
     private enum Look { case open, changed, ended(RequestEnd) }
 
     /// What the relay says about the request now, or nil when it does not say.
     private func look(_ job: Job) async -> Look? {
+        guard isPaired(job.relay) else { return .ended(RequestEnd(why: "the relay was removed", phase: .ended(.deviceRemoved))) }
         do {
             let now = try await job.client.fetch(job.r.id).request()
             guard now.id == job.r.id else { return nil }

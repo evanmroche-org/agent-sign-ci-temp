@@ -128,7 +128,7 @@ public struct RelayClient {
         /// What to tell the owner when the relay speaks a newer protocol than this app. The pairing
         /// is good: a relay also accepts the apps of the release before it.
         public var updateNotice: String? {
-            (protocolNumber ?? 1) > RelayClient.protocolNumber ? RelayClient.newerText(relay) : nil
+            (protocolNumber ?? 1) > RelayClient.protocolNumber ? RelayClient.newerText(ShownText.clean(relay, max: 100)) : nil
         }
         enum CodingKeys: String, CodingKey { case relay, rk, bodySHA256 = "body_sha256", protocolNumber = "protocol", push }
     }
@@ -280,7 +280,7 @@ public struct RelayClient {
     /// the relay takes this device's calls. An answer recorded earlier can pass that, so the
     /// relay must also prove its key.
     public func problem() async -> String? {
-        do { _ = try await pending() } catch { return "\(error)" }
+        do { _ = try await pending() } catch { return ShownText.clean("\(error)", max: 500) }
         return await provesKey() ? nil : "\(relay.name) did not prove its key there"
     }
 
@@ -308,7 +308,7 @@ public struct RelayClient {
     public static func lastRoute(_ rk: String) -> Route? { RouteMemory.shared.last(rk) }
 
     /// This device's clock minus the relay's, from the `Date` header of the last answer that the
-    /// relay signed. The header itself is not signed, so use it only for a time on the screen.
+    /// relay signed. The header itself is not signed, so give it only to `TimeLeft`, which limits it.
     public static func clockAhead(_ rk: String) -> TimeInterval? { RouteMemory.shared.clockAhead(rk) }
 
     private static let httpDate: DateFormatter = {
@@ -461,7 +461,9 @@ public struct RelayClient {
             if failure?.error == "unauthorized", let n = failure?.protocolNumber, n > Self.protocolNumber {
                 throw RelayError(Self.newerText(relay.name), status: http.statusCode)
             }
-            var e = RelayError(failure?.error ?? "HTTP \(http.statusCode)", status: http.statusCode,
+            // The relay chooses this text, and it goes to logs and terminals. The first cut saves work on a very long one.
+            let said = failure?.error.map { ShownText.clean(String($0.unicodeScalars.prefix(1000)), max: 500) }
+            var e = RelayError(said ?? "HTTP \(http.statusCode)", status: http.statusCode,
                                current: http.statusCode == 409 ? try? signed.request() : nil)
             e.usedNonce = resent && http.statusCode == 401
             throw e

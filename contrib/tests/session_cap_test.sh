@@ -1,23 +1,41 @@
 #!/bin/bash
 # Tests agent-sign-session-cap against a real sshd and real SSH connections. journalctl is a
-# stand-in that serves sshd's own log with time stamps and honours --since.
+# stand-in that serves sshd's own log with time stamps, and honours --since and the matches.
 # SLOW=1 also holds a login back for two minutes, as a client can when LoginGraceTime allows it.
 # shellcheck disable=SC1091,SC2154  # lib.sh, and the names that it and connect() set
 . "$(dirname "$0")/lib.sh"
 
 copy "$contrib/host/agent-sign-session-cap"
-# The file shift moves the time stamps of the log, no-log empties it, old.log has lines that come
-# before it, and age makes each connection older.
+# The file age makes each connection older: the process that starts "now" starts later.
+sed -i "s|^now_ticks=\$(proc_start self)|now_ticks=\$((\$(proc_start self) + hz * \$(cat '$T/age' 2>/dev/null \|\| echo 0)))|" "$T/bin/agent-sign-session-cap"
+eq "the test can set the age" "$(grep -c "^now_ticks=.*$T/age" "$T/bin/agent-sign-session-cap")" 1
+# The file shift moves the time stamps of the log, no-log empties it, and old.log has lines that come
+# before it. The file fields has the values of _UID, _COMM, _SYSTEMD_UNIT, and _SYSTEMD_SLICE for each line.
+fields() { echo "$*" >"$T/fields"; }
+fields 0 sshd ssh.service system.slice
 stub journalctl <<J
 #!/bin/bash
 [ ! -e "$T/journal-fails" ] || { echo "journalctl: stand-in failure" >&2; exit 1; }
 [ ! -e "$T/no-log" ] || exit 0
-[ ! -e "$T/own-units" ] || [[ "\$*" = *" + _UID=0 _SYSTEMD_SLICE=system-ssh.slice "* ]] || exit 0
-since=0; upto=99999999999; unix=0
+read -r uid comm unit slice <"$T/fields"
+declare -A field=([_UID]=\$uid [_COMM]=\$comm [_SYSTEMD_UNIT]=\$unit [_SYSTEMD_SLICE]=\$slice) group=()
+since=0; upto=99999999999; unix=0; found=0
+# In a group, each field must have one of its values. A + starts another group.
+end_group() { [ "\${#group[@]}" = 0 ] || [[ " \${group[*]} " = *" no "* ]] || found=1; group=(); }
 while [ \$# -gt 0 ]; do
-  case "\$1" in --since) since=\${2#@}; shift ;; --until) upto=\${2#@}; shift ;; short-unix) unix=1 ;; esac
+  case "\$1" in
+    --since) since=\${2#@}; shift ;; --until) upto=\${2#@}; shift ;;
+    -o) [ "\$2" != short-unix ] || unix=1; shift ;;
+    +) end_group ;;
+    _UID=*|_COMM=*|_SYSTEMD_UNIT=*|_SYSTEMD_SLICE=*)
+      k=\${1%%=*}
+      if [ "\${field[\$k]}" = "\${1#*=}" ]; then group[\$k]=yes; else group[\$k]=\${group[\$k]:-no}; fi ;;
+    *) echo "journalctl: the stand-in does not know \$1" >&2; exit 1 ;;
+  esac
   shift
 done
+end_group
+[ "\$found" = 1 ] || exit 0
 shift=\$(cat "$T/shift" 2>/dev/null || echo 0)
 while IFS= read -r l; do
   t=\${l%% *}; t=\$((\${t%.*} + shift))
@@ -25,12 +43,8 @@ while IFS= read -r l; do
   if [ "\$unix" = 1 ]; then printf '%s.000000 %s\n' "\$t" "\${l#* }"; else printf '%s\n' "\${l#*: }"; fi
 done < <(cat "$T/old.log" 2>/dev/null; cat "$T/sshd.log")
 J
-stub ps <<J
-#!/bin/bash
-a=\$(/bin/ps "\$@") || exit
-[[ "\$*" != *etimes* ]] || a=\$((a + \$(cat "$T/age" 2>/dev/null || echo 0)))
-echo "\$a"
-J
+# ps as an older one is in a container: each process looks new.
+printf '#!/bin/sh\necho 0\n' | stub ps
 stub ss <<J
 #!/bin/bash
 [ ! -e "$T/ss-fails" ] || exit 1
@@ -77,7 +91,7 @@ newkey() { ssh-keygen -q -t ed25519 -N '' -C '' -f "$T/$1"; }
 for k in window many busy; do newkey $k; done
 
 echo "== a certificate window"
-cert "$T/window" 8 reqWindow
+cert "$T/window" 20 reqWindow
 connect w "$T/window"
 until_w=$(grep -o 'req=reqWindow until=[0-9]*' "$T/sshd.log" | tail -n 1 | sed 's/.*=//')
 out=$(cap)
@@ -88,8 +102,23 @@ grep ': Accepted ' "$T/sshd.log" | tail -n 1 |
   sed -e "s/^[0-9]*/$((now - 60))/" -e 's/req=[^ ]*/req=reqEarlier/' -e "s/until=[0-9]*/until=$((now - 30))/" >"$T/old.log"
 has "the earlier line is a login from this port" "$(cat "$T/old.log")" "^$((now - 60))\..* port $port_w ssh2: .*req=reqEarlier until=$((now - 30)) "
 has "an earlier login from the same port does not count" "$(cap --dry-run)" "^keep: 127\.0\.0\.1:$port_w .* until $(date -d "@$until_w" +%H:%M)$"
+# A line for the same port from a process that is not the sshd of this connection.
+grep ': Accepted ' "$T/sshd.log" | tail -n 1 |
+  sed -e 's/sshd\[[0-9]*\]/sshd[999999999]/' -e "s/until=[0-9]*/until=$((now - 30))/" >"$T/old.log"
+has "the other line names another process" "$(cat "$T/old.log")" "^[0-9.]+ host sshd\[999999999\]: Accepted .* port $port_w ssh2: .* until=$((now - 30)) "
+has "a line of another process does not count" "$(cap --dry-run)" "^keep: 127\.0\.0\.1:$port_w .* until $(date -d "@$until_w" +%H:%M)$"
 rm "$T/old.log"
-sleep 8
+# journald can file the line under the login session, not under the unit of sshd.
+for comm in sshd sshd-session; do
+  fields 0 $comm session-7.scope user-1000.slice
+  has "a line of $comm in a login session counts" "$(cap --dry-run)" "^keep: 127\.0\.0\.1:$port_w .* until "
+done
+fields 1000 sshd session-7.scope user-1000.slice
+has "a line of a normal user does not count" "$(cap --dry-run)" "^keep: 127\.0\.0\.1:$port_w .*not logged in yet"
+fields 0 logger session-7.scope user-1000.slice
+has "a line of another program does not count" "$(cap --dry-run)" "^keep: 127\.0\.0\.1:$port_w .*not logged in yet"
+fields 0 sshd ssh.service system.slice
+while [ "$(date +%s)" -le "$until_w" ]; do sleep 0.5; done
 out=$(cap --dry-run)
 has "--dry-run names it" "$out" "^DRY RUN would end: 127\.0\.0\.1:$port_w "
 open "--dry-run ends nothing" "$pid_w"
@@ -106,6 +135,16 @@ closed "the connection is gone" "$pid_w"
 has "one ntfy message" "$(cat "$T/ntfy.log")" "Ended 1 SSH connection"
 eq "the URL is no argument of curl" "$(grep -c 127.0.0.1:1/t "$T/ntfy.log")" 0
 eq "curl reads the URL from its input" "$(cat "$T/ntfy.in")" 'url = "http://127.0.0.1:1/t"'
+
+echo "== the age comes from the start of the process"
+newkey aged; cert "$T/aged" 600 reqAged
+sed 's/^RELAY_NAME=.*/RELAY_NAME=/' "$T/cap.conf" >"$T/cap6.conf"
+echo MAX_AGE=8 >>"$T/cap6.conf"
+connect a "$T/aged"
+has "kept at first" "$(CONF=$T/cap6.conf cap)" "^keep: 127\.0\.0\.1:$port_a "
+sleep 9
+has "ended after MAX_AGE" "$(CONF=$T/cap6.conf cap)" "^ending: 127\.0\.0\.1:$port_a .*cap 0h00m"
+closed "it is gone" "$pid_a"
 
 echo "== a certificate of the pinned CA with another key ID"
 newkey odd
@@ -186,7 +225,7 @@ if command -v systemd-socket-activate >/dev/null; then
   sed -e '/^ListenAddress/d' -e "s/^Port .*/Port $port/" "$T/sshd_config" >"$T/sshd2_config"
   # One sshd for each connection. The sshd of Ubuntu 22.04 cannot take over the listener.
   systemd-socket-activate --accept --inetd -l "[::]:$port" "$SSHD" -i -e -f "$T/sshd2_config" 2>&1 |
-    while IFS= read -r l; do printf '%s host sshd[1]: %s\n' "$EPOCHREALTIME" "$l" >>"$T/sshd.log"; done &
+    log_lines "$port" &
   sleep 1
   echo "[127.0.0.1]:$port $(cat "$T/hostkey.pub")" >>"$T/known_hosts"
   sed "s/^PORT=.*/PORT=$port/" "$T/cap.conf" >"$T/cap4.conf"
@@ -195,10 +234,11 @@ if command -v systemd-socket-activate >/dev/null; then
   open "the connection is there" "$pid_z"
   has "the listener is dual-stack" "$(PATH=$PATH:/usr/sbin ss -tnH state established "( sport = :$port )")" "::ffff:127\.0\.0\.1\]:$port_z"
   sleep 3
-  touch "$T/own-units"   # each connection logs in a unit of its own
+  # Each connection logs in a unit of its own. The slice alone finds the line.
+  fields 0 - ssh@1-2.service system-ssh.slice
   has "ends its connections" "$(CONF=$T/cap4.conf cap)" "^ending: 127\.0\.0\.1:$port_z "
   closed "it is gone" "$pid_z"
-  rm "$T/own-units"
+  fields 0 sshd ssh.service system.slice
   port=$first
 fi
 

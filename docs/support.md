@@ -31,12 +31,13 @@ No server yet? Tap **Try the demo** in the app. It signs nothing and sends nothi
 ## Start
 
 1. In the app, tap **Make keys**.
-2. Install the relay on your server. The [guide](operations.md#first-install) has the steps. The app shows them under
-   **Install the relay**.
-3. On the server, run `sudo agent-sign pair`.
+2. Install the relay on your server with [one command](operations.md#install-with-one-command). It shows a code.
+   When the server has a relay already, `sudo agent-sign pair` shows one.
+3. Keep that code on the screen.
 4. In the app, tap **Scan the code**. The code works once, and for 10 minutes.
 5. Compare the name and the address. Then tap **Pair**.
-6. Connect your agent. The app shows the commands under **Show the commands**.
+6. Approve the test commit. The one command connects the agents that it finds. For another user of the server, run
+   `agent-sign connect` as that user.
 7. Install the public keys on your servers and on GitHub. The app shows how under **Install the keys**.
 
 ## Problems

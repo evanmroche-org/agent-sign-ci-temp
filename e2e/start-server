@@ -2,5 +2,11 @@
 # Runs sshd on the host container, and keeps its log as `journalctl -o short-unix` prints it.
 set -u
 /usr/sbin/sshd -D -e 2>&1 | while IFS= read -r l; do
-  printf '%s server sshd[1]: %s\n' "$EPOCHREALTIME" "$l" >> /var/log/sshd.log
+  at=$EPOCHREALTIME pid=1
+  # sshd -e prints no process ID, and the cap compares it. ss tells which sshd accepted the login.
+  if [[ "$l" =~ ^Accepted\ .*\ port\ ([0-9]+)\ ssh2 ]]; then
+    pid=$(ss -tnpH state established "( sport = :22 and dport = :${BASH_REMATCH[1]} )" |
+      grep -oE 'pid=[0-9]+' | cut -d= -f2 | sort -n | head -n 1)
+  fi
+  printf '%s server sshd[%s]: %s\n' "$at" "${pid:-1}" "$l" >> /var/log/sshd.log
 done

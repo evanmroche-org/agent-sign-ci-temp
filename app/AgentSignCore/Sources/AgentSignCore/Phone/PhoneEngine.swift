@@ -407,24 +407,26 @@ public final class PhoneEngine: ObservableObject {
         case removed
         /// The relay did it, but could not save it yet.
         case notSaved
-        /// It did not answer, so it still has this iPhone on its list.
+        /// It did not confirm the removal, so it can still have this iPhone on its list.
         case finishOnServer(command: String)
+        /// It says that it does not know this iPhone. That is so after an earlier removal. But a call that lost its
+        /// signature on the way gets the same answer, and then the iPhone is still on the list.
+        case notOnList(command: String)
     }
 
     /// Asks the relay to remove this iPhone, then removes the relay here, whatever it answered.
     public func remove(_ relay: Relay) async -> Removal {
         let rk = relay.rk
         guard Store.relay(rk: rk) != nil, removing.insert(rk).inserted else { return .removed }
-        let client = services.client(relay)
+        let client = services.client(relay), command = DeviceName.unpairCommand(relay.device ?? services.deviceName)
         var out = Removal.removed
         do {
             try await within(services.removeLimit, relay: relay.name) { try await client.removeDevice() }
         } catch {
             switch (error as? RelayError).map({ RelayTrouble($0, relay: relay.name) }) {
-            // It does not know this iPhone, so there is nothing to remove.
-            case .unpaired?: break
+            case .unpaired?: out = .notOnList(command: command)
             case .removedNotSaved?: out = .notSaved
-            default: out = .finishOnServer(command: DeviceName.unpairCommand(relay.device ?? services.deviceName))
+            default: out = .finishOnServer(command: command)
             }
         }
         Store.forget(relay)

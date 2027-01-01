@@ -400,7 +400,9 @@ public final class RequestController: ObservableObject {
     private func showTime() {
         guard let request, endedAt == nil else { return }
         let now = services.now()
-        let left = countsFromFirstSeen ? TimeLeft.sinceFirstSeen(request, first: firstSeen, now: now, limit: .infinity)
+        // An old answer can also say "still open", so this ends with the limit of the clocks.
+        let left = countsFromFirstSeen ? min(TimeLeft.sinceFirstSeen(request, first: firstSeen, now: now, limit: .infinity),
+                                             TimeLeft.untilExpiry(request, now: now, clockAhead: TimeLeft.clockLimit))
             : TimeLeft.untilExpiry(request, now: now, clockAhead: clockAhead ?? 0)
         guard left != state.timeLeft else { return }
         var s = state

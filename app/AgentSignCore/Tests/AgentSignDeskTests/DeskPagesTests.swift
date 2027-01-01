@@ -73,8 +73,13 @@ final class DeskPagesTests: XCTestCase {
         XCTAssertEqual(away?.sentence, "vm did not answer, so it still has this Mac on its list. Run this on vm:")
         XCTAssertEqual(away?.command, "sudo agent-sign unpair 'Ann'\\''s Mac'")
         XCTAssertEqual(rest(.clock, stays: true)?.sentence?.hasPrefix("vm did not remove this Mac"), true, "it did answer")
+        // The relay refused the call, or it had removed this Mac before.
+        let unknown = rest(.unpaired, stays: true)
+        XCTAssertEqual(unknown?.sentence, "vm says that this Mac is not on its list. To be sure, run this on vm. If it finds no such device, all is done:")
+        XCTAssertEqual(unknown?.command, "sudo agent-sign unpair 'Ann'\\''s Mac'")
         relay.device = nil
         XCTAssertEqual(rest(.notReached, stays: true)?.command, "sudo agent-sign devices")
+        XCTAssertEqual(rest(.unpaired, stays: true)?.command, "sudo agent-sign devices")
     }
 
     // MARK: Keys

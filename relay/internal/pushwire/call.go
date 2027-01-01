@@ -30,6 +30,15 @@ const (
 	HeaderAuth  = "Agent-Sign-Auth"
 )
 
+// The most pushes that the service takes for one ticket. A relay shares them out between its users.
+const (
+	ShortTime = 10 * time.Minute
+	Day       = 24 * time.Hour
+
+	TicketShort = 20  // in ShortTime
+	TicketDay   = 200 // in Day
+)
+
 // The values of "error" in an answer of the push service.
 const (
 	ErrorBadRequest  = "bad_request"  // 400
