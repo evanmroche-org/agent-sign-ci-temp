@@ -1,0 +1,46 @@
+name: go-cold
+on:
+  push:
+    branches: ["ci-perf/go-cold-*"]
+permissions:
+  contents: read
+jobs:
+  go:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        first: [none, old, race]
+        tests: [main, fast]
+        n: [1, 2, 3, 4]
+    env:
+      GOTOOLCHAIN: local
+      TMPDIR: /dev/shm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ matrix.tests == 'main' && '6a3bd3e6b29e88a398956766d50d8274abfb7b9c' || '29930e96d97388762d850a64b9220c7b02691c46' }}
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: relay/go.mod
+          cache: false
+      - name: Measure
+        working-directory: relay
+        env:
+          FIRST: ${{ matrix.first }}
+          WHAT: ${{ matrix.first }}-${{ matrix.tests }}-${{ matrix.n }}
+        run: |
+          s=$SECONDS
+          case $FIRST in
+            old) for os in linux darwin; do GOOS=$os go vet -tags e2e ./...; done
+              go install honnef.co/go/tools/cmd/staticcheck@v0.8.2
+              for os in linux darwin; do GOOS=$os "$(go env GOPATH)/bin/staticcheck" -tags e2e ./...; done ;;
+            race) go test -race -run '^$' ./... >/dev/null ;;
+          esac
+          f=$((SECONDS - s)) s=$SECONDS code=0
+          go test -race -shuffle=on -v ./... >all.log 2>&1 || code=$?
+          echo "RESULT $WHAT first $f tests $((SECONDS - s)) exit $code $(grep -E '^ok.*/(apns|connect|gateway|server)' all.log | awk '{print $2, $3}' | sed 's#.*/##' | tr '\n' ' ') $(grep -E '^--- .*TestCallsDuringAFlood' all.log)"
+          grep -A8 -E '^ *--- FAIL' all.log | head -40 || true
+          exit "$code"
