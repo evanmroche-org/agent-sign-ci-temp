@@ -26,6 +26,7 @@ import (
 
 // Apple gets an alert with fixed words, and only the blob comes from the relay.
 func TestPush(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	r := newRelay(e, token(1))
 	want(t, "push", r.call(t, e, nil), 200, "")
@@ -51,6 +52,7 @@ func TestPush(t *testing.T) {
 }
 
 func TestExpiresIsCut(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	now := e.clock.now().Unix()
 	r := newRelay(e, token(1))
@@ -68,6 +70,7 @@ func TestExpiresIsCut(t *testing.T) {
 
 // Each row of the table that a call itself can cause. Nothing of it reaches Apple.
 func TestRefusals(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	now := e.clock.now()
 	good := func() *relay { return newRelay(e, token(1)) }
@@ -181,6 +184,7 @@ func TestRefusals(t *testing.T) {
 }
 
 func TestClockAnswer(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	r := newRelay(e, token(1))
 	w := do(e, r.request(r.body(t, e, nil), testHost, e.clock.now().Add(-time.Hour)))
@@ -192,6 +196,7 @@ func TestClockAnswer(t *testing.T) {
 // The expiry comes from the clock of the relay too. So a slow relay must hear about its clock, and not that its
 // call is bad. Some of these calls are no failure either.
 func TestSlowClockIsNoBadRequest(t *testing.T) {
+	t.Parallel()
 	for _, slow := range []time.Duration{5 * time.Minute, day} {
 		e := newEnv(t)
 		r := newRelay(e, token(1))
@@ -206,6 +211,7 @@ func TestSlowClockIsNoBadRequest(t *testing.T) {
 }
 
 func TestOldTicketKeyStays(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, func(c *Config) { c.TicketKeys[8] = c.TicketKeys[7] })
 	r := newRelay(e, token(1))
 	want(t, "old key", r.call(t, e, nil), 200, "")
@@ -213,6 +219,7 @@ func TestOldTicketKeyStays(t *testing.T) {
 }
 
 func TestOff(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, func(c *Config) { c.Off = true })
 	want(t, "off", newRelay(e, token(1)).call(t, e, nil), 503, "off")
 	if w := do(e, httptest.NewRequest("GET", "/healthz", nil)); w.Code != 200 {
@@ -221,6 +228,7 @@ func TestOff(t *testing.T) {
 }
 
 func TestReplay(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	r := newRelay(e, token(1))
 	// The time of the call is as far ahead as it can be, so the call is good for 4 minutes.
@@ -251,6 +259,7 @@ func TestReplay(t *testing.T) {
 }
 
 func TestApple(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name   string
 		reply  http.HandlerFunc
@@ -298,6 +307,7 @@ func TestAppleSlow(t *testing.T) {
 }
 
 func TestAppleGetsRetryAfter(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.apple(says(429, "TooManyRequests", "Retry-After", "600"))
 	w := newRelay(e, token(1)).call(t, e, nil)
@@ -316,6 +326,7 @@ func (f pushFunc) Send(ctx context.Context, env, token string, _ apns.Notificati
 
 // A caller that hangs up does not stop the push, or else it could hide a dead token.
 func TestHangUp(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.push = pushFunc(func(ctx context.Context, env, _ string) error {
 		if env != "production" {
@@ -330,6 +341,7 @@ func TestHangUp(t *testing.T) {
 }
 
 func TestManyCalls(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	const relays, calls = 10, 100
 	var ok, slow, busy atomic.Int32
@@ -371,6 +383,7 @@ func TestManyCalls(t *testing.T) {
 
 // All open calls can be at Apple. The checks before Apple come first, so a copy is no "off".
 func TestOpenCallsAtApple(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	stop := make(chan struct{})
 	var there atomic.Int32
@@ -408,6 +421,7 @@ func TestOpenCallsAtApple(t *testing.T) {
 
 // Apple is down. That uses up no limit of the day, but one address cannot send to Apple without end.
 func TestAppleDown(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, func(c *Config) { c.DailyCap = 3 })
 	for _, answer := range []http.HandlerFunc{says(503, "ServiceUnavailable"), says(500, "InternalServerError"), says(403, "InvalidProviderToken")} {
 		e.apple(answer)
@@ -430,6 +444,7 @@ func TestAppleDown(t *testing.T) {
 
 // The relay tries again itself, so the service makes one try. Only a refused JWT gets a second one.
 func TestOneTryAtApple(t *testing.T) {
+	t.Parallel()
 	for reason, c := range map[string]struct{ status, tries int }{"ServiceUnavailable": {503, 1}, "TooManyRequests": {429, 1}, "ExpiredProviderToken": {403, 2}} {
 		e := newEnv(t)
 		e.apple(says(c.status, reason))

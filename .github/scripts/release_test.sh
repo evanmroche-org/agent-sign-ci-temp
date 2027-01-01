@@ -588,9 +588,14 @@ done
 # Only a test names another first release.
 want 1 "" "no workflow names a first release" grep -r AGENT_SIGN_FIRST_RELEASE "$here/../workflows"
 want 0 "1" "one job can write contents" grep -c 'contents: write' "$workflow"
-# The secrets of the store: only in the job that waits for the owner, which is the last one.
-want 0 "" "only the job with the environment app-store names a secret" \
-  awk '/^    environment: app-store$/ { on = 1 } /secrets\./ { n++; if (!on) exit 1 } END { if (!n) exit 1 }' "$store"
+# The secrets of the store: only in the jobs that wait for the owner, and each key only in its own job.
+# shellcheck disable=SC2016 # The dollar is for awk.
+want 0 "" "a job names only the secrets of its own environment" \
+  awk '/^  [a-z]+:$/ { env = "" } /^    environment: / { env = $2 }
+    /secrets\./ { n++; if (env != (/secrets\.STORE_SUBMIT_/ ? "app-store-submit" : "app-store")) { bad = 1 } }
+    END { exit bad || n != 10 }' "$store"
+want 0 "2" "the texts are checked, and the app is submitted, only when the owner turned it on" \
+  grep -cF "if: \${{ inputs.send && inputs.submit && vars.STORE_SUBMIT == 'on' }}" "$store"
 
 [ "$fails" = 0 ] || { echo "$fails failed"; exit 1; }
 echo PASS

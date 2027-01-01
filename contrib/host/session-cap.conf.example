@@ -9,9 +9,9 @@ RELAY_NAME=build-vm
 # The Agent Sign CA keys' fingerprints, one per line (the phone's ssh-ca, the YubiKey's yk-ca):
 #   ssh-keygen -lf ssh-ca.pub | awk '{print $2}' >> /etc/agent-sign/ca.fp
 CA_FP_FILE=/etc/agent-sign/ca.fp
-# The user the relay machine logs in as. A normal user is safer, because a root session can stop
-# this cap: see contrib/host/60-agent-sign.conf.
-# The cap reads the end time of a certificate for this user only. Any other user gets MAX_AGE.
+# The account of the per-login key, see LOGIN_FP_FILE. The end time of a certificate counts for each
+# account. A normal account is safer, because a root session can stop this cap: see
+# contrib/host/60-agent-sign.conf.
 USER=root
 # The local SSH port.
 PORT=22
@@ -23,7 +23,7 @@ HARD_MAX=29100
 # distributions). The cap also finds the lines that journald files under a login session.
 SSHD_UNIT=ssh.service
 # Optional: the per-login key's fingerprint, one line, and its cap in seconds (15 min).
-# Logins with that key skip the time picker. Empty: they keep MAX_AGE.
+# Logins with that key skip the time picker. LOGIN_MAX is for the account USER. Empty: they keep MAX_AGE.
 LOGIN_FP_FILE=
 LOGIN_MAX=900
 # Optional: an ntfy topic URL that gets a message each time the cap ends a connection.

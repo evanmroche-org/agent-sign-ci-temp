@@ -1,5 +1,6 @@
 # Checks that the owner signed the commit that moves main. The ruleset of main requires the job "signed". The run of a
-# pull request never has this job, so its newest commit cannot go to main, also when its job "check" is green.
+# pull request does not have this job. So its newest commit cannot go to main by mistake, also when its job "check" is
+# green. This is no wall against somebody who changes the workflows on purpose.
 name: signed
 on:
   push:
@@ -23,4 +24,4 @@ jobs:
           fetch-depth: 0 # origin/main, and the history for allowed-signers.sh
       - name: The newest commit has a signature that the updaters take
         if: ${{ github.ref_name != 'release-next' || startsWith(github.event.head_commit.message, 'Agent Sign release:') }}
-        run: .github/scripts/allowed-signers.sh --tip
+        run: .github/scripts/allowed-signers.sh --land
