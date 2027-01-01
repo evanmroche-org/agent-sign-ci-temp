@@ -75,7 +75,7 @@ window.
 |-----------------------------------|------|
 | With a certificate for a chosen time | At the certificate's end time |
 | With a certificate of the pinned CA, but a key ID that the cap cannot read (often a wrong `RELAY_NAME`) | After 15 minutes |
-| With the per-login key, when `LOGIN_FP_FILE` is set | After `LOGIN_MAX` (15 minutes by default) |
+| With the per-login key to the account `USER`, when `LOGIN_FP_FILE` is set | After `LOGIN_MAX` (15 minutes by default) |
 | Any other | After `MAX_AGE` (4h05m by default) |
 | Every one | After `HARD_MAX`, 8h05m at most |
 
@@ -83,7 +83,10 @@ The cap ends the SSH connection. A command that runs without a terminal can go o
 
 ## On the server
 
-1. Add one line to the target user's `authorized_keys`. It must stay one line:
+1. Add one line to the target user's `authorized_keys`. It must stay one line. **A session can add its own key to
+   `~/.ssh/authorized_keys`.** That key logs in after the time ends, with no approval. To prevent this for a normal user,
+   put the line in a file of root: `host/60-agent-sign.conf` has the steps. They need root on the server, and
+   each account needs its own `Match` block.
 
    ```
    cert-authority,principals="agent-sign-build-vm",from="10.0.0.30",no-agent-forwarding,no-port-forwarding,no-X11-forwarding ecdsa-sha2-nistp256 AAAA... iphone-agent-sign-ca
@@ -104,9 +107,8 @@ The cap ends the SSH connection. A command that runs without a terminal can go o
    ssh-keygen -lf ssh-ca.pub | awk '{print $2}' > /etc/agent-sign/ca.fp
    ```
 
-3. Install the cap and its settings. Set `SRC`, `RELAY_NAME`, and `USER`. `USER` is the account that the relay machine logs in
-   as, and the cap reads the end time of a certificate for this account only. A login to another account ends after `MAX_AGE`,
-   also when you picked a shorter time. So let the relay machine log in to one account only.
+3. Install the cap and its settings. Set `SRC` and `RELAY_NAME`. The cap ends a certificate login at its end time for
+   each account. `USER` is only for the per-login key below.
 
    ```sh
    install -m 0755 host/agent-sign-session-cap /usr/local/sbin/
@@ -127,7 +129,8 @@ With `NTFY_URL` set, the cap sends one message for each run that ends connection
 connection with no login line.
 
 Optional: a per-login key (`login` on the phone, `mac-login`, or `yk-login`) skips the time picker. To give its sessions a short
-cap, put its fingerprint in a file and set `LOGIN_FP_FILE` (and `LOGIN_MAX`, 15 minutes by default).
+cap, put its fingerprint in a file and set `LOGIN_FP_FILE` (and `LOGIN_MAX`, 15 minutes by default). Set `USER` to the
+account that this key logs in to. A login with it to another account gets `MAX_AGE`.
 Its `authorized_keys` line is
 `from="10.0.0.30",no-agent-forwarding,no-port-forwarding,no-X11-forwarding <login key>`.
 Take the key from `ssh-add -L`: `iphone-agent-sign-login`, `mac-se-mac-login`, or `yubikey-yk-login`.

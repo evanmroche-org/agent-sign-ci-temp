@@ -24,7 +24,7 @@ cat >"$T/bin/gh" <<'GH'
 set -euo pipefail
 case "$1" in
   api) cat "$STAND_IN/guards" ;;
-  secret | variable) [ "$2 $4 $5 $6 $7" = "set --repo evanmroche/agent-sign --env app-store" ]; cat >"$STAND_IN/sent/$3" ;;
+  secret | variable) [ "$2 $4 $5 $6 $7" = "set --repo evanmroche/agent-sign --env ${WANT_ENV:-app-store}" ]; cat >"$STAND_IN/sent/$3" ;;
   *) exit 1 ;;
 esac
 GH
@@ -90,6 +90,15 @@ want 0 "" "the private key is gone" [ ! -e "$work" ]
 want 0 "" "7 secrets and the settings" [ "$(find "$T/sent" -type f | grep -c .)" = 8 ]
 want 0 "AGENT_SIGN_PROFILE_SERVICE=uuid-com.example.app.service" "the settings name the profiles" cat "$T/sent/STORE_SETTINGS"
 want 1 "" "the settings do not name the iPhone" grep PHONE "$T/sent/STORE_SETTINGS"
+
+# --- The key that can submit goes to another environment.
+openssl ecparam -name prime256v1 -genkey -noout -out "$T/submit.p8"
+submit_key() { WANT_ENV=app-store-submit secrets submit-key "$1" KEY456 12345678-1234-1234-1234-123456789012; }
+mv "$T/sent" "$T/sent.upload" && mkdir "$T/sent"
+want 1 "is not a key" "submit-key with another file" submit_key "$env"
+want 0 "has the key" "submit-key" submit_key "$T/submit.p8"
+want 0 "" "it sends the key as it is" cmp "$T/submit.p8" "$T/sent/STORE_SUBMIT_KEY"
+rm -rf "$T/sent" && mv "$T/sent.upload" "$T/sent"
 
 # --- The runner.
 if [ "$(uname)" = Darwin ] && [ -n "${CI:-}" ]; then

@@ -96,6 +96,12 @@ connect w "$T/window"
 until_w=$(grep -o 'req=reqWindow until=[0-9]*' "$T/sshd.log" | tail -n 1 | sed 's/.*=//')
 out=$(cap)
 has "kept inside its window" "$out" "^keep: 127\.0\.0\.1:$port_w .* until [0-9:]+$"
+# The end time of a certificate counts for each account, not only for USER. An older config has USER.
+sed 's/^USER=.*/USER=someone-else/' "$T/cap.conf" >"$T/cap7.conf"
+grep -v '^USER=' "$T/cap.conf" >"$T/cap8.conf"
+for c in cap7 cap8; do
+  has "$c: another account keeps its window" "$(CONF=$T/$c.conf cap --dry-run)" "^keep: 127\.0\.0\.1:$port_w .* until [0-9:]+$"
+done
 # An earlier login from the same client port, in the lines that the cap reads. Its window is over.
 now=$(date +%s)
 grep ': Accepted ' "$T/sshd.log" | tail -n 1 |
@@ -122,6 +128,7 @@ while [ "$(date +%s)" -le "$until_w" ]; do sleep 0.5; done
 out=$(cap --dry-run)
 has "--dry-run names it" "$out" "^DRY RUN would end: 127\.0\.0\.1:$port_w "
 open "--dry-run ends nothing" "$pid_w"
+has "another account ends after its window" "$(CONF=$T/cap7.conf cap --dry-run)" "would end: 127\.0\.0\.1:$port_w .*certificate window ended"
 touch "$T/mapped"
 has "a dual-stack listener's peer address counts" "$(cap --dry-run)" "would end: 127\.0\.0\.1:$port_w .*certificate window ended"
 rm "$T/mapped"
@@ -151,6 +158,7 @@ newkey odd
 ssh-keygen -q -s "$T/ca" -I "agent-sign other-vm req=reqOdd until=$(($(date +%s) + 600))" -n agent-sign-build-vm -V -60s:+600s "$T/odd.pub"
 connect f "$T/odd"
 has "kept at first, and says why it is short" "$(cap)" "^keep: 127\.0\.0\.1:$port_f .*cannot read the end time.*0h15m.*RELAY_NAME"
+has "the same for another account" "$(CONF=$T/cap7.conf cap)" "^keep: 127\.0\.0\.1:$port_f .*cannot read the end time.*0h15m.*RELAY_NAME"
 echo 901 >"$T/age"
 has "ended after 15 minutes, not at MAX_AGE" "$(cap --dry-run)" "would end: 127\.0\.0\.1:$port_f .*no readable end time"
 sed "s|^CA_FP_FILE=.*|CA_FP_FILE=$T/other.fp|" "$T/cap.conf" >"$T/cap5.conf"
