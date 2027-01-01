@@ -15,6 +15,7 @@ import (
 	"math"
 	"net"
 	"net/http"
+	"os"
 	"regexp"
 	"slices"
 	"strconv"
@@ -105,6 +106,11 @@ func (s *Server) allowed(remote string) bool {
 
 func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	path := r.URL.Path
+	// The connection of a call that no paired device made gets no second one. A proxy would send the next good
+	// call over it, and it can lose its place at any time.
+	w.Header().Set("Connection", "close")
+	conn, good := connOf(r), false
+	defer func() { conn.answered(good) }()
 	if !knownPath(path) {
 		// This answer has no signature.
 		s.logRefusal(r, "unknown path")
@@ -119,6 +125,14 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBody))
+	if !conn.gotCall() {
+		// The answer could not get back. So do nothing: a proxy can send the same call again, with its nonce.
+		panic(http.ErrAbortHandler)
+	}
+	if errors.Is(err, os.ErrDeadlineExceeded) {
+		s.fail(w, path, http.StatusRequestTimeout, "the body took too long")
+		return
+	}
 	if err != nil {
 		s.fail(w, path, http.StatusRequestEntityTooLarge, "body too large")
 		return
@@ -137,6 +151,8 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	auth := func() bool {
 		var why string
 		if from, why = s.authPhone(r, body); why == "" {
+			good = true
+			w.Header().Del("Connection")
 			return true
 		}
 		s.logRefusal(r, why)
@@ -528,6 +544,9 @@ func (s *Server) setToken(from phoneCall, b tokenBody) (int, any) {
 	if cur == nil {
 		return http.StatusUnauthorized, unauthorized
 	}
+	if cur.isLate("/v1/token", from.time, s.Now()) {
+		return s.refuseLateLocked(cur, "/v1/token")
+	}
 	nd := *cur
 	nd.APNsToken, nd.APNsEnv, nd.NoBanners = b.APNsToken, b.APNsEnv, b.APNsToken == "" && b.ticket == nil
 	nd.Ticket, nd.TicketEnds = b.ticket, b.Ends
@@ -539,7 +558,7 @@ func (s *Server) setToken(from phoneCall, b tokenBody) (int, any) {
 	if changed {
 		nd.PushOff = nil
 	}
-	nd.addCall(from.nonce, from.time, s.Now())
+	nd.addCall(from, "/v1/token", s.Now())
 	next := s.swappedLocked(cur, &nd)
 	if err := s.saveLocked(next); err != nil {
 		s.Log.Printf("token: save: %v", err)
@@ -553,8 +572,13 @@ func (s *Server) setToken(from phoneCall, b tokenBody) (int, any) {
 	return http.StatusOK, map[string]bool{"ok": true}
 }
 
-// handleRemove unpairs the device that signed the call. Unlike agent-sign unpair, it
-// keeps a new pairing code: the owner may pair the device again at once.
+func (s *Server) refuseLateLocked(d *Device, path string) (int, any) {
+	s.Log.Printf("refused a late call: device=%q path=%s", d.Device, path)
+	return http.StatusConflict, lateCall
+}
+
+// handleRemove unpairs the device that signed the call. Like agent-sign unpair <device>, it
+// keeps an open pairing code: the owner may pair the device again at once.
 func (s *Server) handleRemove(w http.ResponseWriter, path string, from phoneCall, body []byte) {
 	if len(body) != 0 {
 		s.fail(w, path, http.StatusBadRequest, "the body must be empty")
@@ -562,6 +586,12 @@ func (s *Server) handleRemove(w http.ResponseWriter, path string, from phoneCall
 	}
 	s.mu.Lock()
 	cur := s.currentDeviceLocked(from.dev.tkRaw)
+	if cur != nil && cur.beforePairing(from.time, s.Now()) {
+		status, v := s.refuseLateLocked(cur, path)
+		s.mu.Unlock()
+		s.writeJSON(w, path, status, v)
+		return
+	}
 	var err error
 	if cur != nil {
 		err = s.removeLocked([]*Device{cur})
@@ -611,10 +641,13 @@ func (s *Server) setKeys(from phoneCall, parsed *Device) (int, any) {
 	if cur == nil {
 		return http.StatusUnauthorized, unauthorized
 	}
+	if now := s.Now(); cur.isLate("/v1/keys", from.time, now) || cur.beforePairing(from.time, now) {
+		return s.refuseLateLocked(cur, "/v1/keys")
+	}
 	// Start from the current entry, so that a new push token stays.
 	nd := *cur
 	nd.Keys, nd.keys = parsed.Keys, parsed.keys
-	nd.addCall(from.nonce, from.time, s.Now())
+	nd.addCall(from, "/v1/keys", s.Now())
 	for _, d := range s.devices {
 		if d == cur {
 			continue

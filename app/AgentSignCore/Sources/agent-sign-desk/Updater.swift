@@ -117,6 +117,67 @@ enum UpdateLogic {
         isStamp(stamped) && commit.hasPrefix(stamped)
     }
 
+    /// The key in one line of an allowed_signers file, decoded. nil: a comment, or no key.
+    static func signerKey(_ line: Data) -> Data? {
+        let words = String(decoding: line, as: UTF8.self).split(whereSeparator: \.isWhitespace).map(String.init)
+        guard let first = words.first, !first.hasPrefix("#") else { return nil }
+        // After the names and the options, which can hold spaces: a key type, and a blob that starts with the same type.
+        for (type, blob) in zip(words, words.dropFirst()) where blob.hasPrefix("AAAA") {
+            let name = Data(type.utf8), size = withUnsafeBytes(of: UInt32(name.count).bigEndian) { Data($0) }
+            if let d = Data(base64Encoded: blob), d.starts(with: size + name) { return d }
+        }
+        return nil
+    }
+
+    static func signerKeys(_ file: Data) -> Set<Data> { Set(file.split(separator: 0x0A).compactMap { signerKey(Data($0)) }) }
+
+    /// The allowed_signers file without the lines of `keys`.
+    static func signers(_ file: Data, without keys: Set<Data>) -> Data {
+        if keys.isEmpty { return file }
+        let lines = file.split(separator: 0x0A, omittingEmptySubsequences: false)
+        return Data(lines.filter { l in signerKey(Data(l)).map { !keys.contains($0) } ?? true }.joined(separator: [0x0A]))
+    }
+
+    /// True when `output` of a `git verify-commit` that ended with 1 is an answer of ssh-keygen about the signature: no
+    /// key of the file made it. git also ends with 1 when ssh-keygen could not do its work, and ssh-keygen says "No principal
+    /// matched." after such a failure too. So every line must be known. `signers`: the path of the file.
+    static func isClearRefusal(_ output: String, signers: String) -> Bool {
+        var text = output
+        // The end of these two is text from the signature. It can hold anything, and they are an answer.
+        var answer = false
+        for name in ["unsupported hash algorithm \"", "unsupported RSA signature algorithm"] {
+            guard let r = text.range(of: name) else { continue }
+            text = String(text[..<r.lowerBound])
+            // The start of that line.
+            text = String(text[..<(text.lastIndex(where: \.isNewline) ?? text.startIndex)])
+            answer = true
+        }
+        for l in text.split(whereSeparator: \.isNewline).map({ $0.trimmingCharacters(in: .whitespaces) }) where !l.isEmpty {
+            if l.hasPrefix("Good \"git\" signature with ") || l.hasPrefix("warning: ") { continue }
+            // A line of the file that ssh-keygen cannot use: "<file>:<line>: invalid key".
+            let inFile = l.hasPrefix(signers + ":") && l.dropFirst(signers.count + 1).first?.isNumber == true
+            guard inFile || l.hasPrefix("Signature version ") || refusals.contains(l) || refusals.contains(where: { $0.hasPrefix(": ") && l.hasSuffix($0) }) else { return false }
+            answer = true
+        }
+        return answer
+    }
+
+    /// What ssh-keygen says about the bytes of a signature. With ": " at the start: the end of a line, from its list of
+    /// errors. Not here: each error of the system, such as no memory, or a file that it cannot read.
+    /// The case counts: "Invalid argument" is an error of the system.
+    private static let refusals: Set<String> = [
+        "No principal matched.", "Could not verify signature.", "Signature contains trailing data", "Invalid \"verify-time\" option",
+        "Couldn't parse signature: missing header", "Couldn't parse signature: missing footer",
+        "Couldn't verify signature: namespace does not match", "Couldn't verify signature: hash algorithm mismatch",
+        ": no header eol", ": incomplete message", ": invalid format", ": invalid argument", ": bignum is negative", ": string is too large", ": bignum is too large",
+        ": elliptic curve point is too large", ": key bits do not match", ": invalid elliptic curve", ": key type does not match",
+        ": unknown or unsupported key type", ": elliptic curve does not match", ": plain key provided where certificate required",
+        ": key lacks certificate data", ": unknown/unsupported certificate type", ": invalid certificate signing key",
+        ": invalid elliptic curve value", ": incorrect signature", ": error in libcrypto", ": unexpected bytes remain after decoding",
+        ": invalid certificate", ": Invalid key length", ": number is too large", ": signature algorithm not supported",
+        ": requested feature not supported",
+    ]
+
     /// "Version 1.2.0" for a numbered build. Else "Commit abc1234", from source.json.
     static func label(version: String, commit: String?) -> String {
         if !version.isEmpty, version != "0.0.0" { return "Version \(version)" }
@@ -218,7 +279,23 @@ enum UpdateWorker {
     /// The pinned allowed-signers file. Never the one in the repo.
     static var signersURL: URL { configDir.appendingPathComponent("allowed_signers") }
 
+    /// The allowed_signers of the release that the pinned file comes from. A key that is here and not in the pinned file is
+    /// one that the owner deleted by hand, so the next release does not bring it back.
+    static var releasedSignersURL: URL { configDir.appendingPathComponent("allowed_signers.release") }
+
+    /// The commit of that release. install.sh pins no older release without --repin.
+    static var releasedCommitURL: URL { configDir.appendingPathComponent("allowed_signers.commit") }
+
+    /// The commit that this version of the desk, or of install.sh, installed last. source.json names another one after an
+    /// older version, which pins without `releasedSignersURL`.
+    static var installedCommitURL: URL { configDir.appendingPathComponent("allowed_signers.installed") }
+
     static func log(_ s: String) { print("update: \(s)") }
+
+    static func removedByOwner() -> Set<Data> {
+        guard let released = try? Data(contentsOf: releasedSignersURL), let pinned = try? Data(contentsOf: signersURL) else { return [] }
+        return UpdateLogic.signerKeys(released).subtracting(UpdateLogic.signerKeys(pinned))
+    }
 
     /// source.json and the pinned signers. The reason is set when updates cannot work.
     static func loadSource() -> (source: UpdateLogic.Source?, reason: String?) {
@@ -313,6 +390,9 @@ enum UpdateWorker {
 
     /// Fetches the branch. Returns the newest commit of origin/<branch>.
     static func fetch(_ s: UpdateLogic.Source) throws -> String {
+        // What an older desk saw, or a fetch by hand. Not what the owner left behind with --repin.
+        let before = git(s, ["rev-parse", "--verify", "--quiet", "refs/remotes/origin/\(s.branch)^{commit}"])
+        if before.status == 0, git(s, ["rev-parse", "--verify", "--quiet", repinnedRef]).output != before.output { try remember(s, before.output) }
         let spec = "+refs/heads/\(s.branch):refs/remotes/origin/\(s.branch)"
         // No tags: a tag with the name of a commit makes git warn about each use of that commit.
         let f = git(s, ["fetch", "--quiet", "--no-tags", "origin", spec], timeout: 5 * 60, isolated: false)
@@ -321,8 +401,67 @@ enum UpdateWorker {
         guard r.status == 0, UpdateLogic.isCommit(r.output) else {
             throw UpdateError("cannot read origin/\(s.branch): \(r.output)")
         }
+        try remember(s, r.output)
+        try sortSeen(s, tip: r.output)
         return r.output
     }
+
+    /// The newest commits that a fetch saw, until `sortSeen` looked at them.
+    static let seenRefs = "refs/agent-sign/seen/"
+    /// The commits after the installed one that take a line out of the trusted allowed_signers, or change one. A trusted key
+    /// signed each of them. A branch without one of them was rewritten, and a removed key could come back with it: see
+    /// `lostKeyChange`. An install of a version that contains them deletes them, and so does `./install.sh --mac --repin`.
+    static let keyChangeRefs = "refs/agent-sign/key-changes/"
+    /// origin/<branch> at the last --repin.
+    static let repinnedRef = "refs/agent-sign/repinned"
+    /// Only the holder of a trusted key can make so many. Only a test changes it.
+    static var maxKeyChanges = 50
+
+    static func remember(_ s: UpdateLogic.Source, _ commit: String, in refs: String = seenRefs) throws {
+        guard UpdateLogic.isCommit(commit) else { throw UpdateError("bad commit \(commit)") }
+        let u = git(s, ["update-ref", refs + commit, commit])
+        guard u.status == 0 else { throw UpdateError("cannot save the commit \(commit): \(u.output)") }
+    }
+
+    /// The saved commits. `within`: only those that this commit contains.
+    static func saved(_ s: UpdateLogic.Source, _ refs: String, within: String? = nil) throws -> [String] {
+        let r = gitRaw(s, ["for-each-ref", "--format=%(objectname)"] + (within.map { ["--merged=\($0)"] } ?? []) + [refs])
+        guard r.status == 0 else { throw UpdateError("git for-each-ref failed (\(r.status))") }
+        return String(decoding: r.raw, as: UTF8.self).split(separator: "\n").map(String.init)
+    }
+
+    /// Finds the changes of the keys on the way to each commit that a fetch saw, and saves only those. So a commit that no
+    /// trusted key signed is never kept.
+    static func sortSeen(_ s: UpdateLogic.Source, tip: String) throws {
+        func forget(_ c: String, _ refs: String) { _ = git(s, ["update-ref", "-d", refs + c]) }
+        let files = try SignerFiles(s)
+        for c in try saved(s, seenRefs) {
+            do {
+                for change in try files.keyChanges(upTo: c) { try remember(s, change, in: keyChangeRefs) }
+            } catch {
+                // No answer. On the branch, `revocation` decides if that matters, and the next check tries again.
+                guard c == tip || git(s, ["merge-base", "--is-ancestor", c, tip]).status == 0 else {
+                    throw UpdateError("\(UpdateError.text(error)). The commit \(UpdateLogic.short(c)) is not on \(s.branch) any more. If you took it out yourself: " + repinHint)
+                }
+                log("keep \(c) for the next check: \(UpdateError.text(error))")
+                continue
+            }
+            forget(c, seenRefs)
+        }
+        for c in try saved(s, keyChangeRefs, within: s.commit) { forget(c, keyChangeRefs) }
+        for c in try saved(s, keyChangeRefs) { for older in try saved(s, keyChangeRefs, within: c) where older != c { forget(older, keyChangeRefs) } }
+        guard try saved(s, keyChangeRefs).count <= maxKeyChanges else {
+            throw UpdateError("\(s.branch) has too many changes of the signing keys. " + repinHint, rewritten: true)
+        }
+    }
+
+    /// A saved change of the keys that neither `tip` nor the installed commit contains.
+    static func lostKeyChange(_ s: UpdateLogic.Source, tip: String) throws -> String? {
+        let kept = Set(try saved(s, keyChangeRefs, within: tip) + saved(s, keyChangeRefs, within: s.commit))
+        return try saved(s, keyChangeRefs).first { !kept.contains($0) }
+    }
+
+    static let repinHint = "Check out a commit that you trust, and run ./install.sh --mac --repin"
 
     /// The advice for a fetch that the remote refused because SSH had no key to offer. The
     /// updater does not use a relay's agent socket.
@@ -347,7 +486,10 @@ enum UpdateWorker {
 
     /// True: `newest` is a fast-forward of the installed commit and is signed by a key in the
     /// pinned allowed_signers, and no commit between them revoked that key. False: `newest` is older than the installed commit. Else it throws.
-    static func verify(_ s: UpdateLogic.Source, newest: String) throws -> Bool {
+    ///
+    /// The branch must also contain each change of the keys that a fetch saw, whoever signed `newest`: an older release of a
+    /// good key can still name a removed one. `tip`: the newest commit of the branch, when `newest` is an older one.
+    static func verify(_ s: UpdateLogic.Source, newest: String, tip: String? = nil) throws -> Bool {
         guard UpdateLogic.isCommit(newest) else { throw UpdateError("bad commit \(newest)") }
         let a = git(s, ["merge-base", "--is-ancestor", s.commit, newest])
         if a.status == 1 {
@@ -361,6 +503,11 @@ enum UpdateWorker {
         }
         guard a.status == 0 else { throw UpdateError("git merge-base failed: \(a.output)") }
         log("fast-forward ok: \(s.commit)..\(newest)")
+        if let c = try lostKeyChange(s, tip: tip ?? newest) {
+            log("\(c) changed the signing keys, and it is not on \(s.branch) any more")
+            throw UpdateError("\(s.branch) was rewritten: commit \(UpdateLogic.short(c)) changed the signing keys, and it is gone. "
+                              + "If you took it out yourself: " + repinHint, rewritten: true)
+        }
         let v = verifySignature(s, commit: newest, signers: signersURL)
         guard !v.failed else { throw UpdateError("git verify-commit failed: \(v.output)") }
         guard v.ok else {
@@ -370,7 +517,7 @@ enum UpdateWorker {
         log("signature ok: \(v.output)")
         if let c = try revocation(s, of: newest) {
             log("\(c) revoked the key that signed \(newest)")
-            throw UpdateError("Commit \(UpdateLogic.short(c)) revoked the key that signed the newest commit", refused: true)
+            throw revoked(s, by: c, "the newest commit")
         }
         return true
     }
@@ -384,55 +531,139 @@ enum UpdateWorker {
     /// not count, or it could stop all later updates.
     ///
     /// `tip`: the newest commit of the branch, when `newest` is an older one. The commits after
-    /// `newest` count too.
+    /// `newest` count too. It returns the installed commit when that version removed the key, and the pinned file still
+    /// has it.
     static func revocation(_ s: UpdateLogic.Source, of newest: String, tip: String? = nil) throws -> String? {
-        func commits(_ args: [String]) throws -> [String] {
-            let r = gitRaw(s, ["rev-list", "--topo-order", "--reverse"] + args)
-            guard r.status == 0 else { throw UpdateError("git rev-list failed (\(r.status))") }
-            return String(decoding: r.raw, as: UTF8.self).split(separator: "\n").map(String.init).filter { $0 != newest }
+        let files = try SignerFiles(s)
+        var answers: [URL: Bool] = [:]
+        // Whether the allowed_signers of the commit holds the key that signed `newest`.
+        func holds(_ commit: String) throws -> Bool {
+            let file = try files.file(commit)
+            if let a = answers[file] { return a }
+            let a = try files.signed(newest, by: file)
+            answers[file] = a
+            return a
         }
-        func signed(_ commit: String, by signers: URL) throws -> Bool {
-            let v = verifySignature(s, commit: commit, signers: signers)
-            // 128: an error of git itself, and not a timeout or a signal.
-            if v.status == 128, try hasUnknownSignature(s, commit: commit) { return false }
-            guard !v.failed else { throw UpdateError("git verify-commit failed: \(v.output)") }
-            return v.ok
+        // After a rollback, a later version can have added the key. So it is removed only when an earlier commit had it.
+        if newest != s.commit, try signers(s, commit: s.commit) != nil, try !holds(s.commit),
+           try files.commits(["--full-history", s.commit, "--", "allowed_signers"]).contains(where: holds) { return s.commit }
+        let range = ["^\(s.commit)", tip ?? newest]
+        // The usual case: no change removes the key.
+        guard try files.commits(["--full-history"] + range + ["--", "allowed_signers"]).contains(where: { try $0 != newest && !holds($0) }) else { return nil }
+        var found: String?
+        try files.walk(range, without: newest) { commit, _ in
+            if try !holds(commit), try !files.oldFile(commit) { found = commit }
+            return found == nil
         }
-        let range = "\(s.commit)..\(tip ?? newest)"
-        let changes = try commits(["--full-history", range, "--", "allowed_signers"])
-        guard !changes.isEmpty else { return nil }
-        let dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("agent-sign-desk-signers-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false,
-                                                attributes: [.posixPermissions: 0o700])
-        defer { try? FileManager.default.removeItem(at: dir) }
-        // Each different allowed_signers, and whether it holds the key that signed `newest`. A
-        // commit with no plain file counts as one with an empty file: it holds no key.
-        var known: [Data: (file: URL, holds: Bool)] = [:]
-        func signersFile(_ commit: String) throws -> (file: URL, holds: Bool) {
-            let content = try signers(s, commit: commit) ?? Data()
+        if let found { return found }
+        // git also refuses each signature when ssh-keygen cannot work, for example with a full disk. Then the walk above
+        // missed a revocation. `verify` found the signature of `newest` good, so it must still be good.
+        guard try files.signed(newest, by: signersURL) else { throw UpdateError("cannot check signatures any more") }
+        return nil
+    }
+
+    /// The refusal for a commit that `revocation` returned. When no new release can help, it names the way out.
+    static func revoked(_ s: UpdateLogic.Source, by c: String, _ what: String) -> UpdateError {
+        let short = UpdateLogic.short(c)
+        guard c == s.commit else { return UpdateError("Commit \(short) revoked the key that signed \(what)", refused: true) }
+        let pinned = (try? Data(contentsOf: signersURL)) ?? Data(), own = (try? signers(s, commit: c)) ?? Data()
+        let shared = !UpdateLogic.signerKeys(pinned).isDisjoint(with: UpdateLogic.signerKeys(own))
+        return UpdateError("The installed version \(short) revoked the key that signed \(what). " + (shared
+            ? "Sign a release with a key that is in both files"
+            : "No key is in both files. To trust the keys of the installed version, check out \(short), and run ./install.sh --mac --repin"), refused: true)
+    }
+
+    /// The allowed_signers files of commits, in a folder of their own, and the walk over the commits that count.
+    private final class SignerFiles {
+        private let s: UpdateLogic.Source, dir: URL
+        /// A key that the owner deleted from the pinned file vouches for nothing.
+        private let removed = removedByOwner()
+        private var known: [Data: URL] = [:]
+
+        init(_ s: UpdateLogic.Source) throws {
+            self.s = s
+            dir = FileManager.default.temporaryDirectory.appendingPathComponent("agent-sign-desk-signers-\(UUID().uuidString)", isDirectory: true)
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        }
+
+        deinit { try? FileManager.default.removeItem(at: dir) }
+
+        /// Each different file once. A commit with no plain file counts as one with an empty file: it holds no key.
+        func file(_ commit: String) throws -> URL {
+            let content = UpdateLogic.signers(try signers(s, commit: commit) ?? Data(), without: removed)
             if let k = known[content] { return k }
             let file = dir.appendingPathComponent("\(known.count)")
             try content.write(to: file)
-            let k = (file: file, holds: try signed(newest, by: file))
-            known[content] = k
-            return k
+            known[content] = file
+            return file
         }
-        // The usual case: no change removes the key.
-        guard try changes.contains(where: { try !signersFile($0).holds }) else { return nil }
-        // Every commit counts now, oldest first: a trusted commit also vouches for a change in an
-        // unsigned commit before it.
-        var trusted = [signersURL]
-        for c in try commits([range]) {
-            guard try trusted.contains(where: { try signed(c, by: $0) }) else { continue }
-            let f = try signersFile(c)
-            if !f.holds { return c }
-            if !trusted.contains(f.file) { trusted.append(f.file) }
+
+        /// True when the commit is on a branch that does not contain the installed commit, and its file is the one from where
+        /// that branch last met the history of the installed commit. It says nothing about the keys.
+        func oldFile(_ commit: String) throws -> Bool {
+            let r = gitRaw(s, ["merge-base", "--all", s.commit, commit])
+            guard r.status == 0 || r.status == 1 else { throw UpdateError("git merge-base failed (\(r.status))") }
+            let bases = String(decoding: r.raw, as: UTF8.self).split(separator: "\n").map(String.init)
+            if bases == [s.commit] { return false }
+            // Another repo: it says nothing about the keys of this one.
+            if bases.isEmpty { return true }
+            let own = try file(commit), now = try lines(own), files = try bases.map(file)
+            return try files.contains(own) && files.allSatisfy { try lines($0).isSubset(of: now) }
         }
-        // git also refuses each signature when ssh-keygen cannot work, for example with a full disk. Then the walk above
-        // missed a revocation. `verify` found the signature of `newest` good, so it must still be good.
-        guard try signed(newest, by: signersURL) else { throw UpdateError("cannot check signatures any more") }
-        return nil
+
+        private func lines(_ file: URL) throws -> Set<String> {
+            let all = String(decoding: try Data(contentsOf: file), as: UTF8.self).split(whereSeparator: \.isNewline)
+            return Set(all.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty && !$0.hasPrefix("#") })
+        }
+
+        /// The commits that `args` select, oldest first.
+        func commits(_ args: [String]) throws -> [String] {
+            let r = gitRaw(s, ["rev-list", "--topo-order", "--reverse"] + args)
+            guard r.status == 0 else { throw UpdateError("git rev-list failed (\(r.status))") }
+            return String(decoding: r.raw, as: UTF8.self).split(separator: "\n").map(String.init)
+        }
+
+        func signed(_ commit: String, by signers: URL) throws -> Bool {
+            let v = verifySignature(s, commit: commit, signers: signers)
+            // 128: an error of git itself, and not a timeout or a signal.
+            if v.status == 128 {
+                if try hasUnknownSignature(s, commit: commit) { return false }
+                // The owner took it off the branch. It must not stop the updates for good.
+                if git(s, ["merge-base", "--is-ancestor", commit, "refs/remotes/origin/\(s.branch)"]).status == 1 {
+                    log("ignore \(commit): git cannot check it, and it is not on \(s.branch) any more")
+                    return false
+                }
+            }
+            guard !v.failed else { throw UpdateError("git verify-commit failed: \(v.output)") }
+            return v.ok
+        }
+
+        /// Gives `each` every trusted commit of `range`, oldest first, until it returns false. A trusted commit also
+        /// vouches for a change in an unsigned commit before it.
+        func walk(_ range: [String], without skip: String? = nil, _ each: (String, URL) throws -> Bool) throws {
+            var trusted = [signersURL]
+            for c in try commits(range) where c != skip {
+                guard try trusted.contains(where: { try signed(c, by: $0) }) else { continue }
+                let f = try file(c)
+                guard try each(c, f) else { return }
+                if !trusted.contains(f) { trusted.append(f) }
+            }
+        }
+
+        /// The trusted commits after the installed one, up to `tip`, that take a line out of allowed_signers or change one.
+        func keyChanges(upTo tip: String) throws -> [String] {
+            let range = ["^\(s.commit)", tip]
+            guard try !commits(["--full-history"] + range + ["--", "allowed_signers"]).isEmpty else { return [] }
+            var now = try lines(file(s.commit)), found: [String] = []
+            try walk(range) { commit, file in
+                if try oldFile(commit) { return true }
+                let next = try lines(file)
+                if !now.isSubset(of: next) { found.append(commit) }
+                now = next
+                return true
+            }
+            return found
+        }
     }
 
     /// True when `commit` is a release (`UpdateLogic.isRelease`). It throws when it cannot read
@@ -471,10 +702,11 @@ enum UpdateWorker {
 
     /// `git verify-commit` against `signers` only. An SSH signature only: the other formats run
     /// /usr/bin/false. minTrustLevel=fully: a valid signature of a key that is not in the file fails.
-    /// `failed`: git did not finish the check (a timeout, a signal, a git error), so it is no answer.
+    /// `failed`: git or ssh-keygen did not finish the check (a timeout, a signal, an error), so it is no answer.
     static func verifySignature(_ s: UpdateLogic.Source, commit: String,
                                 signers: URL) -> (ok: Bool, failed: Bool, status: Int32, output: String) {
-        let v = git(s, ["-c", "gpg.format=ssh",
+        // A tag with the name of the commit would add lines to the output.
+        let v = git(s, ["-c", "core.warnAmbiguousRefs=false", "-c", "gpg.format=ssh",
                         "-c", "gpg.ssh.allowedSignersFile=\(signers.path)",
                         "-c", "gpg.ssh.program=/usr/bin/ssh-keygen",
                         "-c", "gpg.program=/usr/bin/false",
@@ -483,21 +715,34 @@ enum UpdateWorker {
                         "-c", "gpg.minTrustLevel=fully",
                         "verify-commit", commit])
         let ok = v.status == 0 && v.output.contains("Good \"git\" signature for ")
-        // verify-commit exits with 1 when it refuses the commit.
-        return (ok, v.status != 0 && v.status != 1, v.status, "(\(v.status)) \(v.output)")
+        // verify-commit exits with 1 when it refuses the commit, and also when ssh-keygen could not work. The commit is
+        // refused when ssh-keygen says so, or when it has no SSH signature.
+        let refused = v.status == 1 && (UpdateLogic.isClearRefusal(v.output, signers: signers.path)
+            || ((try? signatureKind(s, commit: commit)).map { $0 != .ssh } ?? false))
+        return (ok, v.status != 0 && !refused, v.status, "(\(v.status)) \(v.output)")
+    }
+
+    enum SignatureKind { case none, ssh, other }
+
+    /// The kind of the signature that git checks. No owner signs a commit that is longer than `ToolRunner.outputLimit`.
+    static func signatureKind(_ s: UpdateLogic.Source, commit: String) throws -> SignatureKind {
+        let c = gitRaw(s, ["cat-file", "commit", commit])
+        guard c.status != outputTooLong else { return .other }
+        guard c.status == 0 else { throw UpdateError("cannot read \(commit) (\(c.status))") }
+        let header = c.raw[..<(c.raw.range(of: Data("\n\n".utf8))?.lowerBound ?? c.raw.endIndex)]
+        // git reads another header in a repo with SHA-256 names.
+        let name = commit.count == 64 ? "gpgsig-sha256 " : "gpgsig "
+        guard let first = header.split(separator: 0x0A).first(where: { $0.starts(with: Data(name.utf8)) }) else { return .none }
+        return first.starts(with: Data((name + "-----BEGIN SSH SIGNATURE-----").utf8)) ? .ssh : .other
     }
 
     /// git stops with an error at a signature of no known kind. No key made that one, so the commit counts as not
-    /// signed. Else everybody whose commit is merged could stop the updates. The relay has the same rule: "signed" in
-    /// agent-sign-update. No owner signs a commit that is longer than `ToolRunner.outputLimit`.
-    static func hasUnknownSignature(_ s: UpdateLogic.Source, commit: String) throws -> Bool {
-        let c = gitRaw(s, ["cat-file", "commit", commit])
-        guard c.status != outputTooLong else { return true }
-        guard c.status == 0 else { throw UpdateError("cannot read \(commit) (\(c.status))") }
-        let header = c.raw[..<(c.raw.range(of: Data("\n\n".utf8))?.lowerBound ?? c.raw.endIndex)]
-        let first = header.split(separator: 0x0A).first { $0.starts(with: Data("gpgsig ".utf8)) }
-        return first.map { !$0.starts(with: Data("gpgsig -----BEGIN SSH SIGNATURE-----".utf8)) } ?? false
-    }
+    /// signed. The relay has the same rule: "signed" in agent-sign-update.
+    ///
+    /// Any other error ends the check, because the commit can be a revocation. So a commit on the branch that git cannot
+    /// read, for example with a date that is too large, stops the updates until the owner takes it off the branch or
+    /// installs by hand. Some hosts refuse such a commit at the push.
+    static func hasUnknownSignature(_ s: UpdateLogic.Source, commit: String) throws -> Bool { try signatureKind(s, commit: commit) == .other }
 
     /// True: one of `paths` differs between the two commits. nil: unknown.
     static func changed(_ s: UpdateLogic.Source, from: String, to: String, paths: [String]) -> Bool? {
@@ -545,16 +790,16 @@ enum UpdateWorker {
     static func trusted(_ s: UpdateLogic.Source, stamped: String?, commit: String) throws -> UpdateLogic.Source {
         let short = UpdateLogic.short(commit)
         let b = try base(s, stamped: stamped)
-        guard try verify(b, newest: commit) else { throw UpdateError("commit \(short) is older than the installed commit") }
-        guard try isRelease(b, commit: commit) else { throw UpdateError("commit \(short) is not a release", refused: true) }
         // The branch can be ahead, with a commit that is not a release and revokes a key.
         let tip = git(s, ["rev-parse", "--verify", "--quiet", "refs/remotes/origin/\(s.branch)^{commit}"])
         guard tip.status == 0, UpdateLogic.isCommit(tip.output) else { throw UpdateError("cannot read origin/\(s.branch): \(tip.output)") }
+        guard try verify(b, newest: commit, tip: tip.output) else { throw UpdateError("commit \(short) is older than the installed commit") }
+        guard try isRelease(b, commit: commit) else { throw UpdateError("commit \(short) is not a release", refused: true) }
         let on = git(s, ["merge-base", "--is-ancestor", commit, tip.output])
         guard on.status == 0 || on.status == 1 else { throw UpdateError("git merge-base failed: \(on.output)") }
         guard on.status == 0 else { throw UpdateError("Release \(short) is no longer on \(s.branch)", refused: true) }
         if let c = try revocation(b, of: commit, tip: tip.output) {
-            throw UpdateError("Commit \(UpdateLogic.short(c)) revoked the key that signed release \(short)", refused: true)
+            throw revoked(b, by: c, "release \(short)")
         }
         return b
     }
@@ -947,6 +1192,9 @@ enum UpdateWorker {
         } catch {
             throw UpdateError("cannot write \(sourceURL.path): \(error.localizedDescription)")
         }
+        do { try Data((commit + "\n").utf8).write(to: installedCommitURL, options: .atomic) } catch {
+            log("cannot write \(installedCommitURL.path): \(error.localizedDescription)")
+        }
         log("source.json: commit \(commit)")
     }
 
@@ -1086,11 +1334,39 @@ enum UpdateWorker {
     /// pinned file that does not verify the installed commit needs --repin, as install.sh says.
     static func signersNote(_ s: UpdateLogic.Source) -> String? {
         guard let content = try? signers(s, commit: s.commit), content != (try? Data(contentsOf: signersURL)) else { return nil }
+        let removed = removedByOwner()
+        if !removed.isEmpty, UpdateLogic.signers(content, without: removed) == (try? Data(contentsOf: signersURL)) {
+            return "You deleted a signing key that this version still names. It stays deleted. To trust it again, run ./install.sh --mac --repin"
+        }
         let note = "The trusted signing keys are not the ones in this version's allowed_signers"
         let v = verifySignature(s, commit: s.commit, signers: signersURL)
         if v.failed { return note }
-        return note + (v.ok ? ". Sign the next release with a key that is in both files"
-            : ", and they do not verify this version. If you trust it, run ./install.sh --mac --repin")
+        if !v.ok { return note + ", and they do not verify this version. If you trust it, run ./install.sh --mac --repin" }
+        let shared = !UpdateLogic.signerKeys(content).isDisjoint(with: UpdateLogic.signerKeys((try? Data(contentsOf: signersURL)) ?? Data()))
+        return note + (shared ? ". Sign the next release with a key that is in both files"
+            : ", and no key is in both files. If you trust this version, run ./install.sh --mac --repin")
+    }
+
+    /// At start: saves the signers of the installed release, when an older desk or an older install.sh pinned them. Then
+    /// `removedByOwner` can find what the owner deletes. Not when the pinned file has a reason to differ.
+    static func noteReleasedSigners(_ s: UpdateLogic.Source) {
+        guard readCommit(pendingPinURL) == nil, let content = try? signers(s, commit: s.commit),
+              let pinned = try? Data(contentsOf: signersURL) else { return }
+        let saved = try? Data(contentsOf: releasedSignersURL)
+        if saved == content { return }
+        // Not an older version: the copy is right, also when the pinned file now looks like the file of this commit.
+        if saved != nil, readCommit(installedCommitURL) == s.commit { return }
+        if pinned != content {
+            guard saved == nil, verifySignature(s, commit: s.commit, signers: signersURL).ok, let files = try? SignerFiles(s),
+                  let own = try? files.file(s.commit), verifySignature(s, commit: s.commit, signers: own).ok else { return }
+        }
+        saveReleasedSigners(content, commit: s.commit)
+    }
+
+    private static func saveReleasedSigners(_ content: Data, commit: String) {
+        for (url, data) in [(releasedSignersURL, content), (releasedCommitURL, Data((commit + "\n").utf8))] {
+            do { try data.write(to: url, options: .atomic) } catch { log("cannot write \(url.path): \(error.localizedDescription)") }
+        }
     }
 
     /// After the swap, and at start when an install left its pin pending: pins the signers of the
@@ -1129,16 +1405,19 @@ enum UpdateWorker {
     }
 
     /// After the swap: the pinned signers become the commit's allowed_signers, but only when the
-    /// pinned file verifies the commit, and the new file verifies it too. Else the old file stays.
+    /// pinned file verifies the commit, and the new file verifies it too. Else the old file stays. A key that
+    /// the owner deleted from the pinned file does not come back.
     @discardableResult
     static func pinSigners(_ s: UpdateLogic.Source, commit: String) -> PinResult {
-        let content: Data
+        let content: Data, released: Data
         do {
             guard let c = try signers(s, commit: commit) else {
                 log("no plain allowed_signers in \(commit): the pinned file stays")
                 return .refused
             }
-            content = c
+            let removed = removedByOwner()
+            (released, content) = (c, UpdateLogic.signers(c, without: removed))
+            if content != c { log("\(commit) still names a key that you deleted from the pinned file: it stays deleted") }
         } catch {
             log("\(UpdateError.text(error)): the pinned file stays")
             return .failed
@@ -1165,6 +1444,8 @@ enum UpdateWorker {
             log("cannot replace \(signersURL.path): \(String(cString: strerror(errno)))")
             return .failed
         }
+        // After the pinned file: a stop in between must not make a new key look like one that the owner deleted.
+        saveReleasedSigners(released, commit: commit)
         log("pinned the allowed_signers of \(commit)")
         return .pinned
     }
@@ -1386,6 +1667,8 @@ final class Updater: ObservableObject {
             let notes = await Task.detached { () -> (signers: String?, agent: String?) in
                 guard let s = try? UpdateWorker.base(src, stamped: mark) else { return (nil, nil) }
                 UpdateWorker.finishPin(s)
+                // Else install.sh runs now, and it pins next.
+                if s.commit == src.commit { UpdateWorker.noteReleasedSigners(s) }
                 return (UpdateWorker.signersNote(s), UpdateWorker.agentNote(s))
             }.value
             for n in [notes.signers, notes.agent] { if let n { UpdateWorker.log(n) } }
@@ -1476,9 +1759,10 @@ final class Updater: ObservableObject {
 
     // MARK: The prepared version
 
-    /// Starts to prepare the version that the last check offered, when this is a good moment.
+    /// Starts to prepare the version that the last check offered, when this is a good moment. With the checks off, nothing
+    /// is built before a click, also when a check found the version before.
     private func startPreparation() {
-        guard preparation == nil, case .available(let commit) = phase, commit != prepared, Date() >= nextPrepare else { return }
+        guard checksByItself(), preparation == nil, case .available(let commit) = phase, commit != prepared, Date() >= nextPrepare else { return }
         Task { await prepare() }
     }
 
@@ -1494,6 +1778,8 @@ final class Updater: ObservableObject {
         let work = Task { @MainActor in
             await before?.value
             if let charge = await Task.detached(operation: { battery() }).value, charge <= FleetPlan.minBattery { return }
+            // The owner can turn the checks off while this waits.
+            guard checksByItself() else { return }
             isPreparing = true
             // Another version that waited is not the newest one any more.
             prepared = nil

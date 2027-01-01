@@ -37,8 +37,8 @@ public enum Notice: Equatable {
     case longAccess(Int)
     case notSigned(SignTrouble)
     case deniedBefore(minutes: Int)
-    /// The login to this trusted host does not name its key. `didBefore`: earlier logins did.
-    case hostKeyNotNamed(String, didBefore: Bool)
+    /// The login does not name the host key. The name is the one of a trusted host. `didBefore`: earlier logins did.
+    case hostKeyNotNamed(String?, didBefore: Bool)
     case unusualUser(String)
     case extraText(String, user: String)
     case service(String)
@@ -98,6 +98,7 @@ public enum Notice: Equatable {
             if let s = review.time(picked: picked), Danger.access(s) != nil { out.append(.longAccess(s)) }
         case nil: break
         }
+        if review.facts?.forwarded == true { out.append(.forwardedAgent) }
         // A stable sort: the order inside one level stays.
         return out.enumerated().sorted { ($1.element.level, $0.offset) < ($0.element.level, $1.offset) }.map(\.element)
     }
@@ -107,11 +108,15 @@ public enum Notice: Equatable {
         switch f.host {
         case .unknown: out.append(.unknownHost)
         case .differentKey(let name, _): out.append(.differentKey(name))
-        case .trusted(let name):
-            if !f.namesHostKey { out.append(.hostKeyNotNamed(name, didBefore: f.pin?.namedHostKey == true)) }
+        case .trusted: break
+        }
+        // For a host with no trusted key too: its own switch says nothing about another server.
+        if !f.namesHostKey {
+            var trusted: String?
+            if case .trusted(let name) = f.host { trusted = name }
+            out.append(.hostKeyNotNamed(trusted, didBefore: trusted != nil && f.pin?.namedHostKey == true))
         }
         if case .unknown = f.host, let file = f.unreadKnownHosts { out.append(.knownHostsNotRead(file)) }
-        if f.forwarded { out.append(.forwardedAgent) }
         if !HostName.isPlainUser(f.account) { out.append(.unusualUser(f.account)) }
         if f.service != "ssh-connection" { out.append(.service(f.service)) }
         if let extra = f.extra { out.append(.extraText(extra, user: f.account)) }

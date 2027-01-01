@@ -39,8 +39,12 @@ CI does not test the same files again, and it leaves out tests that a change can
 - A landing on `land-pr-<number>` does the same when the run of its pull request tested exactly the same files. The
   owner must have started it, from a branch of this repo. GitHub keeps the proof of the tested files for 7 days. When `main` moved since
   that run, the files differ, and every job runs.
-- The UI tests of the iPhone do not run for a pull request or a landing when only files differ from `main` that they
-  do not read. `.github/scripts/ui-changed.sh` has the list of these files.
+- A job of a pull request or a landing does not run when it passed before with the same files. That can be on `main`, or
+  in a run of a pull request of this repo that the owner started in the last 7 days. It counts also when another job of
+  that run failed, or when a new push stopped the run. `.github/scripts/jobs-to-run.sh` has the list of the files that
+  each job does not read. Any other file, and each file in `.github/`, counts for every job. A landing takes the whole
+  run of its pull request, so the result of one job can be almost 14 days old.
+- The job `changes` always checks the guides (`.github/scripts/guides_test.sh`) and the keys that sign updates.
 
 `release-next` and the weekly run always run every job. To run all of them on `main`, use
 `gh workflow run ci.yml --ref main`.
@@ -89,7 +93,9 @@ AGENT_SIGN_TEST_DOCKER=docker relay/deploy/tests/update_systemd_test.sh
   under **Reported details** on the card, never between the checked rows.
 - A new screen or a new state needs a sample.
   [app/README.md](app/README.md#pictures-of-the-screens) says how to add one.
-- The guides have every command that the app shows. A test compares the two, so change both.
+- The guides have every command that the app shows, and `app/AgentSignCore/Tests/GuideLines.txt` lists them. Two tests
+  compare the three, so change all of them.
+- A test that reads a file outside of its own folder needs a look at `reads()` in `.github/scripts/jobs-to-run.sh`.
 - Do not write request data, payloads, PINs, or tokens to a log.
 - A new API from Apple's list of APIs that need a reason also needs that reason in the
   `PrivacyInfo.xcprivacy` of `app/App/`, `app/Gateway/`, `app/Service/`, and `app/Content/`. `app/Gateway/` has the
@@ -130,21 +136,29 @@ and the updaters then refuse the newest commit of `main`. Merge on your own mach
 that the newest commit has your signature:
 
 First read each change below `.github/`. The push of `land-pr-<number>` runs the workflow files of the pull
-request with the rights of this repo:
+request with the rights of this repo. Compare `main` with the result of the merge:
 
 ```sh
 git fetch origin pull/<number>/head:pr-<number>
 git fetch origin main
-git diff origin/main...pr-<number> -- .github
+git merge-base --all origin/main pr-<number>
+result=$(git merge-tree --write-tree origin/main pr-<number>)
+git diff --text --no-ext-diff --no-textconv origin/main "$result" -- .github
+git diff --text --no-ext-diff --no-textconv origin/main "$result"
 ```
 
-Then merge:
+The last command shows the whole change. Do not use `git diff` with three dots in place of it. When
+`git merge-base` prints more than one commit, three dots and the page of the pull request on GitHub can leave out a
+change, also a new workflow file.
+
+Then merge in the same shell. The line with `--exit-code` must print nothing. If it prints a change, the merge is not
+what you read. Then do not push, and start again:
 
 ```sh
 git switch main && git pull --ff-only
 git merge --no-ff -S pr-<number>
-.github/scripts/allowed-signers.sh --tip
-git push origin HEAD:refs/heads/land-pr-<number>
+git diff --exit-code "$result" HEAD && .github/scripts/allowed-signers.sh --tip &&
+  git push origin HEAD:refs/heads/land-pr-<number>
 ```
 
 Wait until the job `check` is green. Then push `main`:
@@ -261,7 +275,7 @@ gh workflow run app-store.yml --ref main -f version=1.4.0 -f rebuild=1
 - Apple takes each build number only once, so use a higher `rebuild` for each new try. When the result of an upload is
   not known, look in App Store Connect first.
 - `-f send=false` only builds, signs, and checks the app. It sends nothing to Apple. Use it to test new credentials.
-- The upload needs a release that has this workflow in its source. For an older release, only `send=false` works.
+- It also works for a release from before this workflow, for example 1.2.0.
 
 #### The credentials from Apple
 

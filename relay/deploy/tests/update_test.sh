@@ -61,6 +61,13 @@ case "$1" in
     esac ;;
   enable) case "$*" in *agent-sign-update.timer*) touch "$sd/timer" ;; esac ;;
   disable) rm -f "$sd/timer" ;;
+  # The kill of all processes of the unit, and then its ExecStopPost=.
+  stop)
+    if [ "$unit" = agent-sign-update.service ] && [ -s "$T/ctl/updater-pid" ]; then
+      kill -9 -- "-$(cat "$T/ctl/updater-pid")"
+      rm -f "$T/ctl/updater-pid" "$T/ctl/updater-state"
+      SERVICE_RESULT=signal "$T/root/usr/local/sbin/agent-sign-update" finish > "$T/finish.log" 2>&1
+    fi ;;
   daemon-reload) [ ! -e "$T/ctl/reload-fails" ] ;;
 esac
 STUB
@@ -473,7 +480,67 @@ test_ssh_keygen_that_breaks_hides_no_revocation() {
   revoke_and_release
   broken_git "$r" 1 true
   PATH=$T/bin:$PATH check
-  eq $rc 1 rc; has "cannot check signatures any more"; eq "$(installed)" "$A" installed
+  eq $rc 1 rc; has "cannot check the signature of $r"; eq "$(installed)" "$A" installed
+}
+# The same for one commit only: ssh-keygen works again for the signature of the release.
+test_ssh_keygen_that_breaks_once_hides_no_revocation() {
+  local r n
+  revoke_and_release
+  broken_git "$r" 1 false
+  PATH=$T/bin:$PATH check
+  eq $rc 1 rc; has "cannot check the signature of $r"; eq "$(installed)" "$A" installed
+}
+
+# What git and ssh-keygen (OpenSSH 8.9 to 10.6) print, with exit code 1. "answered" decides if this is an answer.
+test_answers_of_ssh_keygen() {
+  local good='Good "git" signature with ED25519 key SHA256:x' no='No principal matched.' bad='Could not verify signature.'
+  local cr=$'\r' nl=$'\n' t
+  eval "$(sed -n '/^answered() {/,/^}/p' "$deploy/agent-sign-update")"
+  for t in "$good$nl$no" "$good$nl/x/signers:1: invalid key$cr$nl$no" \
+    "$bad${nl}Signature verification failed: incorrect signature$cr" \
+    "$bad${nl}Signature verification failed: error in libcrypto$cr" \
+    "$bad$nl$no${nl}Signature verification failed: incorrect signature$cr" \
+    "$bad${nl}Couldn't parse signature: missing footer$cr${nl}sig_find_principals: sshsig_armor: invalid format$cr$nl$no" \
+    "$bad${nl}sig_find_principals: sshsig_get_pubkey: unknown or unsupported key type$cr$nl$no" \
+    "$bad${nl}/x/signers:1: key is not permitted for use in signature namespace \"git\"$cr" \
+    "$bad${nl}Couldn't read signature file: invalid format$cr$nl$no" \
+    "$bad${nl}Couldn't verify signature: unsupported RSA signature algorithm x: memory allocation failed$cr" \
+    "$bad${nl}sshsig_check_hashalg: unsupported hash algorithm \"x: memory allocation failed\"$cr"; do
+    answered "$t" || fail "no answer: $t"
+  done
+  for t in "" "$good" "error: could not create temporary file: No space left on device" \
+    "error: ssh-keygen died of signal 11$nl$good" "error: ssh-keygen died of signal 9$nl$bad" \
+    "$good${nl}Unable to open allowed keys file \"/x\": Too many open files$cr${nl}sig_find_principals: sshsig_find_principal: Too many open files$cr$nl$no" \
+    "$good${nl}Unable to read allowed keys file \"/x\": Input/output error$cr$nl$no" \
+    "$good${nl}Couldn't read signature file: No such file or directory$cr$nl$no" \
+    "$good${nl}sig_find_principals: sshsig_get_pubkey: memory allocation failed$cr$nl$no" \
+    "$bad${nl}Signature verification failed: memory allocation failed$cr" \
+    "$bad${nl}sshsig_wrap_verify: sshbuf_new failed$cr" "$bad${nl}sshsig_dearmor: sshbuf_new() failed$cr" \
+    "$bad${nl}hash_file: read: Input/output error$cr" \
+    "$bad${nl}sshsig_verify_fd: hash_file: unexpected internal error$cr" \
+    "/usr/bin/ssh-keygen: error while loading shared libraries: libcrypto.so.3: failed to map segment"; do
+    if answered "$t"; then fail "an answer: $t"; fi
+  done
+}
+
+# Real broken signatures of the good key and of a stranger. None of them stops the updates.
+test_broken_ssh_signature_stops_nothing() {
+  local n k sig
+  signer second > "$T/work/allowed_signers"; commit none "Revoke the good key" > /dev/null
+  for k in good stranger; do
+    # Of other data, for another namespace, cut, with no end, and with no base64.
+    for sig in "$(echo x | ssh-keygen -q -Y sign -n git -f "$top/$k" 2>/dev/null)" \
+      "$(echo x | ssh-keygen -q -Y sign -n file -f "$top/$k" 2>/dev/null)"; do
+      broken "${sig//$'\n'/$'\n' }"
+    done
+    broken "$(sed '4d;s/^\([^-]\)/ \1/;s/^\(-----END\)/ \1/' <<< "$sig")"
+    broken "$(sed '$d;s/^\([^-]\)/ \1/' <<< "$sig")"
+  done
+  broken "-----BEGIN SSH SIGNATURE-----"
+  broken $'-----BEGIN SSH SIGNATURE-----\n !!!!\n -----END SSH SIGNATURE-----'
+  { signer good; signer second; } > "$T/work/allowed_signers"
+  n=$(commit good "Agent Sign release: after broken signatures")
+  check; eq $rc 0 rc; eq "$(installed)" "$n" installed
 }
 
 # A merge with --no-ff: the signed merge vouches for the unsigned commit of the branch.
@@ -570,6 +637,24 @@ test_failed_build() {
   [ ! -e "$f" ] || fail "now kept build-failed"
   rm "$T/work/relay/broken"
   n=$(commit good "Agent Sign release: repaired"); check; eq "$(installed)" "$n" installed
+}
+
+# The files of a failed or killed build can fill the disk, so they go at the end of the run, or before the next fetch.
+test_files_of_a_failed_build() {
+  local n s=$R/var/lib/agent-sign-update how
+  touch "$T/work/relay/broken"
+  n=$(commit good "Agent Sign release: broken")
+  check; eq $rc 1 rc; has "the build of $n failed"
+  eq "$(ls -A "$s")" "" "files left by a failed build"
+  # The build user can put links in its folder. The files behind them stay.
+  mkdir "$T/keep"; echo keep > "$T/keep/file"
+  for how in finish recover; do
+    mkdir -p "$s/work/go"
+    ln -s "$T/keep" "$s/work/go/link"; ln -s "$T/keep" "$s/stage.tmp"; ln -s "$T/keep" "$s/stage"
+    SERVICE_RESULT=signal upd $how > "$T/out" 2>&1 || fail "$how"
+    eq "$(ls -A "$s")" "" "files left by $how"
+    eq "$(cat "$T/keep/file")" keep "$how: the file behind the links"
+  done
 }
 
 test_rollback_of_a_bad_relay() {
@@ -687,6 +772,7 @@ test_relay_busy_for_a_day() {
   check; eq $rc 0 rc; eq "$(installed)" "$A" "installed with a pending request"
   if grep -q ^restart "$T/systemctl.log"; then fail "it restarted the relay with a pending request"; fi
   state on waiting "$n" "(pending 1) at each check for more than a day"
+  state on waiting "$n" "Or stop the relay"
   echo "pending 0" > "$T/ctl/status"
   check; eq $rc 0 rc; eq "$(installed)" "$n" "installed after the last request"
   [ ! -e "$f" ] || fail "the time of the wait stays"
@@ -1041,6 +1127,357 @@ test_manual_install_after_an_interruption() {
   upd enable "$A" --repo "$T/repo.git" > "$T/out" 2>&1 || fail enable
   eq "$(installed)" manual-E "installed after enable"
   [ ! -e "$R/etc/agent-sign/update/installing" ] || fail "the marker stays"
+}
+
+# --- The owner edits the pinned file, or turns the updates off, while an update runs.
+pins() { echo "$R/etc/agent-sign/update/allowed_signers"; }
+drop_line() { sed -i '/ second$/d' "$(pins)"; }
+test_deleted_line_stops_an_update_that_runs() {
+  local n; n=$(commit second "Agent Sign release: two")
+  BEFORE_INSTALL=drop_line check
+  eq $rc 1 rc; has "you changed"; eq "$(installed)" "$A" installed
+  cmp <(signer good) "$(pins)" || fail "the edit is gone"
+  if grep -q ^restart "$T/systemctl.log"; then fail "it restarted the relay"; fi
+  check; eq $rc 1 rc; has "refuse $n: no key"
+  n=$(commit good "Agent Sign release: three"); check; eq $rc 0 rc; eq "$(installed)" "$n" installed
+}
+# in_sleep <command>: the updater runs it at its first sleep, which is after the swap.
+in_sleep() {
+  mkdir "$T/bin"
+  printf '#!/bin/bash\n[ -e "$T/slept" ] || { touch "$T/slept"; %s; }\nexec /bin/sleep 0\n' "$1" > "$T/bin/sleep"
+  chmod 755 "$T/bin/sleep"
+}
+test_deleted_line_after_the_swap() {
+  commit second "Agent Sign release: two" > /dev/null
+  in_sleep "sed -i '/ second\$/d' '$(pins)'"
+  PATH=$T/bin:$PATH check
+  [ -e "$T/slept" ] || fail "no edit"
+  eq $rc 1 rc; has "you changed"; has "Rolled back"; eq "$(installed)" "$A" installed; eq "$(active)" active relay
+  cmp <(signer good) "$(pins)" || fail "the edit is gone"
+  [ ! -e "$R/etc/agent-sign/update/installing" ] || fail "the marker stays"
+}
+test_rollback_keeps_the_edit() {
+  touch "$T/work/relay/mute"; commit second "Agent Sign release: does not answer" > /dev/null
+  in_sleep "sed -i '/ second\$/d' '$(pins)'"
+  AGENT_SIGN_UPDATE_ANSWER_WAIT=1 PATH=$T/bin:$PATH check
+  eq $rc 1 rc; has "did not stay up"; eq "$(installed)" "$A" installed
+  cmp <(signer good) "$(pins)" || fail "the edit is gone"
+}
+# An edit after a kill that came between the new keys and the end of the install.
+test_recovery_keeps_the_edit() {
+  local n; echo "# new" >> "$T/work/allowed_signers"; n=$(commit second "Agent Sign release: two")
+  { upd recover && upd fetch && upd build; } > "$T/out" 2>&1
+  echo "$R/etc/agent-sign/update/commit" > "$T/ctl/mv-kills"
+  setsid "$R/usr/local/sbin/agent-sign-update" install > "$T/out" 2>&1 & wait $! 2>/dev/null || true
+  rm "$T/ctl/mv-kills"; cmp "$T/work/allowed_signers" "$(pins)" || fail "the kill came too early"
+  drop_line; cp "$(pins)" "$T/edited"
+  SERVICE_RESULT=signal upd finish > "$T/out" 2>&1
+  eq "$(installed)" "$A" installed; eq "$(cat "$R/etc/agent-sign/update/commit")" "$A" commit
+  cmp "$T/edited" "$(pins)" || fail "the edit is gone"
+  check; eq $rc 1 rc; has "refuse $n: no key"
+}
+# start_install: runs the install as the process group that the stub of "systemctl stop" kills.
+start_install() {
+  { upd recover && upd fetch && upd build; } > "$T/out" 2>&1
+  : > "$T/systemctl.log"
+  setsid "$R/usr/local/sbin/agent-sign-update" install > "$T/install.log" 2>&1 & echo $! > "$T/ctl/updater-pid"
+  echo activating > "$T/ctl/updater-state"
+}
+until_true() { local i=0; until "$@"; do i=$((i + 1)); [ $i -lt 100 ] || fail "no: $*"; sleep 0.1; done; }
+test_disable_stops_an_update_that_waits() {
+  local n; n=$(commit second "Agent Sign release: two")
+  echo "pending 1" > "$T/ctl/status"
+  AGENT_SIGN_UPDATE_IDLE_WAIT=60 start_install
+  until_true grep -q '"state":"waiting"' "$R/run/agent-sign-update/status.json"
+  upd disable > "$T/out" 2>&1 || fail disable
+  has "Automatic updates are off"; has "$A"
+  grep -qx "stop agent-sign-update-request.service" "$T/systemctl.log" || fail "a request can still start an update"
+  [ ! -e "$T/ctl/updater-pid" ] || fail "the update still runs"
+  eq "$(installed)" "$A" installed; state off failed "" "stopped before its end"
+}
+test_disable_rolls_back_an_update_that_installs() {
+  local n; n=$(commit second "Agent Sign release: two")
+  AGENT_SIGN_UPDATE_SETTLE=60 start_install
+  until_true grep -q ^restart "$T/systemctl.log"
+  eq "$(installed)" "$n" "installed before disable"
+  upd disable > "$T/out" 2>&1 || fail disable
+  eq "$(installed)" "$A" installed; eq "$(active)" active relay
+  eq "$(cat "$R/etc/agent-sign/update/commit")" "$A" commit
+}
+test_disable_with_an_update_that_does_not_stop() {
+  echo activating > "$T/ctl/updater-state"
+  if upd disable > "$T/out" 2>&1; then fail "disable"; fi
+  has "an update still runs"
+}
+
+# --- A key that the owner deleted from the pinned file by hand
+test_deleted_key_stays_out() {
+  local n i
+  drop_line
+  # The second release tests that the key stays out for good.
+  for i in 1 2; do
+    n=$(commit good "Agent Sign release: usual $i"); check
+    eq $rc 0 rc; eq "$(installed)" "$n" installed; has "leave out"; has " second"
+    cmp <(signer good) "$(pins)" || fail "the key is back"
+  done
+  n=$(commit second "Agent Sign release: of the deleted key"); check; eq $rc 1 rc; has "refuse $n: no key"
+  # It has no say about the other keys either.
+  signer second > "$T/work/allowed_signers"; commit second "Only my key" > /dev/null
+  { signer good; signer second; } > "$T/work/allowed_signers"
+  n=$(commit good "Agent Sign release: signed by the good key"); check; eq $rc 0 rc; eq "$(installed)" "$n" installed
+  # "enable" starts again with the file of the commit.
+  upd enable "$n" > "$T/out" 2>&1 || fail enable
+  cmp "$T/work/allowed_signers" "$(pins)" || fail "enable kept the old list"
+}
+test_commented_line_is_a_deleted_key() {
+  sed -i 's/^\(.* second\)$/# \1/' "$(pins)"
+  commit good "Agent Sign release: usual" > /dev/null; check; eq $rc 0 rc; has "leave out"
+  cmp <(signer good) "$(pins)" || fail "the key is back"
+}
+# The owner can trust the key again: a release without it, and then one with it. A new key counts at once.
+test_deleted_key_can_come_back() {
+  drop_line
+  { signer good; signer stranger; } > "$T/work/allowed_signers"; commit good "Agent Sign release: another key" > /dev/null
+  check; eq $rc 0 rc; cmp "$T/work/allowed_signers" "$(pins)" || fail "the added key"
+  { signer good; signer second; signer stranger; } > "$T/work/allowed_signers"; commit stranger "Agent Sign release: back" > /dev/null
+  check; eq $rc 0 rc; cmp "$T/work/allowed_signers" "$(pins)" || fail "the key that came back"
+}
+test_release_with_only_deleted_keys() {
+  local n
+  drop_line; signer second > "$T/work/allowed_signers"
+  n=$(commit good "Agent Sign release: only the second key"); check
+  eq $rc 1 rc; has "agent-sign-update enable"; eq "$(installed)" "$A" installed; cmp <(signer good) "$(pins)"
+}
+
+# --- A branch that somebody rewrote after a check
+# rewind <commit>: the work tree goes back. The next commit replaces the branch.
+rewind() { git -C "$T/work" reset -q --hard "$1"; }
+both() { { signer good; signer second; } > "$T/work/allowed_signers"; }
+test_rewritten_branch_hides_no_revocation() {
+  local r n u old f=$R/etc/agent-sign/update/key-changes
+  # An older release, which the good key signed before the removal.
+  old=$(commit good "Agent Sign release: older")
+  signer good > "$T/work/allowed_signers"; r=$(commit good "Revoke the second key")
+  # The check of an unsigned commit fails, and still finds the removal below it.
+  u=$(commit none "Not signed"); check; eq $rc 1 rc; has "refuse $u: no key"
+  eq "$(tr '\n' ' ' < "$f")" "$A $r " "the saved commits"
+  rewind "$A"; n=$(commit second "Agent Sign release: without the removal")
+  for _ in 1 2; do
+    check; eq $rc 1 rc; has "refuse $n: main of $T/repo.git does not contain $r any more"; has "agent-sign-update enable"
+    eq "$(installed)" "$A" installed
+  done
+  # The older release would pin the removed key again.
+  git -C "$T/repo.git" update-ref refs/heads/main "$old"
+  check; eq $rc 1 rc; has "refuse $old"; eq "$(installed)" "$A" installed
+  # The true branch works again, and so does "enable".
+  git -C "$T/work" reset -q --hard "$r"; n=$(commit good "Agent Sign release: the true branch")
+  check; eq $rc 0 rc; eq "$(installed)" "$n" installed; [ ! -e "$f" ] || fail "the saved commits stay"
+}
+test_enable_after_a_rewritten_branch() {
+  local n
+  signer good > "$T/work/allowed_signers"; commit good "Revoke the second key" > /dev/null; check; eq $rc 0 rc
+  rewind "$A"; signer good > "$T/work/allowed_signers"; n=$(commit good "Agent Sign release: a new history")
+  check; eq $rc 1 rc
+  upd enable "$n" > "$T/out" 2>&1 || fail enable
+  check; eq $rc 0 rc; eq "$(installed)" "$n" installed
+}
+test_revocation_by_an_added_key_in_a_rewritten_branch() {
+  local a r n
+  { signer good; signer second; signer stranger; } > "$T/work/allowed_signers"; a=$(commit good "Agent Sign release: adds a key")
+  both; r=$(commit good "Remove the added key"); check; eq $rc 0 rc
+  # The added key was never pinned here. The older release would pin it.
+  git -C "$T/repo.git" update-ref refs/heads/main "$a"
+  check; eq $rc 1 rc; has "refuse $a"; has "$r"; eq "$(installed)" "$A" installed
+}
+test_key_removed_again_in_a_rewritten_branch() {
+  local b r n
+  signer good > "$T/work/allowed_signers"; commit good "Revoke the second key" > /dev/null
+  both; b=$(commit good "Put it back")
+  signer good > "$T/work/allowed_signers"; r=$(commit good "Revoke it again"); check; eq $rc 0 rc
+  rewind "$b"; n=$(commit good "Agent Sign release: without the last commit")
+  check; eq $rc 1 rc; has "$r any more"; eq "$(installed)" "$A" installed
+}
+# Commits that no trusted key signed, and rewrites that lose no change of the keys, stop nothing.
+test_rewritten_branch_stops_no_update() {
+  local n k
+  signer second > "$T/work/allowed_signers"
+  for k in none stranger; do commit $k "Revoke the good key" > /dev/null; check; eq $rc 1 "rc, $k"; done
+  [ ! -e "$R/etc/agent-sign/update/key-changes" ] || fail "it saved a commit of a stranger"
+  rewind "$A"; commit good "A fix" > /dev/null; check; eq $rc 0 rc
+  rewind "$A"; n=$(commit good "Agent Sign release: the fix again"); check; eq $rc 0 rc; eq "$(installed)" "$n" installed
+}
+# The sandbox can leave what it wants. Root takes only a list of commit IDs after the installed one.
+test_forged_key_changes() {
+  local u=$R/etc/agent-sign/update t
+  eval "$(sed -n '/^save_key_changes() {/,/^}/p' "$deploy/agent-sign-update")"
+  # shellcheck disable=SC2034 # save_key_changes uses them
+  save() { (etc=$u checks=$T/c base=$A; host() { "$@"; }; write() { printf '%s\n' "$2" > "$1"; }; save_key_changes) > "$T/out" 2>&1; }
+  mkdir "$T/c"
+  save || fail "no file"
+  for t in "x" "$A"$'\n'"../x" "${A%?????}00000" "$A"$'\n'"$A x" "$A"$'\n\n'"$A"; do
+    printf '%s\n' "$t" > "$T/c/key-changes"
+    if save; then fail "it took '$t'"; fi
+    [ ! -e "$u/key-changes" ] || fail "it saved '$t'"
+  done
+  ln -sf /etc/hostname "$T/c/key-changes"; save || fail "a link"; [ ! -e "$u/key-changes" ] || fail "it followed a link"
+  rm "$T/c/key-changes"; printf '%s\n' "$A" "$A" > "$T/c/key-changes"; save || fail "a good list"
+  cmp "$T/c/key-changes" "$u/key-changes"
+}
+# A list from before another base, as after an update by an older updater, does not count.
+test_key_changes_of_another_base() {
+  local n
+  printf '%s\n' "$(printf '%040d' 1)" "$(printf '%040d' 2)" > "$R/etc/agent-sign/update/key-changes"
+  n=$(commit good "Agent Sign release: two"); check; eq $rc 0 rc; eq "$(installed)" "$n" installed
+}
+
+# sshsig <public key file> <hash name> <signature type>: a signature that no key made. \n in a name is a line break.
+sshsig() {
+  python3 -I - "$1" "$2" "$3" <<'PY'
+import base64, struct, sys
+def s(b): return struct.pack(">I", len(b)) + b
+key = base64.b64decode(open(sys.argv[1]).read().split()[1])
+hash_name, kind = (a.replace("\\n", "\n").encode() for a in sys.argv[2:4])
+blob = b"SSHSIG" + struct.pack(">I", 1) + s(key) + s(b"git") + s(b"") + s(hash_name) + s(s(kind) + s(bytes(64)))
+text = base64.b64encode(blob).decode()
+print("-----BEGIN SSH SIGNATURE-----")
+for i in range(0, len(text), 70): print(" " + text[i:i + 70])
+print(" -----END SSH SIGNATURE-----")
+PY
+}
+# The names in a signature can hold line breaks. Text of a stranger is never an error of the tool.
+test_text_in_a_signature_stops_nothing() {
+  local n t
+  command -v python3 >/dev/null 2>&1 || return 0
+  ssh-keygen -q -t rsa -b 2048 -N '' -C rsa -f "$T/rsa"
+  { signer good; echo "owner namespaces=\"git\" $(cut -d' ' -f1,2 "$T/rsa.pub") rsa"; } > "$T/work/allowed_signers"
+  n=$(commit good "Agent Sign release: add a key"); check; eq "$(installed)" "$n" "the base"
+  for t in "$top/good.pub|x\\nerror: a|ssh-ed25519" "$top/good.pub|x\\nhash_file: read: a|ssh-ed25519" "$top/good.pub|x\\na: b failed\\nc|ssh-ed25519" "$T/rsa.pub|sha512|x\\nerror: a\\nb"; do
+    echo "# $t" >> "$T/work/allowed_signers"; commit none "change the file" >/dev/null
+    IFS='|' read -r key name kind <<< "$t"
+    broken "$(sshsig "$key" "$name" "$kind")"
+  done
+  n=$(commit good "Agent Sign release: on top"); check; eq $rc 0 rc; eq "$(installed)" "$n" installed
+}
+# old_branch: main has a second key, and $S is a signed commit from before it, on a branch that never changed the keys.
+old_branch() {
+  signer good > "$T/work/allowed_signers"; X=$(commit good "old main")
+  echo f > "$T/work/feature"; S=$(commit good "a feature")
+  git -C "$T/work" reset -q --hard "$X"
+  { signer good; signer second; } > "$T/work/allowed_signers"; B=$(commit good "add a key")
+  upd enable "$B" > "$T/out" 2>&1 || fail enable
+  fake-relay "$B" 0 > "$R/usr/local/bin/agent-sign"
+}
+# A merged branch from before a key was added removes nothing, when it did not change the file.
+test_merge_of_an_old_branch_revokes_nothing() {
+  local n X S B
+  old_branch
+  git -C "$T/work" -c user.signingkey="$top/good" merge -q -S --no-ff -m "Merge a feature" "$S"
+  n=$(commit second "Agent Sign release: with the feature"); check; eq $rc 0 rc; eq "$(installed)" "$n" installed
+}
+# Without a key, nobody can make the updater keep such a commit. So a repaired branch works.
+test_an_old_commit_is_no_key_change() {
+  local n X S B
+  old_branch
+  git -C "$T/work" merge -q --no-gpg-sign --no-ff -s ours -m "merge" "$S"
+  echo "# x" >> "$T/work/allowed_signers"; commit none "change the file" >/dev/null
+  check; eq "$(installed)" "$B" "installed before the repair"
+  git -C "$T/work" reset -q --hard "$B"; n=$(commit good "Agent Sign release: repaired"); check; eq $rc 0 rc; eq "$(installed)" "$n" installed
+}
+
+# merge_with <key or none> <allowed_signers> <parents...>: a merge commit with this file. Prints its ID.
+merge_with() {
+  local k=$1 f=$2 t x p=(); shift 2
+  for x in "$@"; do p+=(-p "$x"); done
+  cp "$f" "$T/work/allowed_signers"; git -C "$T/work" add -A; t=$(git -C "$T/work" write-tree)
+  if [ "$k" = none ]; then x=$(git -C "$T/work" commit-tree --no-gpg-sign "${p[@]}" -m merge "$t")
+  else x=$(git -C "$T/work" commit-tree -S"$top/$k" "${p[@]}" -m merge "$t"); fi
+  git -C "$T/work" reset -q --hard "$x"; git -C "$T/work" push -q -f "$T/repo.git" HEAD:main; echo "$x"
+}
+# side_branch: a branch from before the second key. $X added that key, and $B is a later, installed commit.
+side_branch() {
+  signer good > "$T/one"; { signer good; signer second; } > "$T/two"
+  cp "$T/one" "$T/work/allowed_signers"; O=$(commit good old)
+  echo f > "$T/work/feature"; P=$(commit good "a feature")
+  git -C "$T/work" reset -q --hard "$O"; cp "$T/two" "$T/work/allowed_signers"; X=$(commit good "add a key")
+  cp "$1" "$T/work/allowed_signers"; echo b > "$T/work/b"; B=$(commit good base)
+  upd enable "$B" > "$T/out" 2>&1 || fail enable
+  fake-relay "$B" 0 > "$R/usr/local/bin/agent-sign"
+}
+# A signed merge on a side branch removes the key. It counts, also when nobody signed the merge into main.
+test_removal_in_a_merge_on_a_side_branch() {
+  local O P X B r n
+  { signer good; signer second; } > "$T/two"; side_branch "$T/two"
+  r=$(merge_with good "$T/one" "$P" "$X"); merge_with none "$T/one" "$B" "$r" >/dev/null
+  cp "$T/two" "$T/work/allowed_signers"; n=$(commit second "Agent Sign release: by the removed key")
+  check; eq "$(installed)" "$B" installed; [ "$(installed)" != "$n" ] || fail "the removed key"
+  # The check saw it, so a rewritten branch does not hide it.
+  git -C "$T/work" reset -q --hard "$B"; commit second "Agent Sign release: rewritten" >/dev/null
+  check; eq "$(installed)" "$B" "installed after the rewrite"
+}
+# A branch that took a newer main in, and that never changed the keys itself.
+test_long_branch_revokes_nothing() {
+  local O P X B l n
+  { signer good; signer second; signer stranger; } > "$T/three"; side_branch "$T/three"
+  l=$(merge_with good "$T/two" "$P" "$X")
+  # Nobody signed the merge. The check fails, and the repaired branch works.
+  merge_with none "$T/three" "$B" "$l" >/dev/null; echo "# x" >> "$T/work/allowed_signers"; commit none change >/dev/null
+  check; eq "$(installed)" "$B" "installed before the repair"
+  git -C "$T/work" reset -q --hard "$B"; n=$(commit good "Agent Sign release: repaired")
+  check; eq "$(installed)" "$n" "installed after the repair"
+}
+# The owner merges such a branch, and signs with the newest key.
+test_merge_of_a_long_branch() {
+  local O P X B l n
+  { signer good; signer second; signer stranger; } > "$T/three"; side_branch "$T/three"
+  l=$(merge_with good "$T/two" "$P" "$X"); merge_with good "$T/three" "$B" "$l" >/dev/null
+  n=$(commit stranger "Agent Sign release: by the newest key"); check; eq "$(installed)" "$n" installed
+}
+# other_repo: $U is a signed commit of the owner from another repo, with no common history.
+other_repo() {
+  git init -q "$T/other"; echo hi > "$T/other/README"; git -C "$T/other" add -A
+  git -C "$T/other" -c user.signingkey="$top/good" commit -q -S -m "another repo"
+  git -C "$T/work" fetch -q "$T/other" HEAD; U=$(git -C "$T/work" rev-parse FETCH_HEAD)
+}
+# A commit from another repo says nothing about the keys of this one.
+test_commit_of_another_repo_revokes_nothing() {
+  local O P X B U k n
+  { signer good; signer second; } > "$T/two"; { cat "$T/two"; signer stranger; } > "$T/three"
+  side_branch "$T/two"; other_repo
+  merge_with none "$T/two" "$B" "$U" >/dev/null; echo "# x" >> "$T/work/allowed_signers"; commit none change >/dev/null
+  check; eq "$(installed)" "$B" "installed before the repair"
+  git -C "$T/work" reset -q --hard "$B"; n=$(commit good "Agent Sign release: repaired")
+  check; eq "$(installed)" "$n" "installed after the repair"
+  # The owner adds that repo, and then a key.
+  merge_with good "$T/two" "$n" "$U" >/dev/null; cp "$T/three" "$T/work/allowed_signers"; commit good "add a key" >/dev/null
+  for k in good second; do n=$(commit $k "Agent Sign release: by $k"); check; eq "$(installed)" "$n" "release by $k"; done
+}
+# crossed: main took a part of the branch, and the branch then took an older main. $P and $X are both merge bases of $B and
+# the branch. $B has three keys, $X two, and $P one.
+crossed() {
+  { signer good; signer second; signer stranger; } > "$T/three"; side_branch "$T/three"
+  git -C "$T/work" reset -q --hard "$X"; git -C "$T/work" merge -q --no-gpg-sign --no-ff -m "a part" "$P"
+  cp "$T/three" "$T/work/allowed_signers"; B=$(commit good "the third key")
+  upd enable "$B" > "$T/out" 2>&1 || fail enable
+  fake-relay "$B" 0 > "$R/usr/local/bin/agent-sign"
+}
+test_crossed_merges_revoke_nothing() {
+  local O P X B l n
+  crossed; l=$(merge_with good "$T/two" "$P" "$X")
+  eq "$(git -C "$T/work" merge-base --all "$B" "$l" | wc -l | tr -d ' ')" 2 "merge bases"
+  merge_with none "$T/three" "$B" "$l" >/dev/null; echo "# x" >> "$T/work/allowed_signers"; commit none change >/dev/null
+  check; eq "$(installed)" "$B" "installed before the repair"
+  git -C "$T/work" reset -q --hard "$B"; n=$(commit good "Agent Sign release: repaired")
+  check; eq "$(installed)" "$n" "installed after the repair"
+  merge_with good "$T/three" "$n" "$l" >/dev/null
+  n=$(commit stranger "Agent Sign release: by the newest key"); check; eq "$(installed)" "$n" "release by the newest key"
+}
+# The same shape, but the signed merge drops the second key.
+test_removal_in_a_crossed_merge() {
+  local O P X B r
+  crossed; r=$(merge_with good "$T/one" "$P" "$X"); merge_with none "$T/three" "$B" "$r" >/dev/null
+  commit second "Agent Sign release: by the removed key" >/dev/null; check; eq "$(installed)" "$B" installed
+  git -C "$T/work" reset -q --hard "$B"; commit second "Agent Sign release: rewritten" >/dev/null
+  check; eq "$(installed)" "$B" "installed after the rewrite"
 }
 
 # Each test has a folder of its own, so some run at the same time. One that passes leaves a file in $top/passed.

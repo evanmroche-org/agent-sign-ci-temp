@@ -93,57 +93,31 @@ This is an example hour. Each dot is one `ssh` command, and an orange dot asks y
 needs no server.
 
 For real requests, you need a Linux server with systemd, an iPhone with Face ID and iOS 17 or later, and
-[Tailscale](https://tailscale.com) on both. Another https proxy works too. The relay also runs
-[on a Mac](relay/README.md#macos).
+[Tailscale](https://tailscale.com) on both. Another https proxy [works too](docs/operations.md#install-with-one-command).
+The relay also runs [on a Mac](relay/README.md#macos).
 
 1. **On the iPhone,** open the app and tap **Make keys**.
 
-2. **On the server,** install the tools, and give the relay an https address. The last command prints it. When HTTPS
-   certificates are off in your tailnet, it shows a page. Turn them on there.
+2. **On the server,** run this:
 
    ```sh
-   sudo apt install git curl openssh-client qrencode
-   sudo tailscale serve --bg --https=443 http://127.0.0.1:7443
+   curl -fsSL https://github.com/evanmroche/agent-sign/releases/latest/download/get.sh | sudo sh
    ```
 
-3. **Install the relay.** Put your address in the `install.sh` line. `build-vm` is a name for the relay. Replace
-   `agent` with the user that runs your agent. The user must exist. For an ARM server, replace `amd64` with `arm64` in
-   each line.
+   It asks before it installs. Then it shows a code, so make the window at least 35 rows high. When your agent has a user
+   of its own, run this from your account, and put `-s -- --user agent` at the end.
 
-   ```sh
-   curl -fLO https://github.com/evanmroche/agent-sign/releases/download/v1.1.0/agent-sign-1.1.0-linux-amd64.tar.gz
-   curl -fLO https://github.com/evanmroche/agent-sign/releases/download/v1.1.0/SHA256SUMS
-   sha256sum --ignore-missing -c SHA256SUMS
-   tar -xzf agent-sign-1.1.0-linux-amd64.tar.gz
-   cd agent-sign-1.1.0-linux-amd64
-   sudo ./install.sh build-vm https://build-vm.example.ts.net 127.0.0.1 agent
-   sudo agent-sign health
-   ```
+3. **Scan the code** with the app, and tap **Pair**.
 
-   The last command prints `ok`.
+4. **Choose your agents.** It shows Claude Code, Codex, and [other agents](docs/agents.md) that it finds. Press Enter to
+   connect all of them. Then approve the test commit.
 
-4. **Pair.** This prints a link and a code. In the app, tap **Scan the code**.
+The server needs `git` and the OpenSSH client. Start your agent again from a new login. Then
+[install your public keys](docs/operations.md#where-each-key-is-trusted) on your servers and on GitHub.
 
-   ```sh
-   sudo agent-sign pair
-   ```
-
-5. **Connect your agent, and approve a test commit.** Keep the app open. Start with a new login as the user
-   that runs your agent, here `agent`:
-
-   ```sh
-   sudo -iu agent
-   echo 'export SSH_AUTH_SOCK=/run/agent-sign/agent.sock' >> ~/.profile
-   . ~/.profile
-   agent-sign-git-setup
-   cd "$(mktemp -d)" && git init -q && git -c user.name=Test -c user.email=test@example.com commit --allow-empty -S -m "Test"
-   ```
-
-   `bash` does not read `~/.profile` when `~/.bash_profile` or `~/.bash_login` exists, and `zsh` reads `~/.zprofile`. Put
-   the `export` line there in that case.
-
-6. **Start your agent again from a new login.** [Claude Code and Codex](docs/agents.md) has the settings of each one. Then
-   [install your public keys](docs/operations.md#where-each-key-is-trusted) on your servers and on GitHub.
+The command runs a script as root. The script checks the download against a hash inside it. You can
+[read and check the script first](docs/operations.md#check-the-script-first), or do
+[each step by hand](docs/operations.md#first-install).
 
 **Keep the iPhone app open while your agent works.** Notifications for new requests need version 1.1 of the app or later.
 On 2026-12-31, the App Store has version 1.0.

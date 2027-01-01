@@ -15,6 +15,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -320,14 +321,70 @@ func (s *Server) dropEndedTicketsLocked(now time.Time) {
 	}
 }
 
+// pushUser is one uid that causes pushes to one device.
+type pushUser struct {
+	uid uint32
+	tk  string // the transport key of the device
+}
+
+// The share of one uid. Often a server has one agent user, so a day leaves only a quarter to the others.
+const (
+	userShort = pushwire.TicketShort / 2
+	userDay   = pushwire.TicketDay * 3 / 4
+)
+
+// pushSlack covers the way to the service: a push can arrive later than the relay counted it.
+const pushSlack = time.Minute
+
+// sharePushLocked counts one push that uid causes to the device with the transport key tk. All users of this relay
+// share the ticket of the device, so one uid gets at most userShort and userDay of it. It returns false when that is used up.
+// The service counts in windows that the relay does not know, so this counts back from now.
+func (s *Server) sharePushLocked(uid uint32, tk []byte, now time.Time) bool {
+	u := pushUser{uid, string(tk)}
+	short, day := 0, 0
+	for _, t := range s.pushLog[u] {
+		if withinPush(t, now, pushwire.ShortTime) {
+			short++
+		}
+		if withinPush(t, now, pushwire.Day) {
+			day++
+		}
+	}
+	if short >= userShort || day >= userDay {
+		return false
+	}
+	s.pushLog[u] = append(s.pushLog[u], now)
+	return true
+}
+
+// withinPush uses the wall clock, as inRateWindow does.
+func withinPush(t, now time.Time, per time.Duration) bool {
+	return now.Round(0).Sub(t.Round(0)).Abs() < per+pushSlack
+}
+
+func (s *Server) prunePushLogLocked(now time.Time) {
+	for u, log := range s.pushLog {
+		log = slices.DeleteFunc(log, func(t time.Time) bool { return !withinPush(t, now, pushwire.Day) })
+		if s.pushLog[u] = log; len(log) == 0 {
+			delete(s.pushLog, u)
+		}
+	}
+}
+
 // pushThrough sends the alert push of one request through the push service. The service sends no
 // clear push, so the banner stays until the app or its extension runs again.
 func (s *Server) pushThrough(ctx context.Context, p pushTo, expires int64) {
 	// The ticket can be newer than the request, and the device can be gone.
 	s.mu.Lock()
 	d := s.currentDeviceLocked(p.tk)
-	s.mu.Unlock()
 	if d == nil || !s.hasAddress(d) {
+		s.mu.Unlock()
+		return
+	}
+	mine := s.sharePushLocked(p.uid, p.tk, s.Now())
+	s.mu.Unlock()
+	if !mine {
+		s.Log.Printf("no push id=%s device=%q: uid %d used its share of the pushes that the push service takes", p.id, p.device, p.uid)
 		return
 	}
 	p.env, p.ticket, p.notifyKey = d.APNsEnv, d.Ticket, d.notifyKey

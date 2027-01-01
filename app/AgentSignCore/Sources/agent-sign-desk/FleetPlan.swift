@@ -1146,7 +1146,15 @@ enum FleetPlan {
     /// The iPhone among the devices of every relay. The newest report of each name counts. The one
     /// that runs what the desk installed is the iPhone of build.env, and the row then stays with its
     /// name. iOS gives each app the plain name "iPhone" or "iPad" for its device.
-    static func phone(in devices: [RelayStatus.Device], _ p: Part?) -> RelayStatus.Device? {
+    ///
+    /// A report from the future has no time: else one relay with a wrong clock would win over all others for good.
+    /// The clocks can differ by 2 minutes, as for each call to a relay.
+    static func phone(in reports: [RelayStatus.Device], _ p: Part?, now: Date = Date()) -> RelayStatus.Device? {
+        let devices = reports.map { r in
+            var d = r
+            if let at = d.seen, TimeInterval(at) > now.timeIntervalSince1970 + 120 { d.seen = nil }
+            return d
+        }
         func commit(_ d: RelayStatus.Device) -> String? { ReleaseVersion(d.version ?? "")?.commit }
         func rank(_ d: RelayStatus.Device) -> [Int] {
             [p?.installedCommit != nil && commit(d) == p?.installedCommit ? 1 : 0, d.device == p?.device ? 1 : 0, (d.version ?? "").isEmpty ? 0 : 1,

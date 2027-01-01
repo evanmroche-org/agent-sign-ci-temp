@@ -13,7 +13,7 @@ that folder.
 | Path | Where | What |
 |------|-------|------|
 | `vm/agent-sign-unlock` | relay machine, `/usr/local/bin/` | Gets a certificate from the phone or the YubiKey and opens an SSH master connection with it |
-| `vm/agent-sign-lock` | relay machine, `/usr/local/bin/` | Closes the master connection sooner |
+| `vm/agent-sign-lock` | relay machine, `/usr/local/bin/` | Closes the master connection of one host sooner. It does not cancel the certificate. |
 | `vm/unlock.conf.example` | relay machine, `/etc/agent-sign/unlock.conf` | Settings for both, all optional |
 | `vm/50-agent-sign.conf` | relay machine, `/etc/ssh/ssh_config.d/` | The `server` host stanza |
 | `host/agent-sign-session-cap` | server, `/usr/local/sbin/` | Ends connections at the certificate's end time |
@@ -56,7 +56,8 @@ root. With the normal file, a session could add a key of its own and log in late
    Nothing on the relay machine can stop it. A session with root rights on the server can.
 
 The cap reads the end time from sshd's own `Accepted publickey` line for the connection's client
-port. It matches the whole line and takes the first match after the connection started. It trusts
+port. The line must come from a root process of sshd, and from the process that holds this connection.
+The cap matches the whole line and takes the first match after the connection started. It trusts
 the time only when the line ends with a pinned CA fingerprint. A client can put text into sshd's
 log, such as a certificate key ID on a failed login. These rules keep such text from a longer
 window.
@@ -103,7 +104,9 @@ The cap ends the SSH connection. A command that runs without a terminal can go o
    ssh-keygen -lf ssh-ca.pub | awk '{print $2}' > /etc/agent-sign/ca.fp
    ```
 
-3. Install the cap and its settings. Set `SRC` and `RELAY_NAME`:
+3. Install the cap and its settings. Set `SRC`, `RELAY_NAME`, and `USER`. `USER` is the account that the relay machine logs in
+   as, and the cap reads the end time of a certificate for this account only. A login to another account ends after `MAX_AGE`,
+   also when you picked a shorter time. So let the relay machine log in to one account only.
 
    ```sh
    install -m 0755 host/agent-sign-session-cap /usr/local/sbin/
@@ -112,8 +115,8 @@ The cap ends the SSH connection. A command that runs without a terminal can go o
    systemctl daemon-reload && systemctl enable --now agent-sign-session-cap.timer
    ```
 
-4. Check it: `agent-sign-session-cap --dry-run`. It needs bash, `ss` (package `iproute2`), `journalctl`, and
-   GNU `date`. If your sshd unit is `sshd.service`, set `SSHD_UNIT`.
+4. Check it: `agent-sign-session-cap --dry-run`. It needs bash, `ss` (package `iproute2`), `journalctl`,
+   `getconf`, and GNU `date`. If your sshd unit is `sshd.service`, set `SSHD_UNIT`.
 
 The cap exits 1, and its unit shows as failed, when `ss` or `journalctl` fails, when `RELAY_NAME`
 is set and `ca.fp` has no fingerprint, or when it finds no login line for a connection. It still applies `MAX_AGE` and `HARD_MAX`, and the timer runs
@@ -151,12 +154,20 @@ The file holds one fingerprint. A login with another login key, for example from
    Keep every config file root-owned, so the agent cannot change where `ssh` connects.
 4. Let the agent user have its folder in `/run/user` with no open login:
    `loginctl enable-linger agent`.
-5. As the agent user: `agent-sign-unlock`, approve on the phone or the Mac, then `ssh server`. `agent-sign-lock` ends
-   the window sooner.
+5. As the agent user: `agent-sign-unlock`, approve on the phone or the Mac, then `ssh server`. `agent-sign-lock` closes
+   the connection sooner.
 
+- **`agent-sign-lock` does not cancel the certificate.** It closes the shared connection of one host. The certificate stays
+  valid until its end time. `agent-sign-unlock` deletes its key, but another program of the agent user can ask for a
+  certificate with a key that it keeps. To really end a window, delete the `cert-authority` line on the server, and
+  end the open sessions. See [Remove access](../docs/operations.md#remove-access).
+- For another host than the one in `unlock.conf`: `AGENT_SIGN_HOST=server2 agent-sign-lock`. It exits 1 when it cannot
+  close the connection.
 - `agent-sign-unlock` needs `flock` (package `util-linux`), and the folder of the control socket. When
   the folder does not exist, it stops before a device is asked.
 - Two unlocks at the same time: the second one waits, then prints `Already unlocked`.
+- A master that was killed leaves its control socket. The next unlock removes it before a device is asked. The
+  socket of a live master stays.
 - With no systemd user manager (no `systemd-run --user`), `agent-sign-unlock` says so and opens the
   master all the same. The master then stays open while it is busy, and the server's cap ends it.
 - The `server` stanza allows only the certificate: no key file, no password, no other agent, no

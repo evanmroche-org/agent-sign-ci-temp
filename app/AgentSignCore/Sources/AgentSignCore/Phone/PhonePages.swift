@@ -170,7 +170,10 @@ public struct RelayPageModel: Equatable {
         case .notSaved: return CardText.trouble(.removedNotSaved, relay: name, .iPhone)
         case .finishOnServer(let command):
             return Words(.notice, "Finish on the server",
-                         "\(name) did not answer, so it still has this iPhone on its list. Run this on \(name):", command: command)
+                         "\(name) did not confirm this, so it can still have this iPhone on its list. Run this on \(name):", command: command)
+        case .notOnList(let command):
+            return Words(.notice, "Check on the server",
+                         "\(name) says that this iPhone is not on its list. To be sure, run this on \(name). If it finds no such device, all is done:", command: command)
         }
     }
 }

@@ -44,7 +44,7 @@ struct PasteForm: View {
         let layout = size.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: Theme.Space.s)) : AnyLayout(HStackLayout(spacing: Theme.Size.buttonGap))
         VStack(alignment: .leading, spacing: Theme.Space.m) {
             FieldNote("On your server, run:")
-            CommandRow("sudo agent-sign pair")
+            CommandRow(ServerSetup.pair)
             FormField("Pairing link", showsLabel: false, text: $text, prompt: "agentsign://pair?...")
             if case .failure(let e) = result, !text.isEmpty {
                 let why = PhoneText.badLink(e)

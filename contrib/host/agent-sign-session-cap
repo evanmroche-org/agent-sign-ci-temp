@@ -12,8 +12,8 @@
 # Windows:
 # - A connection that logged in with a certificate from the pinned Agent Sign CA ends at the
 #   certificate's own end time, which you picked in the approval. The end time comes from sshd's
-#   own "Accepted publickey" line for the connection's client port, matched whole: the key ID
-#   holds "until=<unix>", and the line must end with a pinned CA fingerprint (the phone's
+#   own "Accepted publickey" line for the connection's process and client port, matched whole: the
+#   key ID holds "until=<unix>", and the line must end with a pinned CA fingerprint (the phone's
 #   ssh-ca, the YubiKey's yk-ca, or both: one per line in CA_FP_FILE). The end is
 #   never later than login + HARD_MAX.
 # - A certificate from the pinned CA with a key ID that the cap cannot read (often a wrong
@@ -134,6 +134,12 @@ signal_conn() {
 # --- 1. The established connections to the local SSH port from $SRC, one entry per connection.
 peers=(); ports=(); ages=(); procs=()
 now=$(date +%s)
+# The age of a process is the time between its start and the start of one that starts now. Both count
+# from the boot of the host. In a container, /proc/uptime can count from the start of the container,
+# and some versions of ps then show a wrong age.
+hz=$(getconf CLK_TCK)
+[[ "$hz" =~ ^[1-9][0-9]*$ ]] || { warn "getconf shows no CLK_TCK. The ages count 100 ticks for each second."; hz=100; }
+now_ticks=$(proc_start self) || die "cannot read /proc/self/stat"   # self is the new subshell
 oldest=0
 conns=$(ss -tnpH state established "( sport = :$SSH_PORT and dst $SRC )") || warn "ss failed. Some connections are not checked."
 while read -r line; do
@@ -152,11 +158,7 @@ while read -r line; do
     { comm=$(<"/proc/$p/comm"); } 2>/dev/null || continue
     case "$comm" in sshd|sshd-session) ;; *) continue ;; esac
     st=$(proc_start "$p") || continue
-    a=$(ps -o etimes= -p "$p" | tr -d ' ')
-    if [ -z "$a" ]; then
-      [ -e "/proc/$p" ] && warn "cannot read the age of process $p"
-      continue
-    fi
+    a=$(((now_ticks - st) / hz))                  # below 0 when it started after now_ticks
     sshd_procs="$sshd_procs $p:$st"
     [ "$a" -gt "$age" ] && age=$a
   done
@@ -168,14 +170,14 @@ done <<<"$conns"
 # --- 2. sshd's own "Accepted" lines from $SRC, in the order of the journal. A client can put its
 # own text into sshd's log (a certificate key ID on a failed attempt), so every match is on the
 # whole line, from its first word. The lines go back to 10 minutes before the oldest connection.
-log_at=(); log_msg=()
+log_at=(); log_pid=(); log_msg=()
 declare -A by_port=()
 cert_re="^Accepted publickey for ${SSH_USER} from ${src_re} port [0-9]+ ssh2: (ED25519|ECDSA)-CERT SHA256:[A-Za-z0-9+/]+ ID agent-sign ${name_re} req=[A-Za-z0-9_-]+ until=([0-9]{1,12}) \\(serial [0-9]+\\) CA ECDSA (SHA256:[A-Za-z0-9+/]+)\$"
 login_re="^Accepted publickey for ${SSH_USER} from ${src_re} port [0-9]+ ssh2: ECDSA (SHA256:[A-Za-z0-9+/]+)\$"
 other_cert_re="^Accepted publickey for ${SSH_USER} from ${src_re} port [0-9]+ ssh2: [A-Z0-9-]+-CERT SHA256:.* CA ECDSA (SHA256:[A-Za-z0-9+/]+)\$"
 any_re="^Accepted [^ ]+ for .+ from ${src_re} port ([0-9]+) ssh2"
 # short-unix prints "<seconds>.<fraction> <host> sshd[<pid>]: <message>".
-stamp_re='^([0-9]+)\.[0-9]+ [^ ]+ [^ ]+: (.*)$'
+stamp_re='^([0-9]+)\.[0-9]+ [^ ]+ [^ ]+\[([0-9]+)\]: (.*)$'
 use_log=0
 if [ "${#peers[@]}" -gt 0 ] && { [ -n "$CA_FP" ] || [ -n "$LOGIN_FP" ]; }; then
   use_log=1
@@ -183,17 +185,21 @@ if [ "${#peers[@]}" -gt 0 ] && { [ -n "$CA_FP" ] || [ -n "$LOGIN_FP" ]; }; then
   # With an ssh.socket that starts one sshd for each connection (as on Ubuntu 22.04), the unit is
   # ssh@<connection>.service. All of these are in one slice.
   slice=${SSHD_UNIT%.service}; slice=${slice%%@*}; slice=system-${slice//-/\\x2d}.slice
+  # journald looks up the unit after sshd sent the line. The login can be in session-<n>.scope by
+  # then, so the program name of a root process counts too. Only journald writes fields with a
+  # leading underscore. Section 3 also compares the process ID.
   log=$(set -o pipefail
-    journalctl _UID=0 _SYSTEMD_UNIT="$SSHD_UNIT" + _UID=0 _SYSTEMD_SLICE="$slice" --since "@$((now - oldest - 600))" -o short-unix |
+    journalctl _UID=0 _SYSTEMD_UNIT="$SSHD_UNIT" + _UID=0 _SYSTEMD_SLICE="$slice" \
+      + _UID=0 _COMM=sshd _COMM=sshd-session --since "@$((now - oldest - 600))" -o short-unix |
       { grep -F ': Accepted ' || true; }) || warn "journalctl failed. Certificate windows are not applied to every connection."
   while IFS= read -r l; do
     l=${l%$'\r'}   # sshd's own log file ends lines with CR LF
     [[ "$l" =~ $stamp_re ]] || continue
-    at=${BASH_REMATCH[1]}; l=${BASH_REMATCH[2]}
+    at=${BASH_REMATCH[1]}; pid=${BASH_REMATCH[2]}; l=${BASH_REMATCH[3]}
     [[ "$l" =~ $any_re ]] || continue
     n=${#log_msg[@]}
     port=${BASH_REMATCH[1]}
-    log_at+=("$at"); log_msg+=("$l"); by_port[$port]="${by_port[$port]:-} $n"
+    log_at+=("$at"); log_pid+=("$pid"); log_msg+=("$l"); by_port[$port]="${by_port[$port]:-} $n"
   done <<<"$log"
 fi
 
@@ -203,14 +209,15 @@ warned=${RUNTIME_DIRECTORY:+$RUNTIME_DIRECTORY/unlogged}
 for c in "${!peers[@]}"; do
   peer=${peers[$c]}; port=${ports[$c]}; age=${ages[$c]}
   pids=""; for p in ${procs[$c]}; do pids="$pids ${p%:*}"; done
-  # Is this an Agent Sign certificate login, or a per-login key login? The first line for this
-  # client port after the connection started tells. There is no upper limit on its time: a client
+  # Is this an Agent Sign certificate login, or a per-login key login? The first line of its
+  # sshd for this client port after the connection started tells. There is no upper limit on its time: a client
   # can hold the login back until sshd's LoginGraceTime ends, and the port is not used again
   # while the connection is open. The end is never later than login + HARD_MAX.
   until=""; unread=0; login_key=0; logged=0
   start=$((now - age))
   for n in ${by_port[$port]:-}; do
     [ "${log_at[$n]}" -ge $((start - 5)) ] || continue
+    [[ "$pids " = *" ${log_pid[$n]} "* ]] || continue
     logged=1
     l=${log_msg[$n]}
     if [ -n "$CA_FP" ] && [[ "$l" =~ $cert_re ]] && pinned_ca "${BASH_REMATCH[3]}"; then

@@ -130,7 +130,7 @@ struct ScanPage<Camera: View>: View {
                     } else {
                         FieldNote("On your server, run:")
                     }
-                    CommandRow("sudo agent-sign pair")
+                    CommandRow(ServerSetup.pair)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 pasteButton

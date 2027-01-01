@@ -10,7 +10,7 @@ contrib=$(cd "$here/.." && pwd)
 
 skip() { echo "SKIP: $*"; exit 0; }
 SSHD=$(PATH=$PATH:/usr/sbin command -v sshd) || skip "no sshd here"
-for tool in ss ssh ssh-keygen ps flock; do
+for tool in ss ssh ssh-keygen getconf flock; do
   PATH=$PATH:/usr/sbin command -v "$tool" >/dev/null || skip "no $tool here"
 done
 
@@ -47,8 +47,21 @@ ssh-keygen -q -t ecdsa -N '' -f "$T/ca"
 CA_FP=$(ssh-keygen -lf "$T/ca.pub" | awk '{print $2}')
 printf 'cert-authority,principals="agent-sign-build-vm" %s\n' "$(cat "$T/ca.pub")" >"$T/authorized_keys"
 
-# start_sshd starts sshd and sets $port. Its log goes to $T/sshd.log as journalctl -o short-unix
-# prints it.
+# log_lines PORT writes the log of an sshd on PORT to $T/sshd.log, as journalctl -o short-unix prints it.
+# sshd -e prints no process ID, so ss tells which sshd accepted a login: the oldest one on the socket.
+log_lines() {
+  local l at pid
+  while IFS= read -r l; do
+    at=$EPOCHREALTIME; pid=1
+    if [[ "$l" =~ ^Accepted\ .*\ port\ ([0-9]+)\ ssh2 ]]; then
+      pid=$(PATH=$PATH:/usr/sbin ss -tnpH state established "( sport = :$1 and dport = :${BASH_REMATCH[1]} )" |
+        grep -oE 'pid=[0-9]+' | cut -d= -f2 | sort -n | head -n 1)
+    fi
+    printf '%s host sshd[%s]: %s\n' "$at" "${pid:-1}" "$l" >>"$T/sshd.log"
+  done
+}
+
+# start_sshd starts sshd and sets $port. Its log goes to $T/sshd.log.
 start_sshd() {
   [ "$(id -u)" != 0 ] || mkdir -p /run/sshd
   : >"$T/sshd.log"
@@ -69,9 +82,7 @@ MaxStartups 100
 LoginGraceTime ${GRACE:-120}
 LogLevel INFO
 CFG
-    "$SSHD" -D -e -f "$T/sshd_config" 2>&1 | while IFS= read -r l; do
-      printf '%s host sshd[1]: %s\n' "$EPOCHREALTIME" "$l" >>"$T/sshd.log"
-    done &
+    "$SSHD" -D -e -f "$T/sshd_config" 2>&1 | log_lines "$port" &
     for _ in 1 2 3 4 5 6 7 8 9 10; do
       grep -q 'Server listening' "$T/sshd.log" && break 2
       sleep 0.2

@@ -1,6 +1,8 @@
 #!/bin/sh
 # agent-sign-lock: close the master connection that agent-sign-unlock opened, and stop its timer.
-# Every `ssh <host>` that needs the master fails again after this.
+# Every `ssh <host>` that needs the master fails again after this. It closes the connection of one host only.
+# It does not cancel the certificate: whoever kept one with its key can log in until its end time. Only the server
+# can refuse it (see "Remove access" in docs/operations.md).
 # It reads the same settings as agent-sign-unlock (AGENT_SIGN_HOST, AGENT_SIGN_SSH_CONFIG, or
 # /etc/agent-sign/unlock.conf).
 set -u
@@ -20,5 +22,21 @@ SSH_CONFIG=${AGENT_SIGN_SSH_CONFIG:-$(conf_get "$CONF" SSH_CONFIG)}
 SSH_CONFIG=${SSH_CONFIG:-/etc/ssh/ssh_config}
 case "$HOST" in ''|-*|*[!A-Za-z0-9._-]*) echo "agent-sign-lock: bad host alias: $HOST" >&2; exit 1 ;; esac
 
-if ssh -F "$SSH_CONFIG" -O exit "$HOST" 2>/dev/null; then echo "Locked."; else echo "Already locked."; fi
+until="stays valid until its end time. Only the server can refuse it."
+out=$(LC_ALL=C ssh -F "$SSH_CONFIG" -o LogLevel=ERROR -O exit "$HOST" 2>&1) && rc=0 || rc=$?
+if [ "$rc" = 0 ]; then
+  echo "Closed the shared connection to $HOST. The certificate $until"
+else
+  # Only these two mean that no master runs: there is no socket, or nothing listens on it. After any other
+  # error the connection can still be open, so the timer stays.
+  out=$(printf '%s' "$out" | tr -d '\r')
+  # An option that this ssh does not know gives a line before it.
+  case $(printf '%s\n' "$out" | tail -n 1) in
+    "Control socket connect("*"): No such file or directory" | "Control socket connect("*"): Connection refused")
+      echo "No shared connection to $HOST is open. A certificate from before $until" ;;
+    *)
+      echo "agent-sign-lock: could not close the shared connection to $HOST: $out" >&2
+      exit 1 ;;
+  esac
+fi
 systemctl --user stop "agent-sign-autolock-$HOST.timer" 2>/dev/null || true

@@ -5,7 +5,8 @@
 // $AGENT_SIGN_PREFER) is set, it asks the relay to sign with whichever of those
 // keys the owner approves first (sign-any@agent-sign.evanmroche.com) and writes the
 // signature file itself. When the relay can ask for none of them, ssh-keygen signs with the
-// configured key. Every other mode goes straight to ssh-keygen.
+// configured key. Every other mode goes straight to ssh-keygen. On Linux it uses the socket of the
+// relay when SSH_AUTH_SOCK is not set.
 package main
 
 import (
@@ -14,10 +15,12 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/url"
 	"os"
 	"os/exec"
 	"regexp"
+	"runtime"
 	"strings"
 	"syscall"
 	"time"
@@ -47,6 +50,7 @@ func main() {
 		keygen = defaultKeygen
 	}
 	if isSign(args) {
+		useDefaultSock()
 		ns, file, err := signArgs(args)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "agent-sign-git:", err)
@@ -171,13 +175,32 @@ func cleanRemote(u string) string {
 	return u
 }
 
+// defaultSock is the socket of the relay on a Linux server. A variable for the tests.
+var defaultSock = "/run/agent-sign/agent.sock"
+
+// useDefaultSock sets SSH_AUTH_SOCK, here and for ssh-keygen, when it is not set and this server has
+// a relay. A service or an old login often starts git without it. With no access to the socket, the
+// error then says so.
+func useDefaultSock() {
+	if os.Getenv("SSH_AUTH_SOCK") != "" || runtime.GOOS != "linux" {
+		return
+	}
+	if _, err := os.Stat(defaultSock); err == nil || errors.Is(err, fs.ErrPermission) {
+		os.Setenv("SSH_AUTH_SOCK", defaultSock)
+	}
+}
+
 // roundTrip sends one agent message on a new connection and returns the reply.
 func roundTrip(msg []byte, wait time.Duration) ([]byte, error) {
 	sock := os.Getenv("SSH_AUTH_SOCK")
 	if sock == "" {
 		return nil, errors.New("SSH_AUTH_SOCK is not set")
 	}
-	return agentclient.RoundTrip(sock, msg, wait)
+	reply, err := agentclient.RoundTrip(sock, msg, wait)
+	if sock == defaultSock && errors.Is(err, fs.ErrPermission) {
+		return nil, errors.New("this login is older than your access to the relay. Log in again, and start your agent there")
+	}
+	return reply, err
 }
 
 // isSign reports whether the arguments hold "-Y sign".

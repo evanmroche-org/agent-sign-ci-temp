@@ -23,6 +23,7 @@ agent() { SSH_AUTH_SOCK=$AGENT_SIGN_SOCK ssh-add -q "$@" 2>/dev/null; }
 fails=0
 eq() { if [ "$2" = "$3" ]; then echo "ok: $1"; else echo "FAIL: $1"; printf 'got:\n%s\nwant:\n%s\n' "$2" "$3" | sed 's/^/    /'; fails=$((fails + 1)); fi; }
 has() { case "$2" in *"$3"*) echo "ok: $1" ;; *) echo "FAIL: $1"; printf '%s\n' "$2" | sed 's/^/    /'; fails=$((fails + 1)) ;; esac; }
+hasnt() { case "$2" in *"$3"*) echo "FAIL: $1"; printf '%s\n' "$2" | sed 's/^/    /'; fails=$((fails + 1)) ;; *) echo "ok: $1" ;; esac; }
 setup() { "${SH:-sh}" "$here/agent-sign-git-setup" "$@" 2>&1; }
 config() { [ ! -e "$HOME/.gitconfig" ] || git config --global --list | LC_ALL=C sort; }
 fresh() { rm -rf "$HOME"; mkdir -p "$HOME"; }
@@ -172,6 +173,34 @@ setup >/dev/null
 git config --global --add user.signingkey "$(git config --global user.signingkey)"
 out=$(setup --undo); eq "exit status" "$?" 1
 has "names the setting" "$out" "could not put back user.signingkey"
+
+echo "== an included file that wins"
+only git yk
+# overridden KEY VALUE: the setup names KEY and the file that sets it. The undo works after that.
+overridden() {
+  fresh; gpg_user; git config --global agent-sign.prefer mine; git config --global include.path "$HOME/git work"
+  before=$(config); git config --file "$HOME/git work" "$1" "$2"
+  out=$(setup); eq "$1: exit status" "$?" 1
+  has "$1: names it and the file" "$out" "$1 has another value in $HOME/git work"
+  hasnt "$1: does not report success" "$out" "git signs"
+  eq "$1: names only that one" "$(printf '%s\n' "$out" | grep -c "another value")" 1
+  setup --env >/dev/null; eq "$1: --env works" "$?" 0
+  eq "$1: undo" "$(setup --undo)" removed
+  eq "$1: the old settings are back" "$(config)" "$before"
+  setup >/dev/null; git config --file "$HOME/git work" --unset "$1"
+  setup >/dev/null; eq "$1: a second setup without it" "$?" 0
+  setup --undo >/dev/null; eq "$1: undo after that" "$(config)" "$before"
+}
+overridden user.signingkey 0xWORK
+overridden gpg.format openpgp
+overridden gpg.ssh.program /opt/work
+overridden agent-sign.prefer git
+fresh; gpg_user; git config --file "$HOME/git work" user.name me
+git config --global include.path "$HOME/git work"
+setup >/dev/null; eq "an included file with other settings" "$?" 0
+fresh; git config --file "$HOME/git work" user.signingkey 0xWORK
+git config --global include.path "$HOME/git work"
+setup >/dev/null; eq "an included file before our settings" "$?" 0
 
 echo "== --env"
 fresh

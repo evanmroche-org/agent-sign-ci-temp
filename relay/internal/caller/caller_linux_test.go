@@ -8,8 +8,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestGetSelf(t *testing.T) {
@@ -41,6 +43,56 @@ func TestGetSelf(t *testing.T) {
 	}
 	if len(info.Chain) == 0 || info.Exe == "" {
 		t.Fatalf("missing chain or exe: %+v", info)
+	}
+}
+
+// TestGetLongCmdline: a caller with a very long command line costs the relay little memory.
+func TestGetLongCmdline(t *testing.T) {
+	const env = "AGENT_SIGN_TEST_CALLER"
+	if path := os.Getenv(env); path != "" {
+		// This is the caller. It waits until the test closes the connection.
+		c, err := net.Dial("unix", path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.Read(make([]byte, 1))
+		return
+	}
+	path := filepath.Join(t.TempDir(), "s")
+	l, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	args := []string{"-test.run=^TestGetLongCmdline$", "--"}
+	for range 10 {
+		args = append(args, strings.Repeat("a", 100_000))
+	}
+	cmd := exec.Command(os.Args[0], args...)
+	cmd.Env = append(os.Environ(), env+"="+path)
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer cmd.Wait()
+	defer cmd.Process.Kill()
+	l.(*net.UnixListener).SetDeadline(time.Now().Add(10 * time.Second))
+	c, err := l.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	info, err := Get(c.(*net.UnixConn))
+	runtime.ReadMemStats(&after)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if int(info.PID) != cmd.Process.Pid || len(info.Cmdline) != maxCmdline || !strings.HasSuffix(info.Cmdline, "aaaa") {
+		t.Errorf("pid %d, a line of %d bytes", info.PID, len(info.Cmdline))
+	}
+	if n := after.TotalAlloc - before.TotalAlloc; n > 256<<10 {
+		t.Errorf("a command line of 1 MB took %d bytes of memory", n)
 	}
 }
 

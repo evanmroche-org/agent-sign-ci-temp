@@ -34,8 +34,6 @@ struct SetupView: View {
             Task { keyStep = await model.makeMissingKeys(quiet: true).map { .failed($0) } ?? .ready }
         case .openSettings: if let u = URL(string: UIApplication.openSettingsURLString) { openURL(u) }
         case .openNotices: model.perform(.openSettings)
-        case .install: model.path = [.serverPage(.relay)]
-        case .connect: model.path = [.serverPage(.agent)]
         case .scan: model.screens.show(.scan)
         case .paste: model.screens.show(.paste)
         case .banners:
@@ -60,7 +58,7 @@ struct SetupPage: View {
         case blocked(Words)
     }
 
-    enum Action { case makeKeys, openSettings, openNotices, install, scan, paste, banners, connect, demo, skip(SetupStep) }
+    enum Action { case makeKeys, openSettings, openNotices, scan, paste, banners, demo, skip(SetupStep) }
 
     @Environment(\.dynamicTypeSize) private var size
     @Environment(\.lessMotion) private var lessMotion
@@ -132,7 +130,7 @@ struct SetupPage: View {
                         NameText("Waiting for the first request").textRole(.value, color: Theme.Ink.secondary)
                     }
                     .accessibilityElement(children: .combine)
-                    SheetButton("Show the commands") { act(.connect) }
+                    command(ServerSetup.connect, ServerSetup.connectLead)
                 }
             }
         }
@@ -175,12 +173,12 @@ struct SetupPage: View {
     }
 
     @ViewBuilder private var pairNow: some View {
+        let setup = ServerSetup()
         VStack(alignment: .leading, spacing: Theme.Space.s) {
-            line("The relay is a small program on your server.")
-            TextButton("Install the relay") { act(.install) }
-            line("Then run this, and scan the code that it shows:")
-            CommandRow("sudo agent-sign pair")
+            command(ServerSetup.install, setup.installLead)
+            SendRow(text: setup.page(.relay).script).frame(minHeight: Theme.Size.hitArea)
         }
+        command(ServerSetup.pair, ServerSetup.pairLead)
         VStack(spacing: 0) {
             SheetButton(PairProblem.scanTitle) { act(.scan) }.padding(.bottom, Theme.Space.xs)
             TextButton("Paste a link") { act(.paste) }
@@ -188,6 +186,13 @@ struct SetupPage: View {
         .frame(maxWidth: .infinity)
         // The last link has room of its own under its text.
         .padding(.bottom, -Theme.Space.m)
+    }
+
+    private func command(_ command: String, _ lead: String) -> some View {
+        VStack(alignment: .leading, spacing: Theme.Space.s) {
+            line(lead)
+            CommandRow(command)
+        }
     }
 
     private func line(_ text: String) -> some View { NameText(text).textRole(.value, color: Theme.Ink.secondary) }

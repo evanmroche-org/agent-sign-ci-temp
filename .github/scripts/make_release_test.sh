@@ -365,6 +365,7 @@ want 0 "up to the commit $(git rev-parse work)" "the question names the commit" 
 has "/pull/1/files/$(git rev-parse work)" "the link goes to that commit"
 has "$long/file" "the list has the whole long path"
 hasnt $'\033' "no escape code gets to the terminal"
+hasnt "merge base" "one merge base needs no warning"
 new
 git -C "$TOP/github" fetch -q "$TOP/repo" main
 git rev-parse main >"$TOP/newer"
@@ -399,6 +400,25 @@ git push -q origin main
 git push -q origin +side:refs/pull/1/head
 is "$(git diff --name-only main...side 2>/dev/null)" new-file "main...side hides the change"
 answer=no want 1 "-guard" "the reading shows a file that goes away below .github" --land 1
+has "WARNING: main and pull request 1 have more than one merge base" "it warns about the merge bases"
+has "$(git merge-base main side)" "it names the merge base that git takes"
+has "$guarded" "it names the other one"
+has "+x" "the reading has the text of all changes, because the page on GitHub can leave some out"
+hasnt "Read the changes: https" "it does not send the owner to that page"
+want 0 "WARNING: main and pull request 1 have more" "a dry run warns too" --dry-run --land 1
+# The steps by hand in CONTRIBUTING.md show the same.
+# steps <text>: the commands of the block in "Land a pull request" that has this text, for pull request 1.
+steps() {
+  awk '/^### Land a pull request/ { on = 1; next } /^##/ { on = 0 } on' "$here/../../CONTRIBUTING.md" |
+    awk -v t="$1" '/^```/ { if (code && index(b, t)) printf "%s", b; code = !code; b = ""; next } code { b = b $0 "\n" }' |
+    sed 's/<number>/1/g'
+}
+reading=$(steps "git diff")
+if [[ "$reading" == *...* ]]; then bad "the steps by hand compare with a merge base"; else ok "the steps by hand compare with the merge"; fi
+LAST=$(bash -e -c "$reading" 2>&1) || true
+has "-guard" "the reading by hand shows the change below .github"
+has "+x" "the reading by hand shows the whole change"
+has "$guarded" "the reading by hand lists the merge bases"
 
 # --- Each check before main moves.
 new

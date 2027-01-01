@@ -5,6 +5,16 @@ The newest changes are at the top. A release is a signed commit on `main` with t
 release gets fixes.
 
 ## Next release
+- **The upload to the App Store runs on GitHub.** After a release, the workflow `app-store` waits for the yes of the owner.
+  Then it builds, signs, and uploads the iPhone app. It cannot submit the app to App Review.
+
+## 1.2.0, 2027-01-01
+
+This release fixes the findings of a security review. Update every part. The update from 1.1.0 still runs the updater of
+1.1.0, so the new rules for updates count from the update after this one.
+
+### The apps
+
 - **Fewer words on every screen.** Both apps show a state only when something needs you. "Connected", "Up to date", and the
   green marks on healthy rows are gone.
   - **The card:** its first line says who asks. A commit has one box. The button is **Approve**.
@@ -14,19 +24,80 @@ release gets fixes.
   - **Agent Sign Desk:** the sidebar has a number only for updates. **Quit** is in the settings only when the menu bar icon
     is off. The switch for the sound is only in the settings.
   - **One blue** for buttons, links, and switches.
-- **The upload to the App Store runs on GitHub.** After a release, the workflow `app-store` waits for the yes of the owner.
-  Then it builds, signs, and uploads the iPhone app. It cannot submit the app to App Review.
-- **A guide for Claude Code and Codex.** [docs/agents.md](docs/agents.md) has the settings of each agent and of its sandbox.
-- **A first install with no build.** The README and the guides start with the iPhone app from the App Store and the
-  download of the relay.
-- **More open requests at once.** Set `max_pending` in the relay's config, from 1 to 11, for a tool that opens many
-  logins at once. The default stays 3. Remove the setting before a rollback. The default rate limit still allows one
-  user only 10 requests in 10 minutes, so raise `rate.max` too when you need more.
-  - All users together now have at most 14 open requests. This total is new. It also counts with the default setting.
 - **Trust a host key on the Mac.** The window **Trust this host key** stays in front of its card. A click on the card no
   longer covers it.
 - **Names with a longer number.** The app no longer warns that `node12` looks like `node1`. The Mac can fill in such
   a name.
+
+### Requests
+
+- **Unusual ssh lines.** The apps read unusual ssh command lines more reliably.
+- **A forwarded agent.** A git signature or SSH access through a forwarded agent has the same red warning and switch as a
+  login.
+- **A login that does not name the host key.** The card warns about more of these logins.
+- **Stricter checks.** The apps refuse more characters that do not show in a commit or a tag, and an RSA host key in an
+  unusual form.
+- **Old requests.** The iPhone and the Mac no longer show a request that ended long ago as open.
+- **Many requests.** One relay with many requests no longer keeps the cards of the others away on the Mac, or makes the
+  iPhone app slow.
+- **Remove a relay.** When a relay does not confirm that it removed this device, the app shows the command to run on
+  the server. After a pairing that another computer answered, it shows how to look for a strange device.
+
+### The relay
+
+- **A place for your devices.** The relay keeps one when other programs open many connections to it.
+- **Late calls.** The relay refuses a change of the keys or the banners, and a removal, that arrives after a newer one.
+- **Banners with a push service.** One user of a server causes at most 10 banners in 10 minutes and 150 a day on
+  each phone. Further requests wait in the app, with no banner. The push service keeps a few banners for each relay that
+  you use, when other relays used up the limit of your phone.
+- **Long command lines.** On Linux, the relay reads only the part of a command line that it keeps.
+- **The same pairing link works after an unpair.** When a device name is taken, unpair the old device and use the
+  same link again.
+- **More open requests at once.** Set `max_pending` in the relay's config, from 1 to 11, for a tool that opens many
+  logins at once. The default stays 3. Remove the setting before a rollback. The default rate limit still allows one
+  user only 10 requests in 10 minutes, so raise `rate.max` too when you need more.
+  - All users together now have at most 14 open requests. This total is new. It also counts with the default setting.
+  - With a push service, one user still causes at most 10 banners in 10 minutes. The further requests wait in the app.
+
+### Updates
+
+- **Keys that you removed.** A signing key that a release removed stays removed, also when the branch is rewritten, or when
+  you go back to an earlier version on the Mac. A key that you delete from a pinned file stays deleted.
+- **Stop at once.** `sudo agent-sign-update disable` also stops an update that runs, and rolls it back. When you delete a key
+  from the pinned file of a relay, an update that runs does not install.
+- **Before the click.** With **Check for updates automatically** off, the Mac app builds nothing before your click. The switch
+  for the installs says what runs before the click.
+- **A check that cannot work.** When `ssh-keygen` fails, the check ends with an error.
+- **A full disk.** A build that fills the disk of the server no longer blocks the next checks for updates.
+
+### Install and connect
+
+- **One command installs the relay.** It finds the address, shows the code, waits for your phone, and connects your
+  agents. [docs/operations.md](docs/operations.md#install-with-one-command) has its options.
+- **`agent-sign connect`** connects Claude Code, Codex, and other agents of a user. You choose which ones.
+  `--status` shows their state, and `--undo` takes the changes back.
+- **Git finds the relay on Linux without `SSH_AUTH_SOCK`.** When it is set, git uses it as before.
+- **`agent-sign pair` needs no `qrencode`.** On a terminal, it also waits and says when the device is paired.
+
+### Helpers and guides
+
+- **A guide for Claude Code and Codex.** [docs/agents.md](docs/agents.md) has the settings of each agent and of its sandbox.
+- **A first install with no build.** The README starts with the iPhone app from the App Store and one command for the
+  server.
+- **`agent-sign-lock`** names the host, and says that the certificate stays valid until its end time. It exits 1 when it
+  cannot close the connection. Install the helper again: see "The session cap and the unlock helper" in
+  [docs/operations.md](docs/operations.md#the-session-cap-and-the-unlock-helper).
+- **Better steps for an emergency.** [docs/operations.md](docs/operations.md#lost-phone-mac-or-yubikey) says how to stop an
+  update that runs, how to revoke a key at once, and how to end a window for certain.
+- **For the operator of a push service:** run it in a Docker network of its own. The guide has the commands and a check.
+- **The git setup names a file that overrides it.** When an included git config file sets another key, format, or
+  program, `agent-sign-git-setup` names the file and exits 1.
+- **The session cap finds each login and its age.** Some sessions got a wrong time limit, also in some containers.
+  Install the cap again. It now needs `getconf`.
+- **An unlock works after a killed connection.** `agent-sign-unlock` removes the control socket that is left.
+  Install the helper again.
+- **Logins with OpenSSH 10.7.** [docs/operations.md](docs/operations.md#requests) has the ssh setting for logins to a
+  server with an ML-DSA host key.
 
 ## 1.1.0, 2026-12-31
 - **Banners without an Apple key.** A relay with no Apple key can send banners through the push service of the app's

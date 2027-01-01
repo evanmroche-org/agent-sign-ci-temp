@@ -44,11 +44,23 @@ final class PairProblemTests: XCTestCase {
         XCTAssertEqual(p.step, .close, "the same link must not go out again")
     }
 
-    /// Another computer answered. The way out and a new start are two things, and the first has no command.
+    /// The call can have reached the relay, with other keys in it. Then the relay has a new device.
+    func testNoTextSaysThatNothingWasPairedAfterTheCall() {
+        let all: [PairTrouble] = [.badLink, .nameTaken(relay: "a", rk: "b"), .deviceTaken, .badDeviceName, .oldLink, .notReached, .wrongRelay, .full, .keyHeld("x"),
+                                  .cannotSave, .notConfirmed, .noKeys, .relay(.offline), .relay(.relayIsNewer), .other("x")]
+        for t in all where problem(t).mayHaveArrived {
+            for w in [DeviceWords.iPhone, .mac] {
+                let p = problem(t, w), texts = [p.words, p.alarm, p.restart].compactMap { $0 }.flatMap { [$0.fact, $0.sentence ?? ""] }
+                XCTAssertFalse(texts.contains { $0.localizedCaseInsensitiveContains("nothing was paired") }, "\(t)")
+            }
+        }
+    }
+
+    /// Another computer answered. The way out and a new start are two things. The red block has the command that lists the devices.
     func testAnAnswerFromAnotherComputer() {
         let p = problem(.wrongRelay)
         XCTAssertEqual(p.alarm?.fact, "Another computer answered, not build-vm")
-        XCTAssertNil(p.alarm?.command)
+        XCTAssertEqual(p.alarm?.command, "sudo agent-sign devices")
         XCTAssertEqual(p.step, .close)
         XCTAssertEqual(p.restart?.fact, "Start again on the server")
         XCTAssertEqual(p.restart?.command, "sudo agent-sign pair")
