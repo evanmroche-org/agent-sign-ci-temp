@@ -86,9 +86,11 @@ jobs:
       actions: read
     outputs:
       go: ${{ steps.files.outputs.go }}
+      lint: ${{ steps.files.outputs.lint }}
       fuzz: ${{ steps.files.outputs.fuzz }}
       shell: ${{ steps.files.outputs.shell }}
       e2e: ${{ steps.files.outputs.e2e }}
+      updater: ${{ steps.files.outputs.updater }}
       containers: ${{ steps.files.outputs.containers }}
       macos: ${{ steps.files.outputs.macos }}
       apps: ${{ steps.files.outputs.apps }}
@@ -124,7 +126,7 @@ jobs:
         run: .github/scripts/allowed-signers.sh
 
   go:
-    # Both modules in one job: the second one, and govulncheck, find most of what they need already compiled.
+    # Both modules in one job: the second one finds most of what it needs already compiled.
     needs: [landed, changes]
     if: ${{ !cancelled() && needs.landed.outputs.tested != 'true' && needs.changes.outputs.go != 'same' }}
     runs-on: ubuntu-24.04
@@ -139,47 +141,21 @@ jobs:
         with:
           go-version-file: relay/go.mod
           cache: false
-      - name: Format
-        run: |
-          gofmt -d relay e2e/phone
-          test -z "$(gofmt -l relay e2e/phone)"
-      - name: Module files are tidy
-        run: for m in relay e2e/phone; do (cd $m && go mod tidy -diff); done
-      - name: Vet
-        run: |
-          for m in relay e2e/phone; do
-            for os in linux darwin; do (cd $m && GOOS=$os go vet -tags e2e ./...); done
-          done
-      - name: Staticcheck
-        # From here on, each step runs after a failure too, so one run shows every failure.
-        if: ${{ !cancelled() }}
-        run: |
-          go install "$STATICCHECK"
-          for m in relay e2e/phone; do
-            for os in linux darwin; do (cd $m && GOOS=$os "$(go env GOPATH)/bin/staticcheck" -tags e2e ./...); done
-          done
       - name: Test the relay with the race detector
-        if: ${{ !cancelled() }}
         working-directory: relay
         run: go test -race -shuffle=on ./...
       - name: Test the phone of the end-to-end test with the race detector
+        # Each step runs after a failure too, so one run shows every failure.
         if: ${{ !cancelled() }}
         working-directory: e2e/phone
         run: go test -race -shuffle=on ./...
-      - name: Govulncheck
-        if: ${{ !cancelled() }}
-        run: |
-          go install "$GOVULNCHECK"
-          for os in linux darwin; do
-            echo "== $os"
-            (cd relay && GOOS=$os "$(go env GOPATH)/bin/govulncheck" ./...)
-          done
 
-  fuzz:
+  lint:
+    # The checks that run no test. In one job, because they compile the same packages.
     needs: [landed, changes]
-    if: ${{ !cancelled() && needs.landed.outputs.tested != 'true' && needs.changes.outputs.fuzz != 'same' }}
+    if: ${{ !cancelled() && needs.landed.outputs.tested != 'true' && needs.changes.outputs.lint != 'same' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -188,17 +164,85 @@ jobs:
         with:
           go-version-file: relay/go.mod
           cache: false
-      - name: Fuzz each target
+      - name: Format
+        run: |
+          gofmt -d relay e2e/phone
+          test -z "$(gofmt -l relay e2e/phone)"
+      - name: Module files are tidy
+        # From here on, each step runs after a failure too, so one run shows every failure.
+        if: ${{ !cancelled() }}
+        run: for m in relay e2e/phone; do (cd $m && go mod tidy -diff); done
+      - name: Install shellcheck
+        if: ${{ !cancelled() }}
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o shellcheck.tgz "https://github.com/koalaman/shellcheck/releases/download/$SHELLCHECK_VERSION/shellcheck-$SHELLCHECK_VERSION.linux.x86_64.tar.gz"
+          echo "$SHELLCHECK_SHA256  shellcheck.tgz" | sha256sum -c
+          tar -xzf shellcheck.tgz
+          echo "$PWD/shellcheck-$SHELLCHECK_VERSION" >> "$GITHUB_PATH"
+      - name: Shellcheck, and the build of the Go tools
+        # At the same time, as in the steps below: one program alone does not keep all processors busy.
+        if: ${{ !cancelled() }}
+        run: |
+          .github/scripts/shellcheck.sh & shellcheck=$!
+          printf '%s\0' "$STATICCHECK" "$GOVULNCHECK" "$ACTIONLINT" | xargs -0 -n 1 -P 3 go install
+          wait "$shellcheck"
+      - name: Actionlint
+        if: ${{ !cancelled() }}
+        run: '"$(go env GOPATH)/bin/actionlint"'
+      - name: Vet
+        if: ${{ !cancelled() }}
+        run: |
+          printf 'linux\0darwin\0' | xargs -0 -n 1 -P 2 bash -euc 'export GOOS=$0
+            for m in relay e2e/phone; do (cd $m && go vet -tags e2e ./...); done'
+      - name: Staticcheck
+        if: ${{ !cancelled() }}
+        run: |
+          printf 'linux\0darwin\0' | xargs -0 -n 1 -P 2 bash -euc 'export GOOS=$0
+            for m in relay e2e/phone; do (cd $m && "$(go env GOPATH)/bin/staticcheck" -tags e2e ./...); done'
+      - name: Govulncheck
+        if: ${{ !cancelled() }}
+        run: |
+          for os in linux darwin; do
+            echo "== $os"
+            (cd relay && GOOS=$os "$(go env GOPATH)/bin/govulncheck" ./...)
+          done
+
+  fuzz:
+    # Some targets for each machine, one after the other, so each target has all processors for its whole time. A new
+    # target needs no change here. More machines would be faster, but GitHub runs only 20 jobs of an account at a time.
+    needs: [landed, changes]
+    if: ${{ !cancelled() && needs.landed.outputs.tested != 'true' && needs.changes.outputs.fuzz != 'same' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: relay/go.mod
+          cache: false
+      - name: Fuzz the targets of this part
         env:
           TMPDIR: /dev/shm # in memory: FuzzHTTP saves the state of the relay, and then waits for the disk
           FUZZ_TIME: ${{ github.event_name == 'schedule' && '5m' || '20s' }}
-        run: .github/scripts/fuzz.sh "$FUZZ_TIME"
+          PART: ${{ matrix.part }}/${{ strategy.job-total }}
+        run: .github/scripts/fuzz.sh "$FUZZ_TIME" "$PART"
 
   shell:
     needs: [landed, changes]
     if: ${{ !cancelled() && needs.landed.outputs.tested != 'true' && needs.changes.outputs.shell != 'same' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -209,29 +253,28 @@ jobs:
           go-version-file: relay/go.mod
           cache: false
       - name: Install shellcheck
+        # For scripts_test.sh. The job "lint" checks the scripts of this repo.
         run: |
           cd "$RUNNER_TEMP"
           curl -fsSL --retry 3 -o shellcheck.tgz "https://github.com/koalaman/shellcheck/releases/download/$SHELLCHECK_VERSION/shellcheck-$SHELLCHECK_VERSION.linux.x86_64.tar.gz"
           echo "$SHELLCHECK_SHA256  shellcheck.tgz" | sha256sum -c
           tar -xzf shellcheck.tgz
           echo "$PWD/shellcheck-$SHELLCHECK_VERSION" >> "$GITHUB_PATH"
-      - name: Shellcheck
-        run: .github/scripts/shellcheck.sh
-      - name: Actionlint
-        run: go run "$ACTIONLINT"
       - name: Shell tests
         env:
           TMPDIR: /dev/shm # in memory
-        run: .github/scripts/shell-tests.sh
+          PART: ${{ matrix.part }}/${{ strategy.job-total }}
+        run: .github/scripts/shell-tests.sh "$PART"
       - name: The keys that may sign updates
+        if: ${{ !cancelled() && matrix.part == 1 }}
         run: .github/scripts/allowed-signers.sh
       - name: Build the Linux bundles
-        # Here, because the shell tests compiled the same packages.
-        if: ${{ !cancelled() }}
+        # Here, because bundle_test.sh compiled the same packages. It is in the first part.
+        if: ${{ !cancelled() && matrix.part == 1 }}
         run: |
           for arch in amd64 arm64; do GOARCH=$arch relay/deploy/build.sh "$RUNNER_TEMP/$arch"; done
       - name: Check them
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.part == 1 }}
         run: |
           want=go$(cd relay && go list -m -f '{{.GoVersion}}')
           for arch in amd64 arm64; do
@@ -246,7 +289,7 @@ jobs:
           [ "$("$RUNNER_TEMP/amd64/agent-sign" version)" = "agent-sign $(cat "$RUNNER_TEMP/amd64/VERSION")" ]
       - name: The one command, as a release has it
         # The workflow release does the same with the real version. There, a failure comes after the signature.
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.part == 2 }}
         env:
           AGENT_SIGN_RELEASE: 99.0.0
         run: |
@@ -273,12 +316,12 @@ jobs:
           umask 002 # run.sh must not depend on the caller's umask
           e2e/run.sh test-all
 
-  containers:
-    # The shell tests that need root, systemd, or a real sshd. They skip in the job "shell".
+  updater:
+    # The shell test that needs systemd. It skips in the job "shell".
     needs: [landed, changes]
-    if: ${{ !cancelled() && needs.landed.outputs.tested != 'true' && needs.changes.outputs.containers != 'same' }}
+    if: ${{ !cancelled() && needs.landed.outputs.tested != 'true' && needs.changes.outputs.updater != 'same' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -289,7 +332,22 @@ jobs:
           cache: false
       - name: The updater, the units, and install.sh under systemd
         run: AGENT_SIGN_TEST_DOCKER=docker relay/deploy/tests/update_systemd_test.sh
-      - name: The session cap and the unlock helper with two versions of OpenSSH
+
+  containers:
+    # The shell tests of contrib again, as root and with the OpenSSH of other systems, and the one command.
+    needs: [landed, changes]
+    if: ${{ !cancelled() && needs.landed.outputs.tested != 'true' && needs.changes.outputs.containers != 'same' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: relay/go.mod
+          cache: false
+      - name: The session cap and the unlock helper with three versions of OpenSSH
         run: contrib/tests/containers.sh
       - name: The one command, as a newcomer runs it on a new server
         if: ${{ !cancelled() }}
@@ -473,7 +531,7 @@ jobs:
 
   check:
     if: always()
-    needs: [landed, changes, go, fuzz, shell, e2e, containers, macos, apps, ui-build, ui]
+    needs: [landed, changes, go, lint, fuzz, shell, e2e, updater, containers, macos, apps, ui-build, ui]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}
@@ -488,7 +546,8 @@ jobs:
           [ "$DRAFT" != true ] || echo "::notice::This is a draft, so no macOS job ran. This job is red then, also when nothing is wrong."
           jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$NEEDS"
           # "landed" runs only on main and land-pr-<number>. The other jobs may be absent only when it found their run,
-          # or when "changes" says that the same job passed with the same files. "ui-build" is a part of "ui".
+          # or when "changes" says that the same job passed with the same files. "ui-build" is a part of "ui". The result of
+          # a job in parts, as "fuzz", is "success" only when each part passed.
           jq -e '(.landed.outputs.tested == "true") as $tested
             | (if .changes.result == "success" then .changes.outputs else {} end) as $before
             | (.landed.result == "success" or ($lands | not) and .landed.result == "skipped")
