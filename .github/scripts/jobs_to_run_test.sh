@@ -93,7 +93,9 @@ run() {
   git reset -q --hard "$base"
   [ "$got" = "$want" ] || fail "$what: these jobs run: '$got', want '$want'"
 }
-run "the guides and pictures" "" README.md CHANGELOG.md docs/operations.md docs/images/a.png docs/brand/logo.svg relay/README.md LICENSE
+run "the guides and pictures" "" README.md CHANGELOG.md docs/operations.md docs/images/a.png docs/brand/logo.svg relay/README.md
+run "the license" "shell containers" LICENSE
+run "the steps of a landing" "shell apps" CONTRIBUTING.md
 run "a guide in a new place" "go fuzz shell e2e containers macos apps" relay/internal/README.md
 run "the guide of the gateway" containers relay/deploy/gateway/README.md
 run "the relay" "go fuzz shell e2e containers macos apps" relay/internal/server/server.go
@@ -103,7 +105,7 @@ run "the example settings" "go fuzz shell containers macos apps" relay/deploy/co
 run "the version" "shell containers macos apps ui" relay/deploy/version.sh
 run "the phone of the end-to-end test" "go fuzz shell e2e containers" e2e/phone/main.go
 run "the test of the one command" "shell e2e containers" e2e/onboarding.sh e2e/onboarding/inside.py
-run "the guide for the agents" go docs/agents.md
+run "the guide for the agents" "go macos" docs/agents.md
 run "the git setup" "go shell containers apps" relay/deploy/agent-sign-git-setup
 run "the unlock helper" "shell e2e containers apps" contrib/vm/agent-sign-unlock
 run "a test of the unlock helper" "shell containers apps" contrib/tests/containers.sh

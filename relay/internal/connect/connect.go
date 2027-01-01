@@ -212,11 +212,18 @@ func (a *app) runConnect() int {
 		changed = true
 	}
 	keepsSock := false
-	if other := a.otherSock(); other != "" && slices.ContainsFunc(plans, func(p plan) bool { return p.setsSock() && !p.done && p.problem == "" }) {
+	// The line for the shell counts too: zsh reads it before ~/.zshrc, and an agent that starts there only without a socket
+	// would not start.
+	sets := func(p plan) bool { return p.setsSock() || p.Path == a.shellPlan.Path }
+	if other := a.otherSock(); other != "" && slices.ContainsFunc(plans, func(p plan) bool { return sets(p) && !p.done && p.problem == "" }) {
 		keepsSock = !a.askOther("Your login uses another SSH agent: " + clean(other, 100) + ". Your coding agents use it too.")
+		if keepsSock {
+			a.say("")
+			a.say("Your SSH agent stays. Git can sign with Agent Sign only where " + sockName + " is " + a.sock + ".")
+		}
 	}
 	for _, p := range plans {
-		if keepsSock && p.setsSock() {
+		if keepsSock && sets(p) {
 			continue
 		}
 		if p.other != "" && !a.askOther("Claude Code uses another "+sockName+": "+p.other+".") {
@@ -319,7 +326,8 @@ func (a *app) connectGit(g gitState) (changed bool, err error) {
 		}
 	}
 	if err := a.setupGit(); err != nil {
-		if !g.ours {
+		// The setup can stop after it wrote some settings. When they cannot go back now, --undo tries it again.
+		if !g.ours && a.setupGit("--undo") == nil {
 			a.state.Git, a.state.GitFile = false, false
 			a.state.save(a.statePath)
 		}

@@ -735,6 +735,7 @@ func TestAnotherAgentInTheLogin(t *testing.T) {
 	w.run(yes)
 	missing(t, w.path(".claude/settings.json"))
 	missing(t, w.path(".codex/config.toml"))
+	missing(t, w.path(".profile"))
 	_, out := w.run(options{noTest: true}, "y", "y")
 	has(t, out, "Your login uses another SSH agent: /run/user/1000/keyring/ssh.", "Use Agent Sign in its place? [y/N]")
 	read(t, w.path(".claude/settings.json"))
@@ -742,6 +743,58 @@ func TestAnotherAgentInTheLogin(t *testing.T) {
 	// It asks no more.
 	_, out = w.run(options{noTest: true}, "", "", "")
 	hasNot(t, out, "another SSH agent:")
+}
+
+// A login that starts an agent of its own only without a socket. After a "no", and with no question, that agent still starts.
+func TestTheAgentOfTheLoginStays(t *testing.T) {
+	zsh, _ := exec.LookPath("zsh")
+	for _, agent := range []string{"claude", "pi"} {
+		for name, run := range map[string]func(w *world) string{
+			"no":    func(w *world) string { _, out := w.run(options{noTest: true}, "y", "n"); return out },
+			"--yes": func(w *world) string { _, out := w.run(yes); return out },
+		} {
+			t.Run(agent+" "+name, func(t *testing.T) {
+				w := newWorld(t)
+				w.agents(agent)
+				w.env["SHELL"], w.env[sockName] = "/bin/zsh", "/mine/agent.sock"
+				write(t, w.path(".zshrc"), "[ -n \"$SSH_AUTH_SOCK\" ] || export SSH_AUTH_SOCK=/mine/agent.sock\n")
+				out := run(w)
+				missing(t, w.path(".zprofile"))
+				has(t, out, "Your SSH agent stays.")
+				if name == "no" {
+					has(t, out, "Use Agent Sign in its place? [y/N]")
+				}
+				if zsh == "" {
+					return
+				}
+				cmd := exec.Command(zsh, "-ilc", `printf %s "$SSH_AUTH_SOCK"`)
+				cmd.Env = []string{"HOME=" + w.home, "PATH=/usr/bin:/bin"}
+				if got, err := cmd.Output(); err != nil || !strings.HasSuffix(string(got), "/mine/agent.sock") {
+					t.Errorf("the next login has %q, %v", got, err)
+				}
+			})
+		}
+	}
+}
+
+// An included file wins over the settings of the setup, so the setup stops after it wrote them. They go back at once.
+func TestAGitSetupThatStopsChangesNothing(t *testing.T) {
+	w := newWorld(t)
+	config := "[user]\n\tname = Test\n[include]\n\tpath = ~/own.cfg\n"
+	write(t, w.path(".gitconfig"), config)
+	write(t, w.path("own.cfg"), "[user]\n\tsigningkey = 0xMINE\n")
+	_, out := w.run(options{noTest: true}, "y", "y", "y")
+	has(t, out, "Cannot set up git: ")
+	cmd := exec.Command("git", "config", "--global", "--list")
+	cmd.Env = []string{"HOME=" + w.home, "PATH=" + os.Getenv("PATH")}
+	got, err := cmd.Output()
+	if err != nil || strings.Contains(string(got), "gpg.") || strings.Contains(string(got), "signingkey") {
+		t.Errorf("git has %q, %v", got, err)
+	}
+	w.run(options{undo: true})
+	if got := read(t, w.path(".gitconfig")); strings.Contains(got, "gpg") {
+		t.Errorf("after the undo: %q", got)
+	}
 }
 
 // Undo leaves a git setup that was there before connect.

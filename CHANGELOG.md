@@ -78,8 +78,8 @@ This release fixes the findings of a security review. Update every part. The upd
 ### Helpers and guides
 
 - **A guide for Claude Code and Codex.** [docs/agents.md](docs/agents.md) has the settings of each agent and of its sandbox.
-- **A first install with no build.** The README and the guides start with the iPhone app from the App Store and the
-  download of the relay.
+- **A first install with no build.** The README starts with the iPhone app from the App Store and one command for the
+  server.
 - **`agent-sign-lock`** names the host, and says that the certificate stays valid until its end time. It exits 1 when it
   cannot close the connection. Install the helper again: see "The session cap and the unlock helper" in
   [docs/operations.md](docs/operations.md#the-session-cap-and-the-unlock-helper).

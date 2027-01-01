@@ -36,7 +36,8 @@ It writes these settings, and only for an agent that you have:
 The settings of git and of your shell count for all agents. So an agent that you leave out can still ask your device.
 Its own files stay as they were.
 
-When your login already uses another SSH agent, it asks before Claude Code and Codex get this one.
+When your login already uses another SSH agent, it asks before your login and your agents get this one.
+After a "no", and with `--yes`, your SSH agent stays.
 
 A request waits for 60 seconds. For many logins to one server, use
 [SSH access for a chosen time](../contrib/README.md).

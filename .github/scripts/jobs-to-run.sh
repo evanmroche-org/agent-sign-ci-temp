@@ -19,13 +19,17 @@ reads() {
   case "$2" in
     .github/*) return 0 ;;
     # No job reads the pictures of the guides. guides_test.sh reads the guides, and the job "changes" always runs it.
-    docs/images/*.png|docs/images/*.svg|docs/brand/*.png|docs/brand/*.svg|LICENSE) return 1 ;;
+    docs/images/*.png|docs/images/*.svg|docs/brand/*.png|docs/brand/*.svg) return 1 ;;
+    # These two build a release, and its archives have the license.
+    LICENSE) case "$1" in shell|containers) return 0 ;; esac; return 1 ;;
+    # make_release_test.sh runs the steps of this guide.
+    CONTRIBUTING.md) case "$1" in shell|apps) return 0 ;; esac; return 1 ;;
     # The updater test puts the whole relay into a git repo of its own.
     relay/deploy/gateway/README.md) [ "$1" = containers ]; return ;;
     # A test of "agent-sign connect" compares its settings with this guide, and another one runs the git setup.
-    docs/agents.md) [ "$1" = go ]; return ;;
+    docs/agents.md) case "$1" in go|macos) return 0 ;; esac; return 1 ;;
     relay/deploy/agent-sign-git-setup) [ "$1" != go ] || return 0 ;;
-    CHANGELOG.md|CONTRIBUTING.md|README.md|SECURITY.md|docs/*.md|app/README.md|relay/README.md|contrib/README.md) return 1 ;;
+    CHANGELOG.md|README.md|SECURITY.md|docs/*.md|app/README.md|relay/README.md|contrib/README.md) return 1 ;;
   esac
   case "$1" in
     go|fuzz)

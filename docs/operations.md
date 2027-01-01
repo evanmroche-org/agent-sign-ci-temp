@@ -55,6 +55,11 @@ screen can pair any device for 10 minutes. An agent that runs as you can read yo
 You can run it again at any time. It keeps the config, the pairing, and your own settings. It asks before it changes
 something. To go on after a stop, you can also use `sudo agent-sign setup`.
 
+It does not turn on banners. Until you do, keep the app open while your agent works. To get them, add one line to the config,
+as in [Push through the push service](../relay/README.md#push-through-the-push-service).
+It does not turn on automatic updates. `sudo agent-sign-update status` shows their state, and
+[Automatic updates](../relay/README.md#automatic-updates-linux) has the steps.
+
 Options come after `sh -s --`. For example, with your own https proxy:
 
 ```sh
@@ -1142,6 +1147,9 @@ Then go to the folder of the download. The one command leaves no folder, so
 
 - `sudo ./install.sh --uninstall` keeps the config, `relay.key`, and the pairing.
 - `sudo ./install.sh --uninstall --purge` deletes them too, and the user `agent-sign`.
+
+Tailscale still sends its port to 127.0.0.1:7443, and any program could answer there. Look with `tailscale serve status`. For
+the port 443, close it with `sudo tailscale serve --https=443 off`.
 
 `--purge` cannot be undone. It keeps `unlock.conf`, `session-cap.conf`, and `ca.fp`, and it lists
 them. It also removes the sandbox key and its drop-in. The line `userdel: group agent-sign not removed because it has other members` is harmless. The

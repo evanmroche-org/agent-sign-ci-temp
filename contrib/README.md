@@ -104,7 +104,9 @@ The cap ends the SSH connection. A command that runs without a terminal can go o
    ssh-keygen -lf ssh-ca.pub | awk '{print $2}' > /etc/agent-sign/ca.fp
    ```
 
-3. Install the cap and its settings. Set `SRC` and `RELAY_NAME`:
+3. Install the cap and its settings. Set `SRC`, `RELAY_NAME`, and `USER`. `USER` is the account that the relay machine logs in
+   as, and the cap reads the end time of a certificate for this account only. A login to another account ends after `MAX_AGE`,
+   also when you picked a shorter time. So let the relay machine log in to one account only.
 
    ```sh
    install -m 0755 host/agent-sign-session-cap /usr/local/sbin/

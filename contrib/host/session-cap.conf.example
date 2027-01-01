@@ -11,6 +11,7 @@ RELAY_NAME=build-vm
 CA_FP_FILE=/etc/agent-sign/ca.fp
 # The user the relay machine logs in as. A normal user is safer, because a root session can stop
 # this cap: see contrib/host/60-agent-sign.conf.
+# The cap reads the end time of a certificate for this user only. Any other user gets MAX_AGE.
 USER=root
 # The local SSH port.
 PORT=22
