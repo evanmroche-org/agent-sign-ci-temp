@@ -147,34 +147,36 @@ func TestSend(t *testing.T) {
 
 // A hung first attempt is retried on a new connection, inside the caller's deadline.
 func TestSendRetriesAHungConnection(t *testing.T) {
-	t.Parallel()
-	var calls atomic.Int32
-	release := make(chan struct{})
-	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if calls.Add(1) == 1 {
-			select { // the first attempt never gets an answer
-			case <-r.Context().Done():
-			case <-release:
+	waits(t, func(t *testing.T) {
+		var calls atomic.Int32
+		release := make(chan struct{})
+		srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if calls.Add(1) == 1 {
+				select { // the first attempt never gets an answer
+				case <-r.Context().Done():
+				case <-release:
+				}
+				return
 			}
-			return
+			w.WriteHeader(http.StatusOK)
+		}))
+		client := startTLS(t, srv)
+		defer srv.Close()
+		defer close(release)
+		k, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+		c := New(k, "KID", "TEAM", "com.example.agentsign")
+		c.DevURL = srv.URL
+		c.HTTP = client
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		start := time.Now()
+		if err := c.Send(ctx, "development", "tok", Notification{ID: "id", RK: "rk", RelayName: "r", Expires: 1}); err != nil {
+			t.Fatalf("send: %v", err)
 		}
-		w.WriteHeader(http.StatusOK)
-	}))
-	defer srv.Close()
-	defer close(release)
-	k, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	c := New(k, "KID", "TEAM", "com.example.agentsign")
-	c.DevURL = srv.URL
-	c.HTTP = srv.Client()
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-	start := time.Now()
-	if err := c.Send(ctx, "development", "tok", Notification{ID: "id", RK: "rk", RelayName: "r", Expires: 1}); err != nil {
-		t.Fatalf("send: %v", err)
-	}
-	if calls.Load() != 2 || time.Since(start) > 12*time.Second {
-		t.Fatalf("calls=%d after %v", calls.Load(), time.Since(start))
-	}
+		if calls.Load() != 2 || time.Since(start) > 12*time.Second {
+			t.Fatalf("calls=%d after %v", calls.Load(), time.Since(start))
+		}
+	})
 }
 
 // A clear push is a background push at priority 5, with only the request id and relay.

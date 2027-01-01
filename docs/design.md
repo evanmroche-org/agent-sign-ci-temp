@@ -857,6 +857,13 @@ and `chain` still have values.
 | Journal lines for refusals and connections | 10 per uid in 10 seconds, then one line with the number left out |
 | Journal lines for refused HTTP calls | One a minute for each reason |
 
+In a flood from one source address, a slow call from the same address can lose its place before the relay has read it. At
+6000 new connections a second, that can happen after about 40 ms, and sooner when the flood is faster or when other
+connections keep their places. The relay does nothing with a lost call, so the device can send it again. Behind a reverse
+proxy, all callers have the address of the proxy, so a flood through the proxy can hit the calls of each device. A flood
+from many addresses that `allow_from` accepts can fill the 4096 places in total. Then a slow call from any of these
+addresses can lose its place.
+
 All users together have at most 14 pending requests, also with the default setting. A device takes at most 32 MiB for
 `GET /v1/requests`, and 14 of the largest requests fit in that. `max_pending` is at most 11, so 3 always stay for the
 other users. The desk works on at most 16 requests of one relay at once.
@@ -1389,6 +1396,8 @@ fingerprint there, so a comparison on that machine proves nothing.
 
 - One `authorized_keys` line for the target user on the server:
   `cert-authority,principals="agent-sign-build-vm",from="<relay machine IP>",no-agent-forwarding,no-port-forwarding,no-X11-forwarding <ssh-ca key> iphone-agent-sign-ca`.
+- A session can add its own key to `~/.ssh/authorized_keys` and log in later with no approval. A file of root prevents this
+  for a normal user (`contrib/host/60-agent-sign.conf`).
 - sshd checks the time only at login, so an open connection outlives `valid_before`. The server's
   session cap (`contrib/host/agent-sign-session-cap`) ends each connection at its certificate's
   `until=` time. It reads that time from sshd's `Accepted publickey` log line for the connection's

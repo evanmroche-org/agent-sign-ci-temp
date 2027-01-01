@@ -179,8 +179,8 @@ final class GalleryUITests: XCTestCase {
         return nil
     }
 
-    /// The findings of the audit. A finding counts when a second audit has it too: on a busy machine, one can
-    /// look at a picture that is not complete.
+    /// The findings of the audit. On a busy machine, one audit can look at a picture that is not complete. So a finding
+    /// counts when a second audit has it too. For the contrast, it counts when the second audit finds any fault of contrast.
     private func audit(_ app: XCUIApplication, _ screen: Screen, _ state: SampleState, _ name: String) -> [String] {
         // The audit of Xcode 26.6 takes a text of the screen as a format, and "%s" in a command crashes
         // its service, which ends the whole run. `install.git` has the same page without it.
@@ -188,36 +188,115 @@ final class GalleryUITests: XCTestCase {
             print("no audit of \(name): it shows a text with %s")
             return []
         }
-        guard let first = findings(app, screen, state, name) else { return [] }
-        if first.isEmpty { return [] }
-        guard let second = findings(app, screen, state, name) else { return first.map(\.line) }
+        // The audit goes through all text sizes. Its large title can then move the page by 52 or 104 points, also after its end. An
+        // audit of the contrast that looks beside the text, or at a text that the screen cuts, finds faults that are none, and
+        // it misses real ones. So the contrast comes first and alone, when nothing has moved the page yet.
+        let contrast = twice(name, sameElement: false) { self.faults(app, screen, state, name, .contrast) }
+        let others = twice(name, sameElement: true) { self.faults(app, screen, state, name, self.checks(state).subtracting(.contrast)) }
+        let cut = contrast.filter { Self.isCut($0, screen) }
+        // Last, because it scrolls.
+        return (contrast.filter { !Self.isCut($0, screen) } + others).map(\.line) + (cut.isEmpty ? [] : inView(cut, app, state, name))
+    }
+
+    /// The end of the screen goes through the text, so the audit measures a part of it.
+    private static func isCut(_ f: Finding, _ screen: Screen) -> Bool {
+        guard let e = f.element, !e.label.isEmpty else { return false }
+        return e.frame.minY < screen.frame.maxY && e.frame.maxY > screen.frame.maxY
+    }
+
+    /// Scrolls the texts that the end of the screen cuts into view, and looks at the contrast there. Empty: they are good.
+    /// What is not clear is a fault: a text that does not come into view, and each finding there, with any name or with none.
+    /// An exception holds only for an element that is clear of the texts.
+    private func inView(_ cut: [Finding], _ app: XCUIApplication, _ state: SampleState, _ name: String) -> [String] {
+        guard let up = scroll(app, by: -200, to: cut, state, name, fits: { $0.minY > $1.height / 4 && $0.maxY < $1.maxY - 60 }) else {
+            return cut.map { "\($0.line), and no audit saw it in view" }
+        }
+        // The bar of iOS ends near y 130. What this scroll put under it gets another look in its place, after a scroll back.
+        let isUnderTheBar = { (f: Finding) in !f.isExcused && !Self.touches(f, up.places) && (f.element?.frame.minY ?? 130) < 130 }
+        let under = up.found.filter(isUnderTheBar)
+        var bad = up.found.filter { !isUnderTheBar($0) && (!$0.isExcused || Self.touches($0, up.places)) }.map { "\($0.line), in view" }
+        if bad.isEmpty { for (f, place) in zip(cut, up.places) { print("audit, good in view at \(place): \(f.line)") } }
+        if under.isEmpty { return bad }
+
+        guard let back = scroll(app, by: 200, to: under, state, name, fits: { $0.minY >= 130 && $0.maxY <= $1.maxY }) else {
+            return bad + under.map { "\($0.line), under the bar, and no audit saw it in its place" }
+        }
+        // The end of the screen cuts the first texts again. They had their look.
+        let again = back.found.filter { f in
+            let isDone = f.isExcused || Self.isCut(f, back.screen) && cut.contains { Self.isSame($0, f.element) }
+            return !isDone || Self.touches(f, back.places)
+        }
+        if again.isEmpty { for (f, place) in zip(under, back.places) { print("audit, good in its place at \(place): \(f.line)") } }
+        bad += again.map { "\($0.line), after the scroll back" }
+        return bad
+    }
+
+    /// Moves the page, and looks at its contrast. Nil: one of the texts is not at a place that fits, or no audit ended.
+    private func scroll(_ app: XCUIApplication, by points: CGFloat, to texts: [Finding], _ state: SampleState, _ name: String,
+                        fits: (CGRect, CGRect) -> Bool) -> (screen: Screen, places: [CGRect], found: [Finding])? {
+        let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: points < 0 ? 0.7 : 0.4))
+        // The finger stops before it goes up, so the page does not roll on.
+        from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: points)), withVelocity: .slow, thenHoldForDuration: 0.3)
+        guard let screen = try? Screen(app) else { return nil }
+        var places: [CGRect] = []
+        for f in texts {
+            let same = screen.elements.filter { Self.isSame(f, $0) }
+            guard same.count == 1, let place = same.first?.frame, fits(place, screen.frame) else {
+                print("audit, after a scroll by \(points), at \(same.map(\.frame)): \(f.line)")
+                return nil
+            }
+            places.append(place)
+        }
+        return findings(app, screen, state, name, .contrast).map { (screen, places, $0) }
+    }
+
+    private static func isSame(_ f: Finding, _ e: XCUIElementAttributes?) -> Bool {
+        f.element != nil && f.element?.label == e?.label && f.element?.elementType == e?.elementType
+    }
+
+    /// Also true when it is not clear: the finding names no element, or one with no place.
+    private static func touches(_ f: Finding, _ places: [CGRect]) -> Bool {
+        guard let e = f.element, !e.frame.isEmpty else { return true }
+        return places.contains(where: e.frame.intersects)
+    }
+
+    /// Two audits of the contrast can name another element for the same fault. So with sameElement false, a fault counts when
+    /// both audits find one, with any name.
+    private func twice(_ name: String, sameElement: Bool, _ look: () -> [Finding]?) -> [Finding] {
+        guard let first = look(), !first.isEmpty else { return [] }
+        guard let second = look() else { return first }
         let again = Set(second.map(\.key))
-        for f in first where !again.contains(f.key) { print("audit, found only once: \(f.line)") }
-        let both = first.filter { again.contains($0.key) }
-        // The audit goes through all text sizes. Its large title can then move the page by 52 points, and the audit of the
-        // contrast looks beside the text. An audit of the contrast alone has no other sizes, so it decides about the contrast:
-        // all that it finds counts. The two can name another element for the same fault, so nothing compares their names.
-        guard both.contains(where: \.isContrast), let alone = findings(app, screen, state, name, only: .contrast) else { return both.map(\.line) }
-        for f in both where f.isContrast { print("audit, contrast with all text sizes, and \(alone.count) findings without them: \(f.line)") }
-        return (both.filter { !$0.isContrast } + alone).map(\.line)
+        let (both, once) = (first.filter { sameElement ? again.contains($0.key) : !second.isEmpty }, first.filter { sameElement ? !again.contains($0.key) : second.isEmpty })
+        for f in once { print("audit, found only once: \(f.line)") }
+        // What only the second look names counts too. Else it gets lost when the first one names only a text that is good in view.
+        let seen = Set(first.map(\.key))
+        return sameElement || both.isEmpty ? both : both + second.filter { !seen.contains($0.key) }
     }
 
     /// Screens with no picture, or whose audit never ended. A few can happen on a busy machine.
     private var slow: [String] = []
 
-    private typealias Finding = (key: String, line: String, isContrast: Bool)
+    /// isExcused: an exception fits it, so it is only printed. After a scroll, it is a fault all the same when it has no
+    /// element or touches a text that the scroll is for.
+    private typealias Finding = (key: String, line: String, element: XCUIElementAttributes?, isExcused: Bool)
+
+    private func faults(_ app: XCUIApplication, _ screen: Screen, _ state: SampleState, _ name: String, _ checks: XCUIAccessibilityAuditType) -> [Finding]? {
+        findings(app, screen, state, name, checks)?.filter { !$0.isExcused }
+    }
 
     /// Nil: the audit did not end in time, twice.
-    private func findings(_ app: XCUIApplication, _ screen: Screen, _ state: SampleState, _ name: String, only: XCUIAccessibilityAuditType? = nil) -> [Finding]? {
+    private func findings(_ app: XCUIApplication, _ screen: Screen, _ state: SampleState, _ name: String, _ checks: XCUIAccessibilityAuditType) -> [Finding]? {
         for _ in 0..<2 {
             var found: [Finding] = []
             do {
-                try app.performAccessibilityAudit(for: only ?? checks(state)) { issue in
+                try app.performAccessibilityAudit(for: checks) { issue in
                     // Each use of `issue.element` searches the screen again, and takes 2 s when the element is gone.
                     let e = issue.element.map(Self.look)
                     let key = "\(name): \(issue.compactDescription) [\(e?.identifier ?? "") \(e?.label ?? "no element")"
                     let line = "\(key) \(e.map { "type \($0.elementType.rawValue) \($0.frame)" } ?? "")] \(issue.detailedDescription)"
-                    if let x = self.exception(issue, e, state, name, screen) { print("audit, only reported: \(line) \(x.why)") } else { found.append((key, line, issue.auditType == .contrast)) }
+                    let x = self.exception(issue, e, state, name, screen)
+                    if let x { print("audit, only reported: \(line) \(x.why)") }
+                    found.append((key, line, e, x != nil))
                     return true // Handled: the list has it, and the walk goes on.
                 }
                 return found
@@ -283,20 +362,34 @@ final class GalleryUITests: XCTestCase {
 
     /// A relay asks for the push address. `Turn on banners` works only after the owner turned the switch on.
     func testTheSwitchUnlocksTheBanners() throws {
-        var seen: [String] = []
+        var seen: [String] = [], lost = 0
         let app = try walk("sheet.banners.direct.switch,sheet.banners.older.switch", looks: "light") { app, _, state, _ in
             seen.append(state.id)
             let yes = app.buttons["Turn on banners"], own = app.descendants(matching: .any)["banners.switch.own"], startsOn = state.id.hasSuffix(".on")
             XCTAssertTrue(app.buttons["Not now"].isEnabled, state.id)
             XCTAssertEqual(yes.isEnabled, startsOn, state.id)
+            /// Waits until it is true, for 5 seconds.
+            func comes(_ done: () -> Bool) -> Bool {
+                let end = Date().addingTimeInterval(5)
+                while !done(), Date() < end { Thread.sleep(forTimeInterval: 0.1) }
+                return done()
+            }
             for isOn in [!startsOn, startsOn] {
+                let moved = { own.value as? String == (isOn ? "1" : "0") }
                 own.tap()
-                let end = Date().addingTimeInterval(10)
-                while yes.isEnabled != isOn, Date() < end { Thread.sleep(forTimeInterval: 0.1) }
-                XCTAssertEqual(yes.isEnabled, isOn, "\(state.id) after a tap on the switch")
+                // On a busy Mac, a tap can do nothing: the action of the switch does not run. Then the switch stands as before, and
+                // one more tap is fair, one time in this test. A switch that moves two times for one tap does not move here either.
+                if !comes(moved) {
+                    lost += 1
+                    print("\(state.id): the tap on the switch got lost, one more")
+                    own.tap()
+                }
+                XCTAssertTrue(comes(moved), "\(state.id): the switch does not move")
+                XCTAssertTrue(comes { yes.isEnabled == isOn }, "\(state.id) after a tap on the switch")
             }
         }
         app.terminate()
+        XCTAssertLessThanOrEqual(lost, 1, "the switch ignores taps")
         XCTAssertEqual(Set(seen), ["sheet.banners.direct.switch", "sheet.banners.direct.switch.on", "sheet.banners.older.switch"])
     }
 
