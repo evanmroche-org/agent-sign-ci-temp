@@ -143,6 +143,16 @@ final class PhonePageTests: XCTestCase {
         for word in ["Mac", "cable", "Xcode"] { XCTAssertFalse(text.contains(word), word) }
     }
 
+    /// A session can write to the file of its own user. So a key that it adds there logs in after the time ends.
+    func testTheAccessPageWarnsAboutTheFileOfTheUser() throws {
+        for w in [DeviceWords.iPhone, .mac] {
+            let page = ServerSetup(words: w).page(.access)
+            let step = try XCTUnwrap(page.steps.first { $0.text?.contains("~/.ssh/authorized_keys") == true })
+            XCTAssertTrue(step.text?.contains("can add its own key") == true, "the step has the warning")
+            XCTAssertTrue(page.script.contains("can add its own key"), "the text for the computer has it too")
+        }
+    }
+
     /// Another machine could answer the scan. It would then stand in for the server for good.
     func testTheScannedHostKeyIsCompared() throws {
         let commands = ServerSetup().page(.access).steps.flatMap(\.commands)

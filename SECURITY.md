@@ -39,8 +39,8 @@ the steps.
   tickets and send false banners, for as long as the address works. When you do not expect the question, choose
   **Not now**.
 - **Time limits.** The SSH server refuses new logins with a certificate after the time that you
-  picked. With the session cap from `contrib/`, it also ends open sessions then. This holds for a
-  target user with no root rights. See below for root.
+  picked. With the session cap from `contrib/`, it also ends open sessions then. This holds only for a
+  target user with no root rights, and with its `authorized_keys` in a file of root. See below.
 - **Updates.** The relay and the desk install only a release that a key in their own pinned list
   signed. The list changes only through such a release, or by your hand. A paired device can only ask the
   updater for a check. A relay that somebody took over can also hold an update back: it says that a request waits.
@@ -61,6 +61,10 @@ the steps.
 - **Root on the server ends the time limit.** A session with root rights, or full sudo, can stop the
   session cap or give itself lasting access. Use a target user with fewer rights where you can.
   After a root window, check `authorized_keys`, cron, and systemd units.
+- **A session can add its own key.** This is so when the server reads `~/.ssh/authorized_keys` of the target user. That
+  key logs in after the time ends, with no approval. The setup in the apps uses this file, because a user with no root
+  rights can change it. `contrib/host/60-agent-sign.conf` uses a file of root. After a window without it, check
+  `authorized_keys` and `authorized_keys2` in `~/.ssh`.
 - **The session cap has limits.** sshd checks a certificate only at login, so an open session can outlive
   it. The cap runs every minute, so a connection can live until its next run. The cap ends the SSH
   connection. A command that runs without a terminal can go on.
