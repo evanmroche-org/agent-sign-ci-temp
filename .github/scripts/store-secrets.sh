@@ -6,6 +6,8 @@
 #   .github/scripts/store-secrets.sh save <folder> <key ID> <issuer ID>
 #       Reads from the folder: one .cer, the three .mobileprovision of the app and its extensions, and
 #       AuthKey_<key ID>.p8. It checks that they fit together, sends them to GitHub, and deletes the private key.
+#   .github/scripts/store-secrets.sh submit-key <AuthKey_....p8> <key ID> <issuer ID>
+#       Sends the key with the role App Manager to the environment app-store-submit.
 # The settings of the app come from ~/.config/agent-sign/store.env, or the file in $AGENT_SIGN_BUILD_ENV.
 # It needs openssl, python3, and gh with a login that can change the settings of the repo.
 set -euo pipefail
@@ -13,6 +15,18 @@ die() { echo "store-secrets.sh: $*" >&2; exit 1; }
 work=$HOME/.config/agent-sign/store-ci
 repo=${AGENT_SIGN_REPO:-evanmroche/agent-sign}
 umask 077
+# check_ids <key ID> <issuer ID>
+check_ids() {
+  [[ "$1" =~ ^[A-Za-z0-9]+$ ]] || die "the key ID has only letters and digits"
+  [[ "$2" =~ ^[A-Fa-f0-9-]{36}$ ]] || die "the issuer ID has 36 characters, as 12345678-1234-1234-1234-123456789012"
+}
+# guarded <environment>: stops when no person guards it. The reviewer guards the secrets, so it must be there first.
+guarded() {
+  local guards
+  guards=$(gh api "repos/$repo/environments/$1" --jq '[.protection_rules[].type] | join(" ")') ||
+    die "the repo $repo has no environment $1"
+  [[ " $guards " == *" required_reviewers "* ]] || die "the environment $1 needs a required reviewer first"
+}
 
 case "${1:-}" in
   request)
@@ -24,8 +38,7 @@ case "${1:-}" in
   save)
     [ $# = 4 ] || die "usage: store-secrets.sh save <folder> <key ID> <issuer ID>"
     from=$2 key_id=$3 issuer=$4 settings=${AGENT_SIGN_BUILD_ENV:-$HOME/.config/agent-sign/store.env}
-    [[ "$key_id" =~ ^[A-Za-z0-9]+$ ]] || die "the key ID has only letters and digits"
-    [[ "$issuer" =~ ^[A-Fa-f0-9-]{36}$ ]] || die "the issuer ID has 36 characters, as 12345678-1234-1234-1234-123456789012"
+    check_ids "$key_id" "$issuer"
     [ -f "$work/key.pem" ] || die "there is no private key. Run: store-secrets.sh request"
     [ -f "$settings" ] || die "there is no settings file $settings"
     [ -f "$from/AuthKey_$key_id.p8" ] || die "$from has no AuthKey_$key_id.p8"
@@ -72,10 +85,7 @@ PY
     # macOS reads only the old algorithms. The secret is the whole file, so its password is no secret.
     openssl pkcs12 -export -inkey "$work/key.pem" -in "$T/cert.pem" -out "$T/p12" -passout pass:agent-sign \
       -keypbe PBE-SHA1-3DES -certpbe PBE-SHA1-3DES -macalg sha1 || die "openssl cannot pack the certificate"
-    # The reviewer of the environment guards the secrets, so it must be there first.
-    guards=$(gh api "repos/$repo/environments/app-store" --jq '[.protection_rules[].type] | join(" ")') ||
-      die "the repo $repo has no environment app-store"
-    [[ " $guards " == *" required_reviewers "* ]] || die "the environment app-store needs a required reviewer first"
+    guarded app-store
     secret() { gh secret set "$1" --repo "$repo" --env app-store; }
     base64 <"$T/p12" | tr -d '\n' | secret STORE_CERTIFICATE
     for part in APP SERVICE CONTENT; do base64 <"$T/$part" | tr -d '\n' | secret "STORE_PROFILE_$part"; done
@@ -85,5 +95,15 @@ PY
     gh variable set STORE_SETTINGS --repo "$repo" --env app-store <"$T/settings"
     rm -rf "$work"
     echo "GitHub has everything. Now delete $from/AuthKey_$key_id.p8" ;;
-  *) die "usage: store-secrets.sh request, or save <folder> <key ID> <issuer ID>" ;;
+  submit-key)
+    [ $# = 4 ] || die "usage: store-secrets.sh submit-key <AuthKey_....p8> <key ID> <issuer ID>"
+    check_ids "$3" "$4"
+    openssl pkey -in "$2" -noout 2>/dev/null || die "$2 is not a key"
+    guarded app-store-submit
+    secret() { gh secret set "$1" --repo "$repo" --env app-store-submit; }
+    secret STORE_SUBMIT_KEY <"$2"
+    printf '%s' "$3" | secret STORE_SUBMIT_KEY_ID
+    printf '%s' "$4" | secret STORE_SUBMIT_ISSUER
+    echo "GitHub has the key. Now delete $2" ;;
+  *) die "usage: store-secrets.sh request, save, or submit-key" ;;
 esac

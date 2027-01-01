@@ -499,6 +499,7 @@ func TestDeny(t *testing.T) {
 }
 
 func TestTimeout(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	h.s.Timeout = 150 * time.Millisecond
 	h.pair()

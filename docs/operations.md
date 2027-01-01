@@ -887,6 +887,10 @@ answer, the device shows the command to run there.
 takes that away. Check `authorized_keys`, cron, and systemd units on the server. Use a target user
 with no root rights where you can.
 
+**After a window with a normal account,** check `authorized_keys` and `authorized_keys2` in its `~/.ssh`. A session can have
+added its own key. This is not necessary when sshd reads the keys of this account only from a file of root, see
+[contrib/README.md](../contrib/README.md#on-the-server).
+
 ## Monitoring and logs
 
 ### Health
