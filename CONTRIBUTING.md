@@ -293,8 +293,34 @@ workflow refuses the next release, because no key of the last one signed it. The
 ### Upload to the App Store
 
 The workflow `release` starts the workflow `app-store` for each release. Its job `upload` waits until you approve it on
-GitHub. Then it builds and signs the iPhone app, checks it, and uploads it to App Store Connect. It never submits the
-app to App Review. To skip a release, reject the job.
+GitHub. Then it builds and signs the iPhone app, checks it, and uploads it to App Store Connect. To skip a release,
+reject the job.
+
+The job `submit` waits for the same approval, so select both environments in the window of GitHub. After the upload, it
+waits until Apple has processed the build. Then it makes the version, writes its texts, and submits it to App Review.
+**After the approval of Apple, the version goes live by itself.** To upload only, start it by hand with
+`-f submit=false`, or approve `app-store` and reject `app-store-submit`. Do not let it wait: it holds back the next try.
+
+- The job `submit` runs only when the repo variable `STORE_SUBMIT` is `on`:
+  `gh variable set STORE_SUBMIT --body on`. Delete the variable to go back to an upload only.
+- Each version needs its texts in `store/<version>.json` on `main` before the release. Without the file, the workflow
+  stops before it asks you. Then add the file when every part has the release, as in step 9 of
+  [Make a release](#make-a-release). Start the workflow by hand after that:
+
+  ```json
+  {"whats_new": "The text below What is New.", "by_hand": ["Change the privacy label"]}
+  ```
+
+- Only `whats_new` is required. `description`, `keywords`, and `promotional_text` change these texts too. Apple keeps
+  all other texts and the pictures of the last version.
+- `by_hand` names what only a person can do in App Store Connect, for example the privacy label or new pictures. The
+  workflow stops and names these steps. When they are done, start it by hand with `-f by_hand_done=true`.
+- When `submit` fails, read its last lines. After a fault at Apple or in App Store Connect, correct it there, and run only
+  the failed job again. It goes on where it stopped.
+- That job reads the texts of the same commit again. To change `store/<version>.json`, land the change, remove a draft
+  submission in App Store Connect, and start a new run with a higher `rebuild`.
+- When App Review refuses a version, its submission stays open. Answer there, or remove the version from it. Until then,
+  the job `submit` of each other version stops.
 
 To start it by hand, for example after Apple refused a build:
 
@@ -317,7 +343,7 @@ app, `~/.config/agent-sign/store.env`, with `AGENT_SIGN_APPLE_ID`.
    https://developer.apple.com/account/resources/certificates/add
 3. Make three **App Store Connect** profiles with this certificate, and download them. They are for the bundle ID of the
    app, for `.service`, and for `.content`: https://developer.apple.com/account/resources/profiles/add
-4. Make a team key with the role **Developer**, and download it. This role can upload, but it cannot submit to App Review:
+4. Make a team key with the role **Developer**, and download it. It can upload, but it cannot submit to App Review:
    https://appstoreconnect.apple.com/access/integrations/api
 5. Put the five files in one folder. Then check them and send them to GitHub:
 
@@ -327,13 +353,20 @@ app, `~/.config/agent-sign/store.env`, with `AGENT_SIGN_APPLE_ID`.
 
 6. Delete the folder. Test the credentials with `-f send=false`.
 
-Never put a key with the role Admin or App Manager there. When a secret can be known to another person, revoke the
+The job `submit` needs a second team key, with the role **App Manager**. Make it only after a real upload worked:
+
+```sh
+.github/scripts/store-secrets.sh submit-key <AuthKey_....p8> <key ID> <issuer ID>
+```
+
+This key can submit and release each app of the team. So it has an environment of its own, `app-store-submit`, and
+the job with this key runs no code of the app. Never use a key with the role Admin. When a secret can be known to another person, revoke the
 certificate and the key at Apple first.
 
 ### Settings on GitHub
 
-- The environment `app-store`: you as the required reviewer, no bypass for administrators, and only the branch `main`.
-  It holds the secrets of the upload.
+- The environments `app-store` and `app-store-submit`: you as the required reviewer, no bypass for administrators, and
+  only the branch `main`. They hold the secrets of the upload and of the submission.
 - A ruleset for `main`: no force pushes, no deletion, and the required checks `check` and `signed`. The workflow
   `signed` runs only for `land-pr-<number>` and `release-next`. So the newest commit of a pull request cannot go to `main`.
 - A ruleset for the tags `v*`: no updates and no deletion. Do not block their creation, because the workflow

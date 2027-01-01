@@ -323,6 +323,7 @@ func TestAllowed(t *testing.T) {
 }
 
 func TestBodyCap(t *testing.T) {
+	t.Parallel()
 	h, phone, _ := pairTwo(t)
 	if st, _ := h.doAs(phone, "POST", "/v1/token", bytes.Repeat([]byte("x"), 64<<10)); st != 400 {
 		t.Fatalf("a body at the cap: %d", st)
