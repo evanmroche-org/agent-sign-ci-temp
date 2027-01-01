@@ -6,6 +6,8 @@ release gets fixes.
 
 ## Next release
 
+## 1.2.0, 2027-01-01
+
 This release fixes the findings of a security review. Update every part. The update from 1.1.0 still runs the updater of
 1.1.0, so the new rules for updates count from the update after this one.
 
