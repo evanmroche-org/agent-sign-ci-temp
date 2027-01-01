@@ -1389,6 +1389,8 @@ fingerprint there, so a comparison on that machine proves nothing.
 
 - One `authorized_keys` line for the target user on the server:
   `cert-authority,principals="agent-sign-build-vm",from="<relay machine IP>",no-agent-forwarding,no-port-forwarding,no-X11-forwarding <ssh-ca key> iphone-agent-sign-ca`.
+- A session can add its own key to `~/.ssh/authorized_keys` and log in later with no approval. A file of root prevents this
+  for a normal user (`contrib/host/60-agent-sign.conf`).
 - sshd checks the time only at login, so an open connection outlives `valid_before`. The server's
   session cap (`contrib/host/agent-sign-session-cap`) ends each connection at its certificate's
   `until=` time. It reads that time from sshd's `Accepted publickey` log line for the connection's

@@ -125,6 +125,7 @@ func TestClearPushOnlyForBannersSent(t *testing.T) {
 }
 
 func TestClearPushOnExpiry(t *testing.T) {
+	t.Parallel()
 	h, phone, _ := pairTwo(t)
 	h.s.Timeout = 300 * time.Millisecond
 	fp := &fakePusher{ch: make(chan string, 16)}

@@ -8,6 +8,7 @@
 # later push does not get in without a test. --dry-run pushes nothing.
 # There is only one batch at a time: git makes the branch "queue" only when it is not there. It needs git 2.38, gh, and jq.
 set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
 die() { echo "batch.sh stops: $*" >&2; exit 1; }
 most=3 # With more, one bad pull request stops too many good ones.
 repo=evanmroche/agent-sign
@@ -55,16 +56,7 @@ out() { echo "left out: pull request $n: $1"; }
 numbers=() list=""
 for a; do
   n=${a%@*} head=${a#*@}
-  gh api "repos/$repo/pulls/$n" >"$T/pull" || { out "GitHub does not show it"; continue; }
-  # CI takes the run of the batch as proof, because the owner started it. So the batch must not hide a fork or a bot.
-  # This says who opened the pull request. It does not say who wrote each commit.
-  why=$(jq -r --arg r "$repo" --arg h "$head" '($r | split("/")[0]) as $owner
-    | if .state != "open" then "it is not open"
-      elif .base.ref != "main" then "it is not for main"
-      elif .head.repo.full_name != $r or .user.login != $owner then "it is not from the owner and this repo. Land it alone"
-      elif .head.sha != $h then "it has another newest commit. Look at it, and name that one"
-      else "" end' <"$T/pull") || { out "the answer of GitHub is not readable"; continue; }
-  [ -z "$why" ] || { out "$why"; continue; }
+  why=$("$here/handover.sh" "$a") || { out "$why"; continue; }
   fetch "refs/pull/$n/head" || { out "cannot fetch it"; continue; }
   [ "$(git rev-parse FETCH_HEAD)" = "$head" ] || { out "it just got a new commit"; continue; }
   ! on_main "$head" || { out "it is already on main"; continue; }
