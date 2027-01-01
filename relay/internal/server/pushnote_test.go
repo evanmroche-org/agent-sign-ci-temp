@@ -38,6 +38,7 @@ func (p *scriptPusher) Clear(ctx context.Context, env, token string, n apns.Noti
 
 // The relay keeps the result of each push of a request, for agent-sign health and the alerts.
 func TestPushResultsAreNoted(t *testing.T) {
+	t.Parallel()
 	const dev = "16 Pro"
 	dead := fmt.Errorf("apns: status 410: %w", apns.ErrUnregistered)
 	deny := func(h *harness, p *scriptPusher, id string) { h.answer(id, false, "") }

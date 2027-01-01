@@ -142,34 +142,37 @@ func (c *closeCounter) Close() error {
 
 // After 503 Shutdown the next attempt uses a new connection, and the old one is closed later.
 func TestShutdownMovesToANewConnection(t *testing.T) {
-	t.Parallel()
-	c, _ := fakeAPNs(t, answer{status: 503, reason: "Shutdown"})
-	var dials, closed atomic.Int32
-	c.HTTP.Transport.(*http.Transport).DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
-		conn, err := (&net.Dialer{}).DialContext(ctx, network, addr)
-		if err != nil {
-			return nil, err
+	waits(t, func(t *testing.T) {
+		c, _ := fakeAPNs(t, answer{status: 503, reason: "Shutdown"})
+		var dials, closed atomic.Int32
+		tr := c.HTTP.Transport.(*http.Transport)
+		dial := tr.DialContext
+		tr.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+			conn, err := dial(ctx, network, addr)
+			if err != nil {
+				return nil, err
+			}
+			dials.Add(1)
+			return &closeCounter{Conn: conn, closed: &closed}, nil
 		}
-		dials.Add(1)
-		return &closeCounter{Conn: conn, closed: &closed}, nil
-	}
-	if err := push(c, 5*time.Second); err != nil {
-		t.Fatal(err)
-	}
-	if n := dials.Load(); n != 2 {
-		t.Fatalf("%d connections, want 2", n)
-	}
-	if n := closed.Load(); n != 0 {
-		t.Errorf("%d connections closed at once, but other pushes can still use them", n)
-	}
-	for end := time.Now().Add(2*attemptTimeout + 5*time.Second); closed.Load() == 0; time.Sleep(50 * time.Millisecond) {
-		if time.Now().After(end) {
-			t.Fatal("the old connection is still open")
+		if err := push(c, 5*time.Second); err != nil {
+			t.Fatal(err)
 		}
-	}
-	if n := closed.Load(); n != 1 {
-		t.Errorf("%d connections closed, want only the old one", n)
-	}
+		if n := dials.Load(); n != 2 {
+			t.Fatalf("%d connections, want 2", n)
+		}
+		if n := closed.Load(); n != 0 {
+			t.Errorf("%d connections closed at once, but other pushes can still use them", n)
+		}
+		for end := time.Now().Add(2*attemptTimeout + 5*time.Second); closed.Load() == 0; time.Sleep(50 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatal("the old connection is still open")
+			}
+		}
+		if n := closed.Load(); n != 1 {
+			t.Errorf("%d connections closed, want only the old one", n)
+		}
+	})
 }
 
 // Only the first of several pushes that fail on one connection replaces the client.
@@ -189,26 +192,19 @@ func TestDropConnectionsKeepsANewerClient(t *testing.T) {
 
 // Pings find a connection that dies while idle, so the next push does not wait on it.
 func TestPingsFindADeadIdleConnection(t *testing.T) {
-	t.Parallel()
-	const faster = 20 // shorten the times of New
-	var wait time.Duration
-	c, conns := deadConnClient(t, func(tr *http.Transport) {
-		if tr.HTTP2 == nil || tr.HTTP2.SendPingTimeout <= 0 || tr.HTTP2.PingTimeout <= 0 {
-			t.Fatal("New sets no HTTP/2 pings")
+	waits(t, func(t *testing.T) {
+		c, conns := deadConnClient(t)
+		// The ping goes out after 15 s, and its answer may take 5 s. IdleConnTimeout would close the connection only after 90 s.
+		time.Sleep(21 * time.Second)
+		start := time.Now()
+		if err := push(c, 15*time.Second); err != nil {
+			t.Fatal(err)
 		}
-		tr.HTTP2.SendPingTimeout /= faster
-		tr.HTTP2.PingTimeout /= faster
-		wait = tr.HTTP2.SendPingTimeout + tr.HTTP2.PingTimeout
+		if d := time.Since(start); d > attemptTimeout/2 {
+			t.Errorf("the push took %v", d)
+		}
+		if n := conns(); n != 2 {
+			t.Errorf("%d connections, want 2", n)
+		}
 	})
-	time.Sleep(wait + time.Second)
-	start := time.Now()
-	if err := push(c, 15*time.Second); err != nil {
-		t.Fatal(err)
-	}
-	if d := time.Since(start); d > attemptTimeout/2 {
-		t.Errorf("the push took %v", d)
-	}
-	if n := conns(); n != 2 {
-		t.Errorf("%d connections, want 2", n)
-	}
 }

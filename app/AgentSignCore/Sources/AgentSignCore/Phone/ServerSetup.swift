@@ -48,7 +48,7 @@ public struct ServerSetup {
             ], guide: URL(string: "https://github.com/evanmroche/agent-sign/blob/main/docs/agents.md#connect")),
             Page(topic: .access, title: "SSH access", steps: [
                 HelpStep("Find the address of the relay", "Run this there. Take the first address.", .init("hostname -I")),
-                HelpStep("On the other server, trust the key", "Add this line to ~/.ssh/authorized_keys of the user that the agent logs in as.",
+                HelpStep("On the other server, trust the key", "Add this line to ~/.ssh/authorized_keys of the user that the agent logs in as. A session can add its own key there, and log in after the time ends. The full guide has a safer file, which needs root.",
                          .init(Self.trustLine(relay: relay, key: accessKey)), values: ["10.0.0.30": "the address of step 1"]),
                 HelpStep("On the relay, install the helper", "As root, in the folder contrib of the source. Then set HostName in 50-agent-sign.conf to the other server.",
                          .init("install -m 0755 vm/agent-sign-unlock vm/agent-sign-lock /usr/local/bin/"),
