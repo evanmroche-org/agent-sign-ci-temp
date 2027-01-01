@@ -279,6 +279,29 @@ final class GalleryUITests: XCTestCase {
         XCTAssertEqual(problems, ["shows Approve, and must not"])
     }
 
+    /// Only for a measurement.
+    func testDiagSwitch() throws {
+        let app = try walk("sheet.banners.direct.switch", looks: "light") { app, _, state, _ in
+            guard state.id == "sheet.banners.direct.switch" else { return }
+            let yes = app.buttons["Turn on banners"], own = app.descendants(matching: .any)["banners.switch.own"], n = app.staticTexts["diag.changes"]
+            var missed = [0, 0, 0]
+            for i in 0..<300 {
+                let kind = i % 3
+                if kind > 0 { Thread.sleep(forTimeInterval: kind == 1 ? 0.5 : 1.5) }
+                let was = yes.isEnabled, count = n.label, began = Date()
+                own.tap()
+                let tapped = Date().timeIntervalSince(began), end = Date().addingTimeInterval(3)
+                while yes.isEnabled == was, Date() < end { Thread.sleep(forTimeInterval: 0.05) }
+                if yes.isEnabled == was {
+                    missed[kind] += 1
+                    print("DIAG miss \(i) kind \(kind) was \(was) changes \(count) to \(n.label) value \(own.value ?? "") frame \(own.frame) hittable \(own.isHittable) tap took \(tapped)")
+                }
+            }
+            print("DIAG end missed \(missed) changes \(n.label)")
+        }
+        app.terminate()
+    }
+
     // MARK: The question about banners
 
     /// A relay asks for the push address. `Turn on banners` works only after the owner turned the switch on.
