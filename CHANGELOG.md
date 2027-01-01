@@ -6,7 +6,8 @@ release gets fixes.
 
 ## Next release
 - **The upload to the App Store runs on GitHub.** After a release, the workflow `app-store` waits for the yes of the owner.
-  Then it builds, signs, and uploads the iPhone app. It cannot submit the app to App Review.
+  Then it builds, signs, and uploads the iPhone app. When the owner turns it on, it also submits the app to App Review,
+  and the version goes live after the approval of Apple.
 
 ## 1.2.0, 2027-01-01
 

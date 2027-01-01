@@ -182,6 +182,7 @@ func TestApprovedReplyNotDelivered(t *testing.T) {
 }
 
 func TestClientThatDoesNotReadIsClosed(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	h.s.mu.Lock()
 	h.s.agentIdle = 200 * time.Millisecond
@@ -511,6 +512,7 @@ func TestAlertStopsBeforeTheClear(t *testing.T) {
 }
 
 func TestClearWaitsForTheEnd(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	fp := &fakePusher{ch: make(chan string, 4)}
 	h.s.Push = fp
