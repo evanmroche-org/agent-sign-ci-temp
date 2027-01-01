@@ -1,12 +1,13 @@
 # Privacy policy of Agent Sign
 
-This policy covers versions 1.0 and 1.1 of the iPhone app Agent Sign. Date: 31 December 2026.
+This policy covers version 1.0, and version 1.1 or later, of the iPhone app Agent Sign. Date: 1 January 2027.
 
 - **Version 1.0** has no push service. We run no server for it, and it sends us no data.
-- **Version 1.1** can send banners through a push service that we run. This happens only for a relay for which you said
-  yes. [The push service](#the-push-service-version-11) says what we get then. Without that yes, we get no data.
+- **Version 1.1 or later** can send banners through a push service that we run. This happens only for a relay for
+  which you said yes. [The push service](#the-push-service-version-11-or-later) says what we get then. Without that
+  yes, we get no data.
 
-Everything else on this page is the same for both versions. The app shows its version in **Settings**.
+Everything else on this page is the same for all versions. The app shows its version in **Settings**.
 
 The publisher is Evan Roche. "We" on this page means the publisher. [Contact](#contact) says how to reach us.
 
@@ -55,7 +56,7 @@ who runs the server decides how long that log stays. We get no data from a relay
 
 - When you allow notifications, iOS gets a push address for the app from Apple.
 - When a relay sends a banner, Apple gets the push address, the time, and a fixed text. The relay encrypts
-  the ID of the request. In version 1.1, the banner can come to Apple from our push service.
+  the ID of the request. From version 1.1, the banner can come to Apple from our push service.
 - The app asks Apple if this copy comes from the App Store or from TestFlight.
 
 Apple can give us crash reports and usage numbers, if you agreed to that in the settings of iOS. TestFlight also gives
@@ -70,11 +71,11 @@ An issue that you write there is public, and it shows the name of your GitHub ac
 to repair the app. The [privacy statement of GitHub](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement)
 covers this data.
 
-## The push service (version 1.1)
+## The push service (version 1.1 or later)
 
 This section does not apply to version 1.0.
 
-In version 1.1, a relay with no Apple push key can send banners through a push service that we run. The app asks you
+From version 1.1, a relay with no Apple push key can send banners through a push service that we run. The app asks you
 for each relay, and nothing goes to the push service before you say yes.
 
 **What we get.** Your iPhone seals its push address into a ticket and gives the ticket to the relay. With each banner,
@@ -119,7 +120,7 @@ You can edit your issues on GitHub. To remove one, ask us.
 ## Your rights
 
 You can ask what we have about you. You can also ask us to correct or delete it. Normally we have only what you wrote on
-GitHub. The push service of version 1.1 keeps nothing about you for longer than about 24 hours. You can also complain to the data protection office of your country.
+GitHub. The push service keeps nothing about you for longer than about 24 hours. You can also complain to the data protection office of your country.
 
 ## Children
 
