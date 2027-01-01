@@ -46,6 +46,10 @@ CI does not test the same files again, and it leaves out tests that a change can
   run of its pull request, so the result of one job can be almost 14 days old.
 - The job `changes` always checks the guides (`.github/scripts/guides_test.sh`) and the keys that sign updates.
 
+A draft does not run the macOS jobs: `macos`, `apps`, `ui-build`, and `ui`. GitHub runs only five of them at a time, and a
+full run has eight. The job `check` of a draft is red when one of them still has to run, so a draft is never the proof for a
+landing. Look at the other jobs. `gh pr ready <number>` starts the full run.
+
 `release-next` and the weekly run always run every job. To run all of them on `main`, use
 `gh workflow run ci.yml --ref main`.
 
@@ -129,6 +133,32 @@ can sign:
 
 The steps by hand follow.
 
+### Land some pull requests together
+
+`.github/scripts/batch.sh` puts two or three pull requests in one batch. The batch takes one full CI run and one signature:
+
+```sh
+.github/scripts/batch.sh 12@<full commit> 14@<full commit>
+.github/scripts/release.sh --land <number of the batch>
+```
+
+1. The first command merges them into the branch `queue`, and opens a pull request for it. The pull requests stay drafts.
+2. Wait until the job `check` of the batch is green. Then run the second command. CI takes the result of the batch.
+3. GitHub shows each pull request as merged. One that is still open was left out, or got a newer commit.
+   Put it in the next batch.
+
+- The script says which pull requests it left out, and why. Land a change of `.github/` or `allowed_signers`, and a pull
+  request of another person, alone.
+- There is one batch at a time, and none during a landing or a release. Do not start a release while a batch is open. When
+  `main` moves, every job of the landing runs.
+- When the batch is red, run its failed jobs again one time. Is it still red? Close it, and test each pull request alone with
+  `gh pr ready <number>`:
+
+```sh
+gh pr close queue
+git push origin --delete queue
+```
+
 ### Land a pull request
 
 Do not use the merge buttons on GitHub. They make a commit that no key in `allowed_signers` signed,
@@ -161,7 +191,7 @@ git diff --exit-code "$result" HEAD && .github/scripts/allowed-signers.sh --tip 
   git push origin HEAD:refs/heads/land-pr-<number>
 ```
 
-Wait until the job `check` is green. Then push `main`:
+Wait until the jobs `check` and `signed` are green. Then push `main`:
 
 ```sh
 git fetch origin
@@ -210,7 +240,7 @@ what the updaters check.
    git push origin HEAD:refs/heads/release-next
    ```
 
-6. Wait until `check` is green for that commit too.
+6. Wait until the jobs `check` and `signed` are green for that commit.
 7. Move `main` forward to the same commit. `--tip` looks at the new `origin/main` first. The push fails when it is
    not a fast-forward. Then look at `main`, do not force the push:
 
@@ -304,7 +334,8 @@ certificate and the key at Apple first.
 
 - The environment `app-store`: you as the required reviewer, no bypass for administrators, and only the branch `main`.
   It holds the secrets of the upload.
-- A ruleset for `main`: no force pushes, no deletion, and the required check `check`.
+- A ruleset for `main`: no force pushes, no deletion, and the required checks `check` and `signed`. The workflow
+  `signed` runs only for `land-pr-<number>` and `release-next`. So the newest commit of a pull request cannot go to `main`.
 - A ruleset for the tags `v*`: no updates and no deletion. Do not block their creation, because the workflow
   `release` makes them.
 - Releases: turn on release immutability.

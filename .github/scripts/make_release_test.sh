@@ -43,6 +43,7 @@ case ${path#repos/evanmroche/agent-sign} in
     if [ "$(cat "$TOP/race" 2>/dev/null || true)" = "$branch $subject" ]; then git -C "$TOP/github" update-ref refs/heads/main "$(cat "$TOP/newer")"; fi
     [ "$(cat "$TOP/red" 2>/dev/null || true)" != "$branch $subject" ] || result=failure
     [ "$(cat "$TOP/red" 2>/dev/null || true)" != "$branch" ] || result=failure
+    [ "$(cat "$TOP/red" 2>/dev/null || true)" != "${workflow##*/} $branch" ] || result=failure
     grep -qx "$branch $commit" "$TOP/pushes" || { echo '{"workflow_runs": []}'; exit; }
     jq -n --arg e "$event" --arg b "$branch" --arg c "$commit" --arg s "$result" '{workflow_runs: [
       {id: 30, conclusion: "failure", event: "schedule"}, {id: 31, conclusion: "failure", head_branch: "other"},
@@ -180,6 +181,10 @@ echo "land-pr-1 Merge pull request 1" >"$TOP/red"
 answer=no want 1 "ended with failure: https://run" "a red ci stops it, and the kept merge needs no new answer" --land 1
 is "$(hub main)" "$start" "main does not move with a red ci"
 rm "$TOP/red"
+echo "signed.yml land-pr-1" >"$TOP/red"
+answer=no want 1 "signed.yml ended with failure: https://run" "a red check of the signature stops it" --land 1
+is "$(hub main)" "$start" "main does not move then"
+rm "$TOP/red"
 answer=no want 0 "green: https://run" "a green ci lands it" --land 1
 is "$(signatures)" "Merge pull request 1" "all of these starts took one signature"
 is "$(hub main)" "$(hub land-pr-1)" "main is the tested merge"
@@ -194,6 +199,7 @@ is "$(git -C "$TOP/github" show release-next:CHANGELOG.md | sed -n 3,7p)" "## Ne
 - A fix." "the changelog has the version and the day"
 want 0 "So use this key: old-key" "the release goes through, with a key that the last release trusts" 1.0.1
 is "$(cat "$TOP/prefer")" "$none" "the release asks for that key only"
+is "$(grep '^signed.yml release-next' "$TOP/asked" | sort -u)" "signed.yml release-next $(hub main)" "the check of the signature counts for the release commit only"
 is "$(hub main)" "$(hub release-next)" "main is the tested release"
 is "$(git log -1 --format=%s "$(hub main)")" "Agent Sign release: 1.0.1" "main is the release"
 is "$(signatures | tail -n 1)" "Agent Sign release: 1.0.1" "the card shows the subject of the release"

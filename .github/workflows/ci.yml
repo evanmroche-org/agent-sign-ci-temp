@@ -1,6 +1,7 @@
 # Every check of this repo. It runs for each pull request, for each push to main, and for the branches of a
 # release. Files that a run tested do not run again on the way to main: see "landed". A job of a pull request or a landing
 # does not run when it passed before with the same files, on main or in an earlier pull request run: see "changes".
+# A draft does not run the macOS jobs. GitHub runs only five of them at a time, and a full run has eight.
 # The last job, "check", passes only when every other job passes: make that one the required check.
 # It has no secrets, and it publishes nothing. No cache is shared between runs.
 name: ci
@@ -11,6 +12,8 @@ on:
     # see CONTRIBUTING.md.
     branches: [main, "land-pr-*", release-next]
   pull_request:
+    # "ready_for_review" starts the Mac jobs that a draft does not run.
+    types: [opened, synchronize, reopened, ready_for_review]
   schedule:
     # Once a week: new advisories, new base images for the end to end test, and longer fuzzing.
     - cron: "17 5 * * 1"
@@ -296,7 +299,7 @@ jobs:
   # the same length, the app for the UI tests has one build, and the long parts of "ui" come first.
   macos:
     needs: [landed, changes]
-    if: ${{ !cancelled() && needs.landed.outputs.tested != 'true' && needs.changes.outputs.macos != 'same' }}
+    if: ${{ !cancelled() && needs.landed.outputs.tested != 'true' && needs.changes.outputs.macos != 'same' && !github.event.pull_request.draft }}
     runs-on: macos-26
     timeout-minutes: 45
     env:
@@ -334,7 +337,7 @@ jobs:
   apps:
     # The Mac app and the iPhone app as people get them, and the shell tests on a Mac.
     needs: [landed, changes]
-    if: ${{ !cancelled() && needs.landed.outputs.tested != 'true' && needs.changes.outputs.apps != 'same' }}
+    if: ${{ !cancelled() && needs.landed.outputs.tested != 'true' && needs.changes.outputs.apps != 'same' && !github.event.pull_request.draft }}
     runs-on: macos-26
     timeout-minutes: 45
     env:
@@ -382,7 +385,7 @@ jobs:
   ui-build:
     # Builds the iPhone app for the simulator with its UI tests, once for all parts of the job "ui".
     needs: [landed, changes]
-    if: ${{ !cancelled() && needs.landed.outputs.tested != 'true' && needs.changes.outputs.ui != 'same' }}
+    if: ${{ !cancelled() && needs.landed.outputs.tested != 'true' && needs.changes.outputs.ui != 'same' && !github.event.pull_request.draft }}
     runs-on: macos-26
     timeout-minutes: 30
     env:
@@ -479,7 +482,10 @@ jobs:
         env:
           NEEDS: ${{ toJSON(needs) }}
           LANDS: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/land-pr-')) }}
+          DRAFT: ${{ github.event.pull_request.draft == true }}
         run: |
+          # A draft must stay red when it left out a macOS job. Else ci-passed.sh takes its run as the proof for a landing.
+          [ "$DRAFT" != true ] || echo "::notice::This is a draft, so no macOS job ran. This job is red then, also when nothing is wrong."
           jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$NEEDS"
           # "landed" runs only on main and land-pr-<number>. The other jobs may be absent only when it found their run,
           # or when "changes" says that the same job passed with the same files. "ui-build" is a part of "ui".

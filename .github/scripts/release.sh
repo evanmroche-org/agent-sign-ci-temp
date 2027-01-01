@@ -4,7 +4,7 @@
 # It stops at the first thing that it does not expect. Start the same command again to go on: it finds what is
 # done on GitHub, and it keeps a signed commit that is not pushed yet below refs/release-sh/.
 # --dry-run asks for no signature and pushes nothing. It makes unsigned commits in a temporary worktree only.
-# It never forces a push, and it moves main only after the job "check" passed for the same commit.
+# It never forces a push, and it moves main only after the jobs "check" and "signed" passed for the same commit.
 # It needs git 2.38, gh with a sign-in, jq, and the git signing of the owner.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -191,6 +191,7 @@ land() { # <pull request>
   tip "land-$n"
   push "land-pr-$n"
   wait_for ci.yml push "land-pr-$n"
+  wait_for signed.yml push "land-pr-$n"
   same_main
   tip "land-$n"
   push main
@@ -309,6 +310,7 @@ release() {
     tip "release-$version"
     push release-next
     wait_for ci.yml push release-next
+    wait_for signed.yml push release-next
     same_main
     tip "release-$version"
     push main
