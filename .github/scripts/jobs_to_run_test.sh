@@ -120,12 +120,36 @@ run "a script beside the pictures" "$jobs" docs/images/make.sh
 run "the workflow" "$jobs" .github/workflows/ci.yml
 run "a script of the CI" "$jobs" .github/scripts/fuzz.sh
 
-# Each job has its own line in ci.yml, with its own answer, and no job has the answer of another one.
-for job in go fuzz shell e2e containers macos apps; do
-  grep -qF "needs.changes.outputs.$job != 'same' }}" < <(sed -n "/^  $job:\$/,/^    runs-on:/p" "$root/.github/workflows/ci.yml") ||
-    fail "the job $job does not look at its own answer"
+# Each job has its own line in ci.yml, with its own answer, and no job has the answer of another one. Only the macOS jobs
+# stay away from a draft.
+for job in go fuzz shell e2e containers macos apps ui-build; do
+  end="!= 'same' }}"
+  case $job in macos|apps|ui-build) end="!= 'same' && !github.event.pull_request.draft }}" ;; esac
+  grep -qF "needs.changes.outputs.${job%-build} $end" < <(sed -n "/^  $job:\$/,/^    runs-on:/p" "$root/.github/workflows/ci.yml") ||
+    fail "the job $job does not look at its own answer, or at the draft"
 done
-grep -qF "needs.changes.outputs.ui != 'same' }}" < <(sed -n '/^  ui-build:$/,/^    runs-on:/p' "$root/.github/workflows/ci.yml") || fail "ui-build does not look at the answer of ui"
+
+# The job "check", with its own text from ci.yml. A draft that left out a macOS job must be red: ci-passed.sh takes a green
+# run as the proof for a landing.
+if command -v jq >/dev/null; then
+  sed -n '/^      - name: Every job passed$/,$p' "$root/.github/workflows/ci.yml" | sed '1,/^        run: |$/d; s/^          //' >"$T/check.sh"
+  # check <want> <name> <draft> <jobs that did not run> <jobs with the answer "same">
+  check() {
+    local needs got=green
+    needs=$(jq -n --arg skip " $4 " --arg same " $5 " '
+      (["go", "fuzz", "shell", "e2e", "containers", "macos", "apps", "ui-build", "ui"]
+        | map(. as $j | {key: $j, value: {result: (if $skip | contains(" \($j) ") then "skipped" else "success" end), outputs: {}}}) | from_entries)
+      + {landed: {result: "skipped", outputs: {}}, changes: {result: "success", outputs:
+        ($same | split(" ") | map(select(. != "") | {key: ., value: "same"}) | from_entries)}}')
+    DRAFT=$3 LANDS=false NEEDS=$needs bash -eo pipefail "$T/check.sh" >/dev/null || got=red
+    [ "$got" = "$1" ] || fail "check is $got for $2, want $1"
+  }
+  check green "a full run" false "" ""
+  check red "a draft with no macOS job" true "macos apps ui-build ui" ""
+  check red "a draft that left out one macOS job" true "macos apps ui-build ui" "apps ui"
+  check green "a draft with no change for the macOS jobs" true "macos apps ui-build ui" "macos apps ui"
+  check red "a job that did not run for another reason" false "go" ""
+fi
 
 # What the tests of a job read outside of their own folder. A new line here needs a look at reads() in jobs-to-run.sh.
 outside=$(cd "$root" && git grep -ohE '"(\.\./)+(e2e|relay|contrib|docs|app|deploy)/[^"]*"' -- 'relay/*.go' 'e2e/*.go' | sort -u)

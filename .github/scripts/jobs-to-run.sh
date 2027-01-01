@@ -29,7 +29,7 @@ reads() {
     # A test of "agent-sign connect" compares its settings with this guide, and another one runs the git setup.
     docs/agents.md) case "$1" in go|macos) return 0 ;; esac; return 1 ;;
     relay/deploy/agent-sign-git-setup) [ "$1" != go ] || return 0 ;;
-    CHANGELOG.md|README.md|SECURITY.md|docs/*.md|app/README.md|relay/README.md|contrib/README.md) return 1 ;;
+    AGENTS.md|CLAUDE.md|CHANGELOG.md|README.md|SECURITY.md|docs/*.md|app/README.md|relay/README.md|contrib/README.md) return 1 ;;
   esac
   case "$1" in
     go|fuzz)
