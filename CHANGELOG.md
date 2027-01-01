@@ -15,7 +15,8 @@ release gets fixes.
     is off. The switch for the sound is only in the settings.
   - **One blue** for buttons, links, and switches.
 - **The upload to the App Store runs on GitHub.** After a release, the workflow `app-store` waits for the yes of the owner.
-  Then it builds, signs, and uploads the iPhone app. It cannot submit the app to App Review.
+  Then it builds, signs, and uploads the iPhone app. When the owner turns it on, it also submits the app to App Review,
+  and the version goes live after the approval of Apple.
 - **A guide for Claude Code and Codex.** [docs/agents.md](docs/agents.md) has the settings of each agent and of its sandbox.
 - **A first install with no build.** The README and the guides start with the iPhone app from the App Store and the
   download of the relay.
