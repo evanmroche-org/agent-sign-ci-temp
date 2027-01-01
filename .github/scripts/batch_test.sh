@@ -22,8 +22,11 @@ if [ "$1 $2" = "pr create" ]; then
 fi
 [ "$1" = api ]
 n=${2##*/}
+case $2 in */git/commits/*) git -C "$TOP/github" show -s --format='{"tree": {"sha": "%T"}}' "$n"; exit ;; esac
+tree=$(git -C "$TOP/github" rev-parse "refs/pull/$n/head^{tree}")
 jq -n --arg h "$(git -C "$TOP/github" rev-parse "refs/pull/$n/head")" '{state: "open", draft: true, base: {ref: "main"},
-  user: {login: "evanmroche"}, head: {sha: $h, repo: {full_name: "evanmroche/agent-sign"}}}' |
+  user: {login: "evanmroche"}, head: {sha: $h, repo: {full_name: "evanmroche/agent-sign"}},
+  body: "Text\r\n\r\nPreflight: '"$tree"'\r\n- go: passed, 9 s\r\n- ui: only on GitHub\r\n\r\nAudit: PASS '"$tree"'\r\n"}' |
   jq "$(cat "$TOP/pull-$n" 2>/dev/null || echo .)"
 GH
 chmod +x "$TOP/bin/gh"
@@ -119,6 +122,15 @@ left '.head.repo.full_name = "other/agent-sign"' "it is not from the owner" "a f
 left '.head.repo = null' "it is not from the owner" "a deleted fork is left out"
 left '.user.login = "dependabot[bot]"' "it is not from the owner" "a bot is left out"
 left '.head.sha = "0"' "it has another newest commit" "a push after the name is left out"
+
+left '.body = null' "its text has no preflight" "one with no text is left out"
+left '.body |= sub("Preflight: ...."; "Preflight: 0000")' "its text has no preflight" "a preflight of other files does not count"
+left '.body |= sub("- go: passed, 9 s"; "")' "its preflight has no list of jobs" "a preflight with no jobs leaves it out"
+left '.body |= sub("- go: passed"; "- e2e: passed, 1 s\n- go: FAILED")' "its preflight has a job that failed" "a failed job leaves it out"
+left '.body |= sub("- go: passed, 9 s"; "- e2e: passed, 1 s\n- go: NOT RUN")' "its preflight has a job that failed or did not run" "a job that did not run leaves it out"
+left '.body |= sub("PASS ...."; "PASS 0000")' "its text has no passed audit" "an audit of other files does not count"
+left '.body |= sub("Audit: PASS"; "Audit: FAIL")' "its audit found a fault" "a failed audit leaves it out"
+left '.body |= sub("- go: passed"; "* e2e: passed, 1 s\n* go: FAILED")' "its preflight has a job that failed" "a list with stars counts too"
 
 for f in .github/workflows/new.yml allowed_signers; do
   new

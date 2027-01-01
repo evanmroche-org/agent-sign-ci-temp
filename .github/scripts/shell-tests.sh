@@ -1,6 +1,7 @@
 #!/bin/bash
 # Runs every *_test.sh in the repo, some at the same time. A test passes with exit 0. A test that cannot run here
 # exits 0 and prints a line that starts with "SKIP:". It works with bash 3.2 (macOS) too.
+#   .github/scripts/shell-tests.sh [part/parts]     (default: 1/1, all of them. CI runs the parts on machines of their own)
 #   SHELL_TEST_JOBS=1 .github/scripts/shell-tests.sh     one after the other (default: one for each processor)
 # So a test must use only its own temporary folder, and a free port.
 set -euo pipefail
@@ -15,6 +16,9 @@ if [ "${1:-}" = --one ]; then
   echo "$code $SECONDS $3"
   exit
 fi
+[[ "${1-1/1}" =~ ^([1-9])/([1-9])$ ]] && [ "${BASH_REMATCH[1]}" -le "${BASH_REMATCH[2]}" ] ||
+  { echo "shell-tests.sh: '$1' is not a part, for example 1/2" >&2; exit 2; }
+part=${BASH_REMATCH[1]} parts=${BASH_REMATCH[2]}
 self=$(cd "$(dirname "$0")" && pwd)/${0##*/}
 cd "$(git rev-parse --show-toplevel)"
 # No test may reach a real agent.
@@ -22,13 +26,15 @@ unset SSH_AUTH_SOCK
 jobs=${SHELL_TEST_JOBS:-$(getconf _NPROCESSORS_ONLN)}
 logs=$(mktemp -d)
 trap 'rm -rf "$logs"' EXIT
-# The tests that take the longest come first, so that none of them starts last. All others need no line here.
+# The tests that take the longest come first, so that none of them starts last, and so that each part gets some of them.
+# All others need no line here.
 first=(contrib/tests/session_cap_test.sh relay/deploy/tests/update_test.sh relay/deploy/tests/bundle_test.sh app/tests .github/scripts)
 files() { git ls-files -z --cached --others --exclude-standard -- "$@"; }
-tests=()
+tests=() n=0
 while IFS= read -r -d '' t; do
   [[ "$t" == *_test.sh && -f "$t" ]] || continue
-  tests+=("$t")
+  n=$((n + 1))
+  [ $(((n - 1) % parts + 1)) != "$part" ] || tests+=("$t")
 done < <(for f in "${first[@]}"; do files "$f"; done; files '*_test.sh' "${first[@]/#/:(exclude)}")
 [ "${#tests[@]}" -gt 0 ] || { echo "shell-tests.sh: found no tests" >&2; exit 1; }
 
