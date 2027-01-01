@@ -7,7 +7,8 @@
 #   with the agent user "agent".
 #   e2e/run.sh test    start a new set, run the Go phone (e2e/phone) against it, remove the set.
 #                      Names, network, and port are free ones, so it can run next to other sets.
-#   e2e/run.sh test-all    the same for each user of AGENT_SIGN_E2E_USER below, at the same time.
+#   e2e/run.sh test-all    the same for each user of AGENT_SIGN_E2E_USER below, at the same time. Each user gets two sets,
+#                      which share the parts of the test that wait for a long time.
 #   e2e/run.sh measure the same as test, but it prints how long a signed commit takes (TestMeasure).
 #   e2e/run.sh up      build and start a set for the Swift phone on the Mac (LinuxE2ETests in
 #                      app/AgentSignCore), which wants the defaults below. It replaces that set.
@@ -17,7 +18,7 @@
 #   AGENT_SIGN_E2E_SUBNET   the first three bytes  (default: 10.77.0)
 #   AGENT_SIGN_E2E_PORT     the relay's port on 127.0.0.1 (default: 17443)
 # For test: AGENT_SIGN_E2E_USER is the user on the server, root (default) or deploy, the normal user of
-# contrib/host/60-agent-sign.conf.
+# contrib/host/60-agent-sign.conf. AGENT_SIGN_E2E_SKIP names parts of TestE2E that do not run, as in "Push|Login".
 # The base images are not pinned on purpose: a new sshd log format must fail this test.
 set -euo pipefail
 # The images keep the modes of the files made here. ssh refuses a config that a group can write.
@@ -64,27 +65,30 @@ if [ "$mode" = test-all ]; then
     for pid in ${pids[@]+"${pids[@]}"}; do pkill -P "$pid" || true; kill "$pid" 2>/dev/null || true; done
     wait
     # A stopped run still shows the logs of the sets that did not end.
-    for user in $left; do echo "=== the user $user on the server: stopped"; cat "$build/$user"; done
+    for s in $left; do echo "=== the user ${s%-*} on the server, set ${s#*-}: stopped"; cat "$build/$s"; done
     rm -rf "$build"
   }
   trap stop EXIT
   trap 'exit 1' INT TERM
   mkdir "$build/bin"
-  # The packages of the images take as long as the Go build. Docker keeps them for the two sets.
+  # The packages of the images take as long as the Go build. Docker keeps them for all sets.
   for f in Dockerfile.host Dockerfile.vm; do docker build -q --target packages - < "$f" >/dev/null & done
   programs "$build/bin"
-  for user in root deploy; do
-    AGENT_SIGN_E2E_USER=$user AGENT_SIGN_E2E_BIN=$build/bin ./run.sh test > "$build/$user" 2>&1 &
-    pids+=($!) left="$left $user"
+  # What one set of a user skips, the other set runs. So each part runs at least once for each user, also a new one.
+  sets="root-1 root-2 deploy-1 deploy-2"
+  for s in $sets; do
+    case $s in *-1) skip="UnlockAndHostCap" ;; *) skip="Update|PerLoginKeyCap" ;; esac
+    AGENT_SIGN_E2E_USER=${s%-*} AGENT_SIGN_E2E_SKIP=$skip AGENT_SIGN_E2E_BIN=$build/bin ./run.sh test > "$build/$s" 2>&1 &
+    pids+=($!) left="$left $s"
   done
   failed=
-  for user in root deploy; do
+  for s in $sets; do
     rc=0
     wait "${pids[0]}" || rc=$?
-    pids=("${pids[@]:1}") left=${left#" $user"}
-    echo "=== the user $user on the server"
-    cat "$build/$user"
-    [ "$rc" = 0 ] || failed="$failed $user"
+    pids=("${pids[@]:1}") left=${left#" $s"}
+    echo "=== the user ${s%-*} on the server, set ${s#*-}"
+    cat "$build/$s"
+    [ "$rc" = 0 ] || failed="$failed $s"
   done
   [ -z "$failed" ] || { echo "FAIL:$failed" >&2; exit 1; }
   exit 0
@@ -156,7 +160,9 @@ if [ "$mode" = up ]; then keep=1; exit 0; fi
 
 export AGENT_SIGN_E2E_PREFIX=$PREFIX AGENT_SIGN_E2E_SUBNET=$SUBNET AGENT_SIGN_E2E_URL=http://$address
 export AGENT_SIGN_E2E_USER=$SSH_USER
-if ! (cd phone && "$bin/phone.test" -test.v -test.run "^$run\$" -test.timeout 10m); then
+skip=()
+[ -z "${AGENT_SIGN_E2E_SKIP:-}" ] || skip=(-test.skip "^TestE2E\$/^($AGENT_SIGN_E2E_SKIP)\$")
+if ! (cd phone && "$bin/phone.test" -test.v -test.run "^$run\$" ${skip[@]+"${skip[@]}"} -test.timeout 10m); then
   echo "== the relay's log" >&2; docker logs "$PREFIX-build-vm" >&2 || true
   echo "== sshd's log" >&2; docker exec "$PREFIX-server" cat /var/log/sshd.log >&2 || true
   exit 1
