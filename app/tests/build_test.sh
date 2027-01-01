@@ -7,7 +7,7 @@ T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 export T HOME="$T/my home" PATH="$T/stub:$PATH"
 unset AGENT_SIGN_BUILD_ENV AGENT_SIGN_RELEASE AGENT_SIGN_COMMIT AGENT_SIGN_BUILD AGENT_SIGN_REBUILD CI
-unset AGENT_SIGN_UPLOAD_SHA256 AGENT_SIGN_ASC_KEY_ID AGENT_SIGN_ASC_ISSUER API_PRIVATE_KEYS_DIR
+unset AGENT_SIGN_UPLOAD_IN_CI AGENT_SIGN_UPLOAD_SHA256 AGENT_SIGN_ASC_KEY_ID AGENT_SIGN_ASC_ISSUER API_PRIVATE_KEYS_DIR
 export TMPDIR="$T/tmp" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 mkdir -p "$TMPDIR" "$T/stub" "$T/tree/app" "$T/tree/relay/deploy" "$T/ctl" "$HOME/.config/agent-sign"
 cp "$here/build.sh" "$here/check-app.sh" "$here/build.env.example" "$T/tree/app/"
@@ -459,6 +459,9 @@ no_files_left "an upload"
 
 CI=true want 40 "no upload in CI" "in CI" upload "$ipa"; not_sent "in CI"
 CI="" want 40 "no upload in CI" "in CI, with an empty value" upload "$ipa"
+CI=true AGENT_SIGN_UPLOAD_IN_CI=yes want 40 "no upload in CI" "in CI, with another value than 1" upload "$ipa"; not_sent "another value"
+CI=true AGENT_SIGN_UPLOAD_IN_CI=1 AGENT_SIGN_UPLOAD_SHA256="" want 40 "no consent" "the workflow app-store with no hash" upload "$ipa"; not_sent "no hash"
+CI=true AGENT_SIGN_UPLOAD_IN_CI=1 want 0 "delivery_id" "the workflow app-store" upload "$ipa"
 AGENT_SIGN_UPLOAD_SHA256="" want 40 "no consent" "no hash and no terminal" upload "$ipa"; not_sent "no consent"
 AGENT_SIGN_UPLOAD_SHA256=0$hash want 40 "not the one that has consent" "another hash" upload "$ipa"; not_sent "another hash"
 cp "$ipa" "$T/changed.ipa"; echo >> "$T/changed.ipa"
@@ -590,7 +593,7 @@ print(json.dumps(plistlib.load(open(sys.argv[1], "rb")), sort_keys=True))' "$T/e
 no_files_left "upload-xcode"
 typed 40 "Nothing was sent" "upload-xcode with another answer" yes upload-xcode "$auto"; nothing_left "another answer"
 AGENT_SIGN_UPLOAD_SHA256=$hash want 40 "at a terminal" "upload-xcode with a hash and no terminal" upload-xcode "$auto"; nothing_left "no terminal"
-CI=true want 40 "no upload in CI" "upload-xcode in CI" upload-xcode "$auto"
+CI=true AGENT_SIGN_UPLOAD_IN_CI=1 want 40 "no upload in CI" "upload-xcode in CI" upload-xcode "$auto"
 xcode_says 70 "error: exportArchive No Accounts"
 typed 46 "Xcode did not finish the upload" "46: Xcode stops" 1234.0 upload-xcode "$auto"
 xcode_says 0 "** EXPORT SUCCEEDED **"

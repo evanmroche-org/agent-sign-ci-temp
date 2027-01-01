@@ -272,9 +272,9 @@ want 1 "" "no part of the job ui has only recordings" grep -E '^ +- "(rest,)?mot
 want 0 "" "a push of a release branch starts the CI" \
   grep -qF 'branches: [main, "land-pr-*", release-next]' "$here/../workflows/ci.yml"
 
-# CI builds the app for the App Store unsigned, and it never has a key or an upload.
-want 1 "" "no workflow uploads the app or has a secret" \
-  grep -nE 'altool|build\.sh upload|\.p8|secrets\.' "$here"/../workflows/*.yml
+# CI builds the app for the App Store unsigned. Only app-store.yml has keys and an upload, in a job that waits for the owner.
+want 1 "" "no other workflow uploads the app or has a secret" \
+  grep -rnE --exclude=app-store.yml 'altool|build\.sh upload|\.p8|secrets\.' "$here/../workflows"
 
 [ "$fails" = 0 ] || exit 1
 echo PASS

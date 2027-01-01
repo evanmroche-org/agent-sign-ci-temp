@@ -1,0 +1,124 @@
+# Builds a published release for the App Store, and uploads it to App Store Connect. It never submits it to App Review.
+# The workflow release starts it. To start it by hand: see "Upload to the App Store" in CONTRIBUTING.md.
+# This file and its scripts come from the newest commit of main. The source comes from the release commit.
+# The job "upload" waits for the yes of the owner. Before that, GitHub gives it no secret.
+name: app-store
+run-name: App Store ${{ inputs.version }}${{ !inputs.send && ', only a test' || '' }}
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The version of a published release
+        required: true
+        type: string
+      rebuild:
+        description: The part of the build number after the period. Apple takes each build number only once
+        default: "0"
+        type: string
+      send:
+        description: Send the app to Apple. Without this, the run only builds, signs, and checks it
+        default: true
+        type: boolean
+permissions: {}
+concurrency:
+  # One group for each version, so that a run that waits does not hold back the next release.
+  group: app-store-${{ inputs.version }}
+  cancel-in-progress: false
+defaults:
+  run:
+    shell: bash
+env:
+  XCODEGEN_VERSION: 2.49.1 # as in ci.yml
+  XCODEGEN_SHA256: 85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b
+jobs:
+  verify:
+    if: ${{ github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read # the result of ci
+    outputs:
+      commit: ${{ steps.verify.outputs.commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+          fetch-depth: 0 # the releases before this one, and origin/main
+      - name: Is it a published release that a trusted key signed?
+        id: verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          commit=$(.github/scripts/release-publish.sh published | awk -v v="$VERSION" '$1 "" == v { print $2 }')
+          [ -n "$commit" ] || { echo "::error::no published release has this version"; exit 1; }
+          .github/scripts/release-verify.sh "$commit" "$RUNNER_TEMP/notes.md" published
+
+  upload:
+    needs: verify
+    environment: app-store
+    runs-on: macos-26
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer # as in ci.yml
+      AGENT_SIGN_BUILD_ENV: ${{ github.workspace }}/store.env
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: tools
+          sparse-checkout: |
+            .github/scripts
+            app
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.verify.outputs.commit }}
+          path: src
+          persist-credentials: false
+          fetch-depth: 0 # the build number is the number of commits
+      - name: Install XcodeGen
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o xcodegen.zip "https://github.com/yonaskolb/XcodeGen/releases/download/$XCODEGEN_VERSION/xcodegen.zip"
+          echo "$XCODEGEN_SHA256  xcodegen.zip" | shasum -a 256 -c
+          unzip -q xcodegen.zip
+          echo "$PWD/xcodegen/bin" >> "$GITHUB_PATH"
+      - name: Install the certificate and the profiles
+        env:
+          STORE_SETTINGS: ${{ vars.STORE_SETTINGS }}
+          STORE_CERTIFICATE: ${{ secrets.STORE_CERTIFICATE }}
+          STORE_PROFILE_APP: ${{ secrets.STORE_PROFILE_APP }}
+          STORE_PROFILE_SERVICE: ${{ secrets.STORE_PROFILE_SERVICE }}
+          STORE_PROFILE_CONTENT: ${{ secrets.STORE_PROFILE_CONTENT }}
+        run: tools/.github/scripts/store-sign.sh install "$AGENT_SIGN_BUILD_ENV"
+      - name: Build, sign, and check
+        env:
+          AGENT_SIGN_REBUILD: ${{ inputs.rebuild }}
+        run: |
+          src/app/build.sh archive "$RUNNER_TEMP/store"
+          cat "$RUNNER_TEMP/store/build.json"
+      - name: Remove the certificate and the profiles
+        if: ${{ always() }}
+        run: tools/.github/scripts/store-sign.sh remove
+      - name: Send it to App Store Connect
+        if: ${{ inputs.send }}
+        env:
+          STORE_UPLOAD_KEY: ${{ secrets.STORE_UPLOAD_KEY }}
+          AGENT_SIGN_ASC_KEY_ID: ${{ secrets.STORE_UPLOAD_KEY_ID }}
+          AGENT_SIGN_ASC_ISSUER: ${{ secrets.STORE_UPLOAD_ISSUER }}
+          AGENT_SIGN_UPLOAD_IN_CI: "1"
+        run: |
+          export API_PRIVATE_KEYS_DIR="$RUNNER_TEMP/upload-key"
+          trap 'rm -rf "$API_PRIVATE_KEYS_DIR"' EXIT
+          mkdir -m 700 "$API_PRIVATE_KEYS_DIR"
+          (umask 077 && printf '%s\n' "$STORE_UPLOAD_KEY" > "$API_PRIVATE_KEYS_DIR/AuthKey_$AGENT_SIGN_ASC_KEY_ID.p8")
+          unset STORE_UPLOAD_KEY
+          AGENT_SIGN_UPLOAD_SHA256=$(jq -r .sha256 "$RUNNER_TEMP/store/build.json")
+          export AGENT_SIGN_UPLOAD_SHA256
+          # The script of main: the one of an older release refuses CI. "archive" already ran the check of the release.
+          tools/app/build.sh upload "$RUNNER_TEMP/store/AgentSign.ipa"

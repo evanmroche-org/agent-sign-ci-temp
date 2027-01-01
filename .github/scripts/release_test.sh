@@ -110,14 +110,14 @@ github() {
 repo() { rm -rf "$T/repo"; git init -q "$T/repo"; cd "$T/repo"; git remote add origin "$T/repo"; github; signers owner; as owner one; }
 # pin: HEAD is the first release from here on. Without it, the script takes the real first release of this project.
 pin() { AGENT_SIGN_FIRST_RELEASE=$(git rev-parse HEAD); export AGENT_SIGN_FIRST_RELEASE; }
-# verify [commit]: as the workflow does it, after a push of HEAD to main.
+# verify [commit] [published]: as the workflow does it, after a push of HEAD to main.
 verify() {
   local c=${1:-$(git rev-parse HEAD)}
   git fetch -q origin +refs/heads/main:refs/remotes/origin/main
   : >"$GITHUB_OUTPUT"
   [ -n "${KEEP_RUNS:-}" ] || jq -n --arg c "$c" '{workflow_runs: [{id: 7, event: "push", head_branch: "main", head_sha: $c,
     head_repository: {full_name: "owner/repo"}}]}' >"$GH/runs.json"
-  "$here/release-verify.sh" "$c" "$T/notes" && cat "$GITHUB_OUTPUT"
+  "$here/release-verify.sh" "$c" "$T/notes" "${2:-}" && cat "$GITHUB_OUTPUT"
 }
 
 repo
@@ -425,11 +425,14 @@ for v in 1.1.1 1.2 2; do want 0 "get.sh" "version $v has get.sh" make_files $v; 
 make_files 1.5.0 >/dev/null
 github
 want 0 "none" "nothing is published at first" state
+want 1 "is not published" "the store gets no release that is not published" verify "$commit" published
+want 1 "is not a release" "the store gets no other commit" verify "$(git rev-list --invert-grep --grep="^Agent Sign release:" -n 1 "$commit")" published
 want 0 "Published v1.5.0" "the release is published" publish
 want 0 "" "it is one published release with 9 files, and the latest" is releases 'length == 1 and (.[0] | (.draft | not) and .latest == "true" and (.assets | length) == 9)'
 want 0 "" "the tag is on the commit" is refs ".[0].ref == \"refs/tags/v1.5.0\" and .[0].object.sha == \"$commit\""
 want 0 "published" "the state is published" state
 want 0 "release=false" "a published release is not built again" verify
+want 0 "release=true" "the store gets a published release" verify "$commit" published
 cp "$GH/releases.json" "$T/before"
 # The Mac app has another hash after each build.
 echo other >"$files/agent-sign-desk-1.5.0-macos-arm64.zip"
@@ -561,10 +564,11 @@ fi
 
 # Nobody can write "${{ }}" with text of other people into a script, and only one job can write.
 workflow=$here/../workflows/release.yml
+store=$here/../workflows/app-store.yml
 # shellcheck disable=SC2016 # The dollar is for awk.
 in_scripts=$(awk '/^ *(- )?run: / { if (/\$\{\{/) print; match($0, /^ */); in_run = RLENGTH + 1; next }
-  in_run { match($0, /^ */); if (RLENGTH < in_run && NF) in_run = 0; else if (/\$\{\{/) print }' "$workflow")
-want 0 "" "no script in release.yml has an expression: $in_scripts" [ -z "$in_scripts" ]
+  in_run { match($0, /^ */); if (RLENGTH < in_run && NF) in_run = 0; else if (/\$\{\{/) print }' "$workflow" "$store")
+want 0 "" "no script in release.yml or app-store.yml has an expression: $in_scripts" [ -z "$in_scripts" ]
 # The condition of the job "verify", as jq reads it.
 condition=$(awk '/^    if: >-$/ { on = 1; next } on && /^    [a-z]/ { exit } on' "$workflow" |
   sed "s/'/\"/g; s/&&/and/g; s/||/or/g; s/github\\./.github./g" | tr '\n' ' ')
@@ -584,6 +588,9 @@ done
 # Only a test names another first release.
 want 1 "" "no workflow names a first release" grep -r AGENT_SIGN_FIRST_RELEASE "$here/../workflows"
 want 0 "1" "one job can write contents" grep -c 'contents: write' "$workflow"
+# The secrets of the store: only in the job that waits for the owner, which is the last one.
+want 0 "" "only the job with the environment app-store names a secret" \
+  awk '/^    environment: app-store$/ { on = 1 } /secrets\./ { n++; if (!on) exit 1 } END { if (!n) exit 1 }' "$store"
 
 [ "$fails" = 0 ] || { echo "$fails failed"; exit 1; }
 echo PASS
