@@ -8,9 +8,11 @@ public struct CardSwitch: ToggleStyle {
     @Environment(\.isEnabled) private var isEnabled
 
     public init() {}
+    nonisolated(unsafe) public static var actions = 0 // only for a measurement
 
     public func makeBody(configuration: Configuration) -> some View {
         Button {
+            Self.actions += 1
             configuration.isOn.toggle()
         } label: {
             let layout = size.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Space.s))

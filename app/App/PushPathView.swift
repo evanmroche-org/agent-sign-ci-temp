@@ -11,6 +11,7 @@ struct PushPathPage: View {
     var privacy: URL?
     var showsWay = false
     @State var isOwnRelay = false
+    @State private var changes = 0
     let answer: (Bool) -> Void
 
     var body: some View {
@@ -23,6 +24,8 @@ struct PushPathPage: View {
                     Toggle(isOn: $isOwnRelay) { NameText(PhoneText.ownRelay).textRole(.value) }
                         .toggleStyle(CardSwitch())
                         .accessibilityIdentifier("banners.switch.own")
+                        .onChange(of: isOwnRelay) { changes += 1 }
+                    Text(verbatim: "\(changes) of \(CardSwitch.actions)").accessibilityIdentifier("diag.changes")
                 }
             }
             if let s = words.sentence { NameText(s).textRole(.value, color: Theme.Ink.secondary) }
