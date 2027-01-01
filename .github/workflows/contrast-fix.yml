@@ -1,0 +1,58 @@
+name: contrast-fix
+on:
+  push:
+    branches: ["ci-perf/contrast-*"]
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+env:
+  XCODEGEN_VERSION: 2.49.1
+  XCODEGEN_SHA256: 85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b
+  DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+jobs:
+  measure:
+    runs-on: macos-26
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {n: 1, screens: "detail.", times: 3}
+          - {n: 2, screens: "detail.settings,detail.about,detail.serversetup.,install.", plant: "yes", times: 4}
+          - {n: 3, screens: "detail.", times: 3}
+          - {n: 4, screens: "detail.settings,detail.about,detail.serversetup.,install.", plant: "yes", times: 4}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install XcodeGen
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o xcodegen.zip "https://github.com/yonaskolb/XcodeGen/releases/download/$XCODEGEN_VERSION/xcodegen.zip"
+          echo "$XCODEGEN_SHA256  xcodegen.zip" | shasum -a 256 -c
+          unzip -q xcodegen.zip
+          echo "$PWD/xcodegen/bin" >> "$GITHUB_PATH"
+      - name: Plant two faults in one Mac, texts that are too light
+        if: ${{ matrix.plant == 'yes' }}
+        run: |
+          perl -0pi -e 's/OutsideLink\("Support", u, inList: true\)/OutsideLink("Support", u, inList: true).opacity(0.35)/' app/App/SettingsView.swift
+          perl -0pi -e 's/(\.textRole\(\.value, mono: true\)\n)(\s+\.accessibilityTextContentType)/$1                .opacity(0.35)\n$2/' app/AgentSignCore/Sources/AgentSignCore/UI/CommandLine.swift
+          [ "$(git diff --name-only | wc -l | tr -d ' ')" = 2 ]
+      - name: Build
+        run: app/build.sh ui-build ARCHS=arm64 | tail -n 5
+      - name: Start a simulator
+        run: app/ui/simulator.sh agent-sign-ui | tail -n 1
+      - name: The UI tests
+        env:
+          AGENT_SIGN_SIMULATOR: agent-sign-ui
+          TIMES: ${{ matrix.times || 1 }}
+          GALLERY_ONLY: ${{ matrix.screens }}
+        run: |
+          for n in $(seq 1 "$TIMES"); do
+            app/build.sh ui-test app/build/dd/Build/Products -only-testing:AgentSignUITests/GalleryUITests/testEverySample > all.log 2>&1 || code=$?
+            echo "walk $n"
+            grep -E "no audit of|did not end|found only once|gallery found|Test Case .*(passed|failed)" all.log | cut -c1-260
+          done
+          exit "${code:-0}"
