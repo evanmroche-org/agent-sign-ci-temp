@@ -193,23 +193,37 @@ final class GalleryUITests: XCTestCase {
         guard let second = findings(app, screen, state, name) else { return first.map(\.line) }
         let again = Set(second.map(\.key))
         for f in first where !again.contains(f.key) { print("audit, found only once: \(f.line)") }
-        return first.filter { again.contains($0.key) }.map(\.line)
+        let both = first.filter { again.contains($0.key) }
+        // The audit goes through all text sizes. Its large title can then move the page by 52 points, and the audit of the
+        // contrast looks beside the text. An audit of the contrast alone has no other sizes, so a real fault shows there too.
+        guard both.contains(where: { $0.contrastOf != nil }), let alone = findings(app, screen, state, name, only: .contrast) else { return both.map(\.line) }
+        let real = Set(alone.compactMap(\.contrastOf))
+        return both.filter { f in
+            guard let text = f.contrastOf, !real.contains(text) else { return true }
+            print("audit, contrast found only with other text sizes: \(f.line)")
+            return false
+        }.map(\.line)
     }
 
     /// Screens with no picture, or whose audit never ended. A few can happen on a busy machine.
     private var slow: [String] = []
 
+    /// `contrastOf`: the element of a finding about contrast, and nil for each other finding.
+    private typealias Finding = (key: String, line: String, contrastOf: String?)
+
     /// Nil: the audit did not end in time, twice.
-    private func findings(_ app: XCUIApplication, _ screen: Screen, _ state: SampleState, _ name: String) -> [(key: String, line: String)]? {
+    private func findings(_ app: XCUIApplication, _ screen: Screen, _ state: SampleState, _ name: String, only: XCUIAccessibilityAuditType? = nil) -> [Finding]? {
         for _ in 0..<2 {
-            var found: [(key: String, line: String)] = []
+            var found: [Finding] = []
             do {
-                try app.performAccessibilityAudit(for: checks(state)) { issue in
+                try app.performAccessibilityAudit(for: only ?? checks(state)) { issue in
                     // Each use of `issue.element` searches the screen again, and takes 2 s when the element is gone.
                     let e = issue.element.map(Self.look)
                     let key = "\(name): \(issue.compactDescription) [\(e?.identifier ?? "") \(e?.label ?? "no element")"
                     let line = "\(key) \(e.map { "type \($0.elementType.rawValue) \($0.frame)" } ?? "")] \(issue.detailedDescription)"
-                    if let x = self.exception(issue, e, state, name, screen) { print("audit, only reported: \(line) \(x.why)") } else { found.append((key, line)) }
+                    if let x = self.exception(issue, e, state, name, screen) { print("audit, only reported: \(line) \(x.why)") } else {
+                        found.append((key, line, issue.auditType == .contrast ? "\(e?.identifier ?? "") \(e?.label ?? "no element")" : nil))
+                    }
                     return true // Handled: the list has it, and the walk goes on.
                 }
                 return found
