@@ -1,0 +1,73 @@
+name: proof
+on:
+  push:
+    branches: [ci-perf/proof]
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+env:
+  XCODEGEN_VERSION: 2.49.1
+  XCODEGEN_SHA256: 85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b
+  DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+jobs:
+  measure:
+    runs-on: macos-26
+    timeout-minutes: 110
+    strategy:
+      fail-fast: false
+      matrix:
+        kinds: ["clean", "plants", "bar row none", "inside beside"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install XcodeGen
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o xcodegen.zip "https://github.com/yonaskolb/XcodeGen/releases/download/$XCODEGEN_VERSION/xcodegen.zip"
+          echo "$XCODEGEN_SHA256  xcodegen.zip" | shasum -a 256 -c
+          unzip -q xcodegen.zip
+          echo "$PWD/xcodegen/bin" >> "$GITHUB_PATH"
+      - name: measure
+        env: {KINDS: "${{ matrix.kinds }}"}
+        run: |
+          out=$RUNNER_TEMP/out; mkdir -p "$out"
+          show() { grep -aE "good in|after a scroll|found only once|did not end|gallery found|Test Case .*(passed|failed)" "$1" | cut -c1-260; }
+          if [ "$KINDS" = clean ]; then
+            app/build.sh ui-build ARCHS=arm64 | tail -n 3
+            for n in 1 2 3; do
+              rc=0; rm -rf "$out/$n"; app/ui/parts.sh app/build/dd/Build/Products "$out/$n" card.,install.,refused. detail.,fit. >"$out/$n.txt" 2>&1 || rc=$?
+              echo "RESULT clean $n exit $rc $(tail -1 "$out/$n.txt")"; show "$out/$n.txt"; rm -rf "$out/$n"
+              xcrun simctl shutdown all; xcrun simctl delete agent-sign-ui-1 agent-sign-ui-2
+            done
+            exit 0
+          fi
+          app/ui/simulator.sh load >/dev/null & app/ui/simulator.sh test >/dev/null & wait
+          for k in none $KINDS; do
+            case $k in
+              bar) python3 .github/exp/plantbar.py ;;
+              inside | beside) python3 .github/exp/plant.py "$k" ;;
+              row) bash .github/exp/plant.sh row ;;
+              plants)
+                perl -0pi -e 's/OutsideLink\("Support", u, inList: true\)/OutsideLink("Support", u, inList: true).opacity(0.35)/' app/App/SettingsView.swift
+                perl -0pi -e 's/(\.textRole\(\.value, mono: true\)\n)(\s+\.accessibilityTextContentType)/$1                .opacity(0.35)\n$2/' app/AgentSignCore/Sources/AgentSignCore/UI/CommandLine.swift
+                perl -0pi -e 's/ListHeader\("Other devices"\)/ListHeader("Other devices").opacity(0.35)/' app/App/VersionsView.swift
+                ;;
+            esac
+            app/build.sh ui-build ARCHS=arm64 >build.log 2>&1 || { tail -n 30 build.log; echo "RESULT $k no build"; exit 1; }
+            git checkout -q app; rm -rf "$RUNNER_TEMP/$k"; cp -R app/build/dd/Build/Products "$RUNNER_TEMP/$k"
+            [ "$k" != none ] || { [ -z "${load:-}" ] && { ( while :; do AGENT_SIGN_SIMULATOR=load GALLERY_ONLY=card. app/build.sh ui-test "$RUNNER_TEMP/none" -only-testing:AgentSignUITests/GalleryUITests/testEverySample >/dev/null 2>&1; done ) & load=$!; sleep 20; }; }
+            only=detail.; [ "$k" != plants ] || only=detail.version.,detail.settings,detail.about,detail.serversetup.,install.
+            [[ " bar row inside beside " != *" $k "* ]] || only=detail.version.
+            [ "$k" != none ] || [[ " $KINDS " = *" none "* ]] || continue
+            for n in 1 2 3; do
+              rc=0; AGENT_SIGN_SIMULATOR=test GALLERY_ONLY=$only app/build.sh ui-test "$RUNNER_TEMP/$k" -only-testing:AgentSignUITests/GalleryUITests/testEverySample >"$out/$k$n.log" 2>&1 || rc=$?
+              echo "RESULT $k $n exit $rc, found $(grep -ac '^gallery found' "$out/$k$n.log"), load $(sysctl -n vm.loadavg)"; show "$out/$k$n.log"
+            done
+          done
+          kill "$load" || true
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: {name: "logs-${{ strategy.job-index }}", path: "${{ runner.temp }}/out", retention-days: 7}
