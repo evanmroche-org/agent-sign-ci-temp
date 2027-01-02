@@ -12,7 +12,7 @@ split='FleetStateTests|UpdateWorkerTests|CheckHardeningTests|RelayIntegrationTes
 # These classes only compute. They run first, one process for each core. The others wait for clocks and other processes, and
 # many have a time limit, so they need free cores. They run after that, $waiting processes at the same time.
 busy='FleetStateTests|CheckHardeningTests'
-waiting=4
+waiting=6
 # The longest ones start first in their part, so that none of them runs alone at the end. This changes only the time.
 first='testNobodyCanAskApple|testRandomWireData|testRandomCallerText|testTestFlightWith|testAppleDoesNotFinish|testLargeInputs'
 first="$first|CardViewTests|RequestControllerTests|DeskMotionTests|testChangedFilesAndIDs|DemoTests|testInstallsTheMacRelay"
