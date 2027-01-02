@@ -36,7 +36,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-rounds:
+        rounds:
           - "noapsd=detail.,stress.+card.,demo.,install.,selftest. noapsd-mig=rest,motion.,icons.+home.,sheet.,fit."
           - "noapsd-mig=rest,motion.,icons.+home.,sheet.,fit. noapsd=detail.,stress.+card.,demo.,install.,selftest."
           - "base=rest,motion.,icons. noapsd=rest,motion.,icons. base=card.,demo.,install.,selftest. noapsd=card.,demo.,install.,selftest."
