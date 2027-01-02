@@ -1,0 +1,60 @@
+# Only for the branch ci-perf/probe of the temp repo. Never on main.
+name: probe
+on:
+  push:
+    branches: [ci-perf/probe]
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+env:
+  XCODEGEN_VERSION: 2.49.1
+  XCODEGEN_SHA256: 85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b
+  DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o xcodegen.zip "https://github.com/yonaskolb/XcodeGen/releases/download/$XCODEGEN_VERSION/xcodegen.zip"
+          echo "$XCODEGEN_SHA256  xcodegen.zip" | shasum -a 256 -c
+          unzip -q xcodegen.zip
+          echo "$PWD/xcodegen/bin" >> "$GITHUB_PATH"
+      - run: app/build.sh ui-build ARCHS=arm64 | tail -n 20
+      - run: tar -czf "$RUNNER_TEMP/ui-products.tgz" -C app/build/dd/Build/Products .
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: {name: ui-products, path: "${{ runner.temp }}/ui-products.tgz", compression-level: 0, retention-days: 7}
+  sims:
+    needs: build
+    runs-on: macos-26
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        rounds:
+          - "a"
+          - "b"
+          - "c"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: {name: ui-products, path: "${{ runner.temp }}"}
+      - run: mkdir "$RUNNER_TEMP/products" && tar -xzf "$RUNNER_TEMP/ui-products.tgz" -C "$RUNNER_TEMP/products"
+      - name: measure
+        env:
+          ROUNDS: ${{ matrix.rounds }}
+        run: |
+          app=app; out=$RUNNER_TEMP/out; mkdir -p "$out"
+          for i in 1 2; do app/ui/simulator.sh p$i >"$out/boot$i.log" 2>&1 & done; wait
+          t() { AGENT_SIGN_SIMULATOR=$1 GALLERY_ONLY=$2 app/build.sh ui-test "$RUNNER_TEMP/products" -only-testing:AgentSignUITests/GalleryUITests/testEverySample -test-iterations $3 >"$out/$1.log" 2>&1; }
+          t p1 card. 3 & a=$!; t p2 detail.version.testflight.required 12 & b=$!; wait $b || true; kill $a || true
+          grep -aE 'PROBE|after a scroll|good in|gallery found|Test Case .*(passed|failed)' "$out/p2.log" | cut -c1-420
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: {name: "logs-${{ strategy.job-index }}", path: "${{ runner.temp }}/out", retention-days: 7}
