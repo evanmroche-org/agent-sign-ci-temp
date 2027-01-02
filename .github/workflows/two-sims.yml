@@ -1,0 +1,83 @@
+# Only for the branch ci-perf/two-sims of the temp repo. Never on main.
+name: two-sims
+on:
+  push:
+    branches: [ci-perf/two-sims]
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+env:
+  XCODEGEN_VERSION: 2.49.1
+  XCODEGEN_SHA256: 85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b
+  DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o xcodegen.zip "https://github.com/yonaskolb/XcodeGen/releases/download/$XCODEGEN_VERSION/xcodegen.zip"
+          echo "$XCODEGEN_SHA256  xcodegen.zip" | shasum -a 256 -c
+          unzip -q xcodegen.zip
+          echo "$PWD/xcodegen/bin" >> "$GITHUB_PATH"
+      - run: app/build.sh ui-build ARCHS=arm64 | tail -n 20
+      - run: tar -czf "$RUNNER_TEMP/ui-products.tgz" -C app/build/dd/Build/Products .
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: {name: ui-products, path: "${{ runner.temp }}/ui-products.tgz", compression-level: 0, retention-days: 7}
+  sims:
+    needs: build
+    runs-on: macos-26
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        order: [one, two]
+        pair: ["detail.,stress.|card.,demo.,install.,selftest.", "rest,motion.,icons.|home.,sheet.,fit."]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: {name: ui-products, path: "${{ runner.temp }}"}
+      - run: mkdir "$RUNNER_TEMP/products" && tar -xzf "$RUNNER_TEMP/ui-products.tgz" -C "$RUNNER_TEMP/products"
+      - name: measure
+        env:
+          ORDER: ${{ matrix.order }}
+          PAIR: ${{ matrix.pair }}
+        run: .github/scripts/two-sims.sh
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: {name: "logs-${{ strategy.job-index }}", path: "${{ runner.temp }}/out", retention-days: 7}
+  core:
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: {go-version-file: relay/go.mod, cache: false}
+      - run: cd relay && go build -o "$RUNNER_TEMP/bin/" ./cmd/...
+      - name: measure
+        env:
+          NSUnbufferedIO: "YES"
+          AGENT_SIGN_RELAY_BIN: ${{ runner.temp }}/bin/agent-sign
+          AGENT_SIGN_GIT_BIN: ${{ runner.temp }}/bin/agent-sign-git
+        run: |
+          mkdir "$RUNNER_TEMP/out"
+          cd app/AgentSignCore
+          swift build --build-tests >/dev/null
+          sed -i '' 's/^waiting=4$/waiting=${LANES:-4}/' Tests/run.sh
+          grep -n '^waiting=' Tests/run.sh
+          for l in 4 6 8 8 6 4; do
+            n=$((${n:-0} + 1)) rc=0
+            /usr/bin/time -l env LANES=$l Tests/run.sh >"$RUNNER_TEMP/out/core-$n-$l.log" 2>&1 || rc=$?
+            echo "RESULT core lanes=$l rc=$rc $(grep '^run.sh: .* in ' "$RUNNER_TEMP/out/core-$n-$l.log") | $(grep ' real ' "$RUNNER_TEMP/out/core-$n-$l.log")"
+            grep -E ' failed$|^FAILED' "$RUNNER_TEMP/out/core-$n-$l.log" || true
+          done
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: {name: logs-core, path: "${{ runner.temp }}/out", retention-days: 7}
