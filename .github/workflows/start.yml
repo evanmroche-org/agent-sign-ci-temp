@@ -1,0 +1,41 @@
+# Only for the branch ci-perf/start of the temp repo: how long until both simulators and the app are ready?
+name: start
+on: {push: {branches: [ci-perf/start]}}
+permissions: {contents: read}
+defaults: {run: {shell: bash}}
+env:
+  XCODEGEN_VERSION: 2.49.1
+  XCODEGEN_SHA256: 85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b
+  DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+jobs:
+  start:
+    runs-on: macos-26
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        form: [together, together-mig, boot-mig, together, together-mig]
+        n: [1]
+        include: [{form: boot, n: 1}]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o xcodegen.zip "https://github.com/yonaskolb/XcodeGen/releases/download/$XCODEGEN_VERSION/xcodegen.zip"
+          echo "$XCODEGEN_SHA256  xcodegen.zip" | shasum -a 256 -c
+          unzip -q xcodegen.zip
+          echo "$PWD/xcodegen/bin" >> "$GITHUB_PATH"
+      - name: measure
+        env: {FORM: "${{ matrix.form }}"}
+        run: |
+          case $FORM in *mig) cp .github/scripts/simulator-mig.sh app/ui/simulator.sh ;; esac
+          s=$SECONDS; pids=()
+          for i in 1 2; do { app/ui/simulator.sh s$i >b$i.log 2>&1; echo "RESULT $FORM simulator $i rc=$? after $((SECONDS - s)) s"; } & pids+=($!); done
+          case $FORM in together*) { app/build.sh ui-build ARCHS=arm64 >build.log 2>&1; echo "RESULT $FORM build rc=$? after $((SECONDS - s)) s"; } & pids+=($!) ;; esac
+          wait "${pids[@]}"; echo "RESULT $FORM ready after $((SECONDS - s)) s"; grep -h '::warning' b?.log || true
+          case $FORM in
+            together*)
+              t=$SECONDS; pids=()
+              for i in 1 2; do { AGENT_SIGN_SIMULATOR=s$i GALLERY_ONLY=home. app/build.sh ui-test app/build/dd/Build/Products -only-testing:AgentSignUITests/GalleryUITests/testEverySample >t$i.log 2>&1; echo "RESULT $FORM home. on $i rc=$? $((SECONDS - t)) s"; } & pids+=($!); done; wait "${pids[@]}" ;;
+          esac
