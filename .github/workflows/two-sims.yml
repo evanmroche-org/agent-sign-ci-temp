@@ -36,8 +36,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        order: [one, two]
-        pair: ["detail.,stress.|card.,demo.,install.,selftest.", "rest,motion.,icons.|home.,sheet.,fit."]
+        forms: ["base mig", "mig base", "spot spot-mig", "base base"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: {persist-credentials: false}
@@ -46,8 +45,7 @@ jobs:
       - run: mkdir "$RUNNER_TEMP/products" && tar -xzf "$RUNNER_TEMP/ui-products.tgz" -C "$RUNNER_TEMP/products"
       - name: measure
         env:
-          ORDER: ${{ matrix.order }}
-          PAIR: ${{ matrix.pair }}
+          FORMS: ${{ matrix.forms }}
         run: .github/scripts/two-sims.sh
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -68,15 +66,14 @@ jobs:
           AGENT_SIGN_GIT_BIN: ${{ runner.temp }}/bin/agent-sign-git
         run: |
           mkdir "$RUNNER_TEMP/out"
-          cd app/AgentSignCore
-          swift build --build-tests >/dev/null
-          sed -i '' 's/^waiting=4$/waiting=${LANES:-4}/' Tests/run.sh
-          grep -n '^waiting=' Tests/run.sh
-          for l in 4 6 8 8 6 4; do
-            n=$((${n:-0} + 1)) rc=0
-            /usr/bin/time -l env LANES=$l Tests/run.sh >"$RUNNER_TEMP/out/core-$n-$l.log" 2>&1 || rc=$?
-            echo "RESULT core lanes=$l rc=$rc $(grep '^run.sh: .* in ' "$RUNNER_TEMP/out/core-$n-$l.log") | $(grep ' real ' "$RUNNER_TEMP/out/core-$n-$l.log")"
-            grep -E ' failed$|^FAILED' "$RUNNER_TEMP/out/core-$n-$l.log" || true
+          cp -R . "$RUNNER_TEMP/cards"; git -C "$RUNNER_TEMP/cards" apply .github/cards.patch
+          for d in "$PWD" "$RUNNER_TEMP/cards"; do (cd "$d/app/AgentSignCore"; sed -i '' 's/^waiting=4$/waiting=${LANES:-4}/' Tests/run.sh; swift build --build-tests >/dev/null); done
+          for f in cards:6 main:6 cards:6 main:6 cards:6 cards:6 cards:6 cards:6; do
+            n=$((${n:-0} + 1)) rc=0 d=$PWD; log=$RUNNER_TEMP/out/core-$n-${f/:/-}.log
+            [ "${f%:*}" = main ] || d=$RUNNER_TEMP/cards
+            LANES=${f#*:} "$d/app/AgentSignCore/Tests/run.sh" >"$log" 2>&1 || rc=$?
+            echo "RESULT core $f rc=$rc $(grep '^run.sh: .* in ' "$log") | $(grep -E '^(ok|FAILED.*): .*CardViewTests' "$log")"
+            grep -E ' failed$|^FAILED' "$log" || true
           done
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
