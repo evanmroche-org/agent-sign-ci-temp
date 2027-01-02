@@ -148,7 +148,8 @@ Do the parts in this order. Steps 1 to 7 bring you to the first approved request
    sudo agent-sign health
    ```
 
-   The last command prints `ok`.
+   The last command prints `ok`. When it says `command not found`, as on RHEL, AlmaLinux, and Rocky Linux, `sudo` does
+   not look in `/usr/local`. Use `sudo /usr/local/bin/agent-sign` and `sudo /usr/local/sbin/agent-sign-update`.
 
    Keep only one build in `relay/dist`. Else the `cd` line fails. Delete the older folder first.
 
@@ -513,6 +514,8 @@ install with a cable.
 
 - With automatic updates on, the next check can install the newest release again after a manual
   rollback. Run `sudo agent-sign-update disable` first.
+- Automatic updates never install a version that is lower than the installed one. The check then fails, and names both
+  versions. So a mirror that is behind cannot undo an install by hand.
 - On the Mac, a way back to 1.1.0 or earlier runs the old script, which pins the old keys. After it, delete the line of each
   key that a later release removed from `~/.config/agent-sign/desk/allowed_signers`. Delete the file `allowed_signers.release`
   there too. Else a newer version takes the keys that it added for keys that you deleted.
@@ -1005,8 +1008,8 @@ Other lines to know:
 | `push id=...` | A push failed, with the reason |
 | `agent: left out N more lines for uid=U` | One user caused too many lines |
 
-On a Mac, the install scripts cut a log over 5 MB to its last 1 MB. The relay and the desk do the same at
-each start. Nothing cuts a log while its program runs.
+On a Mac, the install scripts cut a log over 5 MB to its last 1 MB. The desk does the same at
+each start, and the relay also while it runs.
 
 ## Troubleshooting
 
@@ -1063,7 +1066,7 @@ Start with `sudo agent-sign health` and `sudo journalctl -u agent-sign -n 50`.
 | The banner says only `A request is waiting. Open Agent Sign.` | The iPhone was not unlocked since its restart. Unlock it once. |
 | Push times out | A firewall blocks the APNs hosts on port 443. With `push_gateway`, it is the host of the push service. |
 | **Banners: Not possible** on the page of the relay | The relay has no way to reach this copy of the app. For an app from the App Store, banners need version 1.1 of the app or later, and a relay of version 1.1.0 or later. Then set [`push_gateway`](../relay/README.md#push-through-the-push-service) to the host that the app was built with. With version 1.0, keep the app open. |
-| `health` is `ok`, but the phone is quiet | Check that banners are on for this relay. Then check **Notifications** in the settings of the app, which show **Time Sensitive** when it is off, and Focus on the iPhone. When you are at the Mac, the phone waits 15 seconds on purpose. With a push service, one user of the server causes at most 10 banners in 10 minutes and 150 a day. The log of the relay then has `no push id=`. |
+| `health` is `ok`, but the phone is quiet | Check that banners are on for this relay. Then check **Notifications** in the settings of the app, which show **Time Sensitive** when it is off, and Focus on the iPhone. When you are at the Mac, the phone waits 15 seconds on purpose, or half of `timeout_seconds` when that is shorter. With a push service, one user of the server causes at most 10 banners in 10 minutes and 150 a day. The log of the relay then has `no push id=`. |
 | The request is in the app, but no banner came | Push is off or late. Approve it in the app. |
 | No card on the Mac | Look at the page **Relays** in the desk window. The relay must have no warning. A card shows only for a key that the desk holds. |
 
@@ -1099,6 +1102,7 @@ Start with `sudo agent-sign health` and `sudo journalctl -u agent-sign -n 50`.
 | `has another value in <file>, and that value wins` | Your global git config includes that file. Remove the setting there. Then run `agent-sign-git-setup` again. |
 | `not approved (denied, expired, or failed)` | Nobody approved it in time, or somebody denied it. Run the command again. |
 | Commits are signed, but not through Agent Sign | `gpg.format` is not `ssh`, or `SSH_AUTH_SOCK` points at another agent. On a Mac: `agent-sign-mac status`. |
+| `Refused: the message is not UTF-8` | For a commit, run `git config --global i18n.commitEncoding UTF-8`, and commit again. For a tag, write the message in UTF-8, and make the tag again. |
 | `Refused: the message has hidden control characters` | The message has characters that do not show, or joined emoji. Remove them. |
 
 ### Unlock and the session cap
@@ -1180,8 +1184,8 @@ reload sshd.
 **Mac relay.** Keep this order. Else `SSH_AUTH_SOCK` and git still point at a relay that is gone:
 
 ```sh
-agent-sign-mac off
-agent-sign-git-setup --undo
+~/.local/bin/agent-sign-mac off
+~/.local/bin/agent-sign-git-setup --undo
 launchctl bootout gui/$(id -u)/agent-sign.relay && rm ~/Library/LaunchAgents/agent-sign.relay.plist
 rm -f ~/.local/bin/agent-sign ~/.local/bin/agent-sign-git ~/.local/bin/agent-sign-git-setup ~/.local/bin/agent-sign-mac
 ```
